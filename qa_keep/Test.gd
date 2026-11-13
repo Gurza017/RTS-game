@@ -270,7 +270,11 @@ func _check_garrison(keep: Castle) -> void:
 		u.sync_row()
 		GameManager.add_to_squad(sid, u)
 		u.set_selected(true)
-		sm.selected_units.append(u)
+		# С 05.11 add_to_squad сам вводит пополнение выделенного отряда в выделение
+		# (adopt_into_selection): второй append давал дубли, и forget_unit снимал
+		# лишь одну копию — C3 «выделено 19» на исправном коде (12.11)
+		if not (u in sm.selected_units):
+			sm.selected_units.append(u)
 		men.append(u)
 	sm._sel_rebuild()
 	await pframes(4)

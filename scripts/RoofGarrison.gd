@@ -260,10 +260,46 @@ func platform_point() -> Vector3:
 ## Укрытым бойцам тем же обходом ставится точка их места — оттуда летят
 ## стрелы и туда смотрит снайперский поиск
 func sync() -> void:
-	var units: Array = roof_units()
+	_sync_units(roof_units())
+
+## ── ТАКТ КРЫШИ БЕЗ ЛИШНЕЙ РАБОТЫ (05.11.2026, зонд qa_frame_split) ─────────
+## Такт идёт КАЖДЫЙ кадр, и на крепости с двумя башнями (120 стрелков на
+## крышах) стоил 1.3 мс кадра — больше тумана и HUD вместе. Три источника:
+## состав (roof_units: обход гарнизона и squad_members) собирался ТРИ раза за
+## такт (sync, сам tick, fire_range внутри _target_alive); место каждого
+## бойца считалось заново — slot_local зовёт _sprite_h(), то есть ПОИСК УЗЛА
+## ПО ИМЕНИ, на бойца в кадре; и точка писалась в global_position каждому в
+## каждом кадре, хотя место не менялось. Теперь (ручка perf_config.roof_fast)
+## состав — один раз на такт, места — из кэша с подписью раскладки (рисунок
+## здания, cap, раскладка; подпись снимается раз в такт одним поиском узла),
+## точка пишется только тому, кто стоит не на своём месте (после выстрела
+## его переносят в точку вылета — там он и перепишется). Ответы те же
+var _slot_cache: PackedVector3Array = PackedVector3Array()
+var _slot_sig: PackedFloat32Array = PackedFloat32Array()
+
+func _slot_locals() -> PackedVector3Array:
+	var sig := PackedFloat32Array([host._draw_cx, host._draw_z, _sprite_h(), _half_w(),
+		float(cap), float(layout), foot_frac, flank_foot_frac, host.build_size.x])
+	if sig != _slot_sig or _slot_cache.size() != cap:
+		_slot_sig = sig
+		_slot_cache.resize(cap)
+		for i in range(cap):
+			_slot_cache[i] = slot_local(i)
+	return _slot_cache
+
+func _sync_units(units: Array) -> void:
 	var want: int = mini(units.size(), cap)
-	for i in range(want):
-		(units[i] as Unit).global_position = host.to_global(slot_local(i))
+	if _OptR.roof_fast:
+		var loc: PackedVector3Array = _slot_locals()
+		var xf: Transform3D = host.global_transform
+		for i in range(want):
+			var u: Unit = units[i]
+			var w: Vector3 = xf * loc[i]
+			if not u.global_position.is_equal_approx(w):
+				u.global_position = w
+	else:
+		for i in range(want):
+			(units[i] as Unit).global_position = host.to_global(slot_local(i))
 	if want == _shown:
 		return
 	_shown = want
@@ -331,10 +367,18 @@ func _build_sprite(idx: int) -> MeshInstance3D:
 # ─────────────────────────────────────────────────────────────────────────────
 ## Дальность огня: наибольшая штатная дальность лучников на крыше × бафф
 func fire_range() -> float:
+	return _fire_range_of(roof_units())
+
+func _fire_range_of(units: Array) -> float:
 	var r: float = 0.0
-	for u in roof_units():
+	for u in units:
 		r = maxf(r, (u as Unit).attack_range)
 	return r * _UCfgR.GARRISON_RANGE_MULT
+
+## Дальность огня внутри такта: состав уже собран (roof_fast), иначе — заново
+var _tick_range: float = -1.0
+func _range_now() -> float:
+	return _tick_range if _tick_range >= 0.0 else fire_range()
 
 ## Цель жива и в дальности огня: боец — по точке, ПОСТРОЙКА — до края её
 ## рисунка (Unit._pad_of), иначе крепость в 25 м от башни числилась бы
@@ -355,7 +399,7 @@ func _target_alive(t, range_k: float = 1.0) -> bool:
 		pad = b.ring_radius()
 	var p := host.global_position
 	var q := (t as Node3D).global_position
-	var r: float = fire_range() * range_k + pad
+	var r: float = _range_now() * range_k + pad
 	return Vector2(q.x - p.x, q.z - p.z).length_squared() <= r * r
 
 ## ── ПРЯМОЙ ПРИКАЗ ГАРНИЗОНУ (ТЗ 19.09.2026, Garrison Manual Targeting) ─────
@@ -408,7 +452,7 @@ func _pick_target() -> Node3D:
 	var p := host.global_position
 	var best: Node3D = null
 	var best_d2: float = INF
-	var r: float = fire_range()
+	var r: float = _range_now()
 	for f in Constants.other_factions(host.faction):
 		var cand = GameManager.army.nearest_of_side(p.x, p.z, int(f), r)
 		if cand == null or not is_instance_valid(cand):
@@ -424,8 +468,17 @@ func _pick_target() -> Node3D:
 	return best
 
 func tick(delta: float) -> void:
+	if _OptR.roof_fast:
+		var units0: Array = roof_units()
+		_sync_units(units0)
+		_tick_range = _fire_range_of(units0)
+		_tick_body(delta, units0)
+		_tick_range = -1.0
+		return
 	sync()
-	var units: Array = roof_units()
+	_tick_body(delta, roof_units())
+
+func _tick_body(delta: float, units: Array) -> void:
 	if units.is_empty():
 		if not _fire_cd.is_empty():
 			_fire_cd.clear()
@@ -474,9 +527,15 @@ func tick(delta: float) -> void:
 	if not _rng_seeded:
 		_rng_seeded = true
 		_rng.seed = int(host.get_instance_id()) * 2654435761 & 0x7fffffff
+	# Режим залпа — вопрос ОТРЯДА, а спрашивался на бойца дважды за такт:
+	# squad_volley_mode — словари отряда и поиск переключателя в древе кузницы,
+	# 2.5 мкс; на 120 стрелках крыш это 0.6 мс кадра. За такт он не меняется
+	# (взвод залпа режим не трогает) — один ответ на отряд (roof_fast)
+	var fast: bool = _OptR.roof_fast
+	var vm: Dictionary = {}
 	for i in range(n):
 		var u: Unit = units[i]
-		var volley_u: bool = u.squad_id > 0 and GameManager.squad_volley_mode(u.squad_id)
+		var volley_u: bool = _volley_of(u.squad_id, vm) if fast else (u.squad_id > 0 and GameManager.squad_volley_mode(u.squad_id))
 		# Новичок на крыше без залпа — первый выстрел со своей фазой
 		if not volley_u and not _fire_cd.has(u):
 			_fire_cd[u] = _rng.randf() * u._effective_cooldown()
@@ -529,9 +588,20 @@ func tick(delta: float) -> void:
 			(u._strike_damage() + u._upgrade_damage_bonus()) * _UCfgR.GARRISON_DAMAGE_MULT)
 		shots_fired += 1
 		var cd_next: float = u._effective_cooldown()
-		if not (u.squad_id > 0 and GameManager.squad_volley_mode(u.squad_id)):
+		var volley_n: bool = _volley_of(u.squad_id, vm) if fast else (u.squad_id > 0 and GameManager.squad_volley_mode(u.squad_id))
+		if not volley_n:
 			cd_next *= _rng.randf_range(RAGGED_JITTER.x, RAGGED_JITTER.y)
 		_fire_cd[u] = cd_next
+
+## Режим залпа отряда с памятью на один такт (см. _tick_body)
+func _volley_of(sid: int, memo: Dictionary) -> bool:
+	if sid <= 0:
+		return false
+	var v: Variant = memo.get(sid)
+	if v == null:
+		v = GameManager.squad_volley_mode(sid)
+		memo[sid] = v
+	return bool(v)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # УРОН ПО ЛУЧНИКУ НА КРЫШЕ

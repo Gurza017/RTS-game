@@ -127,6 +127,22 @@ func sep_radius() -> float:
 func may_sleep_physics() -> bool:
 	return false
 
+## Часы туши на марше (единый стандарт, Unit.march_clock_due): второй удар
+## комбо — покадрово; иначе ближайший из такта охоты и тяжёлого шага
+func march_clock_due() -> float:
+	if _combo_left > 0.0:
+		return 0.0
+	# Вышедший срок отработает хвост ЭТОГО же тика (после super) и взведётся заново
+	var h: float = _hunt_t if _hunt_t > 0.0 else _GobCfgB.BIG_HUNT_TICK
+	var st: float = _step_t if _step_t > 0.0 else _GobCfgB.BIG_STEP_SEC
+	return minf(h, st)
+
+func _march_clock_advance(elapsed: float) -> void:
+	_hunt_t -= elapsed
+	_step_t -= elapsed
+	if _escort_t > 0.0:
+		_escort_t -= elapsed
+
 ## Кликбокс: высота тела и радиус круга у ног. По ним `_pick_at` сдвигает
 ## якорь под середину рисунка и расширяет круг — иначе клик по груди туши
 ## пролетает над её точкой на земле (та же правка, что делалась троллю)

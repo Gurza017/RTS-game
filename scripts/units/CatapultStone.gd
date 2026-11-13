@@ -1,0 +1,293 @@
+extends Node3D
+## ═══════════════════════════════════════════════════════════════════════════
+## КАМЕННОЕ ЯДРО КАТАПУЛЬТЫ (ТЗ 09.11.2026)
+## ═══════════════════════════════════════════════════════════════════════════
+## Отдельный узел, а не запись в ядре армии (ArmyCore.ProjectileFire): стрела
+## ядра находит ОДНУ жертву по касанию, а камень бьёт по ПЛОЩАДИ в точке
+## падения и по постройкам. Катапульт в партии единицы, ядро в полёте одно на
+## орудие раз в 7 с — узел здесь ничего не стоит (тот же выбор, что у болта
+## баллисты, Ballista._spawn_bolt).
+##
+## Полёт: парабола от точки броска к точке падения, высота дуги — доля
+## дальности; время — дальность / скорость. Удар: все чужие бойцы в круге
+## splash_r получают урон от 1.0 (центр) до edge_frac (край), чужая постройка,
+## задетая кругом (Building.arrow_hits) или назначенная целью, — урон ×
+## bld_mult. Пыль GroundFX и звук удара баллисты. Своих ядро не задевает —
+## дружественного огня в игре нет ни у кого.
+##
+## Часы — физическая дельта (игровое время), а не стена кадра
+
+const _OptStone := preload("res://scripts/perf_config.gd")
+const _GSStone := preload("res://scripts/game_settings.gd")
+
+## Лента вращения: 4 кадра по 128 px
+const FRAMES := 4
+const FRAME_PX := 128
+const SPIN_FPS := 12.0
+const PIXEL := 0.016
+## Пыль удара (лист GroundFX.SHEET_DUST1, как у баллисты)
+const DUST_SHEET := 7   # GroundFX.SHEET_TRACE — белый след снаряда (ТЗ 13.11.2026)
+const DUST_PUFFS := 4
+const DUST_SIZE := 2.4
+const DUST_LIFE := 0.7
+
+var from: Vector3 = Vector3.ZERO
+var to: Vector3 = Vector3.ZERO
+var arc_h: float = 4.0
+var dur: float = 1.0
+var dmg: float = 0.0
+var splash_r: float = 3.0
+var edge_frac: float = 0.35
+var bld_mult: float = 4.0
+var fac: int = 0
+var shooter = null                  # сырая ссылка (правило 5)
+var target_bld = null               # назначенная постройка (сырая ссылка)
+var delay: float = 0.0              # пауза до вылета: кадр броска ленты орудия
+
+var _k: float = 0.0
+var _t: float = 0.0
+var _spr: Sprite3D = null
+var _landed: bool = false
+
+## Стендам: последняя точка удара и число задетых
+static var last_impact: Vector3 = Vector3.INF
+static var last_victims: int = 0
+static var last_bld_hits: int = 0
+static var landed_total: int = 0
+static var last_splash_r: float = 0.0
+static var last_bld_mult: float = 0.0
+
+static var _tex: Texture2D = null
+
+static func _texture() -> Texture2D:
+	if _tex == null and ResourceLoader.exists(_GSStone.CATAPULT_STONE_SHEET):
+		_tex = load(_GSStone.CATAPULT_STONE_SHEET) as Texture2D
+	return _tex
+
+func launch(p_from: Vector3, p_to: Vector3, speed: float, arc_frac: float) -> void:
+	from = p_from
+	to = p_to
+	var d: float = Vector2(to.x - from.x, to.z - from.z).length()
+	arc_h = maxf(d * arc_frac, 2.0)
+	dur = maxf(d / maxf(speed, 0.1), 0.4)
+	position = from
+
+func _ready() -> void:
+	add_to_group("catapult_stones")
+	var tex := _texture()
+	if tex != null:
+		_spr = Sprite3D.new()
+		_spr.texture = tex
+		_spr.region_enabled = true
+		_spr.region_rect = Rect2(0, 0, FRAME_PX, FRAME_PX)
+		_spr.pixel_size = PIXEL
+		_spr.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		_spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_spr.shaded = false
+		_spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_spr)
+	else:
+		# Ленты нет (экспорт без ассета) — серый шар, чтобы ядро было видно
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.25
+		sm.height = 0.5
+		mi.mesh = sm
+		add_child(mi)
+	visible = delay <= 0.0
+	set_physics_process(true)
+
+func _physics_process(delta: float) -> void:
+	if _landed:
+		return
+	if delay > 0.0:
+		delay -= delta
+		if delay > 0.0:
+			return
+		visible = true
+		# Звук броска — в миг вылета, а не в миг приказа
+		AudioManager.play_3d("catapult_shot", from)
+	_t += delta
+	_k = minf(_k + delta / dur, 1.0)
+	position = from.lerp(to, _k) + Vector3(0.0, arc_h * 4.0 * _k * (1.0 - _k), 0.0)
+	if _spr != null:
+		var f: int = int(_t * SPIN_FPS) % FRAMES
+		_spr.region_rect = Rect2(f * FRAME_PX, 0, FRAME_PX, FRAME_PX)
+	if _k >= 1.0:
+		_land()
+
+## Задел ли круг удара постройку: точка падения, сдвинутая к центру здания на
+## радиус удара, попадает в его круг (Building.arrow_hits). Без сдвига ядро,
+## легшее у стены с разбросом, проходило мимо коробки и не снимало ничего
+func _touches(b: Building, impact: Vector3) -> bool:
+	if b.arrow_hits(impact):
+		return true
+	var bp: Vector3 = b.global_position
+	var to := Vector3(bp.x - impact.x, 0.0, bp.z - impact.z)
+	var dl: float = to.length()
+	if dl < 0.01:
+		return true
+	return b.arrow_hits(impact + to * (minf(splash_r, dl) / dl))
+
+func _land() -> void:
+	_landed = true
+	var atk: Node3D = null
+	if shooter != null and is_instance_valid(shooter) and not (shooter as Node).is_queued_for_deletion():
+		atk = shooter as Node3D
+	var impact: Vector3 = to
+	var victims: int = 0
+	# ── ПО БОЙЦАМ: круг splash_r, урон спадает к краю ───────────────────────
+	if GameManager.unit_grid != null:
+		for n in GameManager.unit_grid.query_radius(impact, splash_r):
+			if n == null or not is_instance_valid(n):
+				continue
+			var u := n as Unit
+			if u == null or u.is_dead() or int(u.faction) == fac \
+					or int(u.faction) == Constants.FACTION_NEUTRAL or u.garrisoned:
+				continue
+			var up: Vector3 = u.global_position
+			var dd: float = Vector2(up.x - impact.x, up.z - impact.z).length()
+			if dd > splash_r:
+				continue
+			var k: float = lerpf(1.0, edge_frac, clampf(dd / maxf(splash_r, 0.01), 0.0, 1.0))
+			u.take_damage(dmg * k, atk)
+			victims += 1
+	# ── ПО ПОСТРОЙКАМ: назначенная цель или любая чужая, задетая ударом ─────
+	var bld_hits: int = 0
+	var tb = target_bld
+	if tb != null and is_instance_valid(tb) and tb is Building and not (tb as Building).is_dead() \
+			and _touches(tb as Building, impact):
+		(tb as Building).take_damage(dmg * bld_mult, atk)
+		bld_hits += 1
+	elif is_inside_tree():
+		for g in Constants.enemy_building_groups(fac):
+			for nb in get_tree().get_nodes_in_group(String(g)):
+				if not is_instance_valid(nb):
+					continue
+				var b := nb as Building
+				if b == null or b.is_dead() or int(b.faction) == fac \
+						or int(b.faction) == Constants.FACTION_NEUTRAL:
+					continue
+				if _touches(b, impact):
+					b.take_damage(dmg * bld_mult, atk)
+					bld_hits += 1
+					break
+			if bld_hits > 0:
+				break
+	last_impact = impact
+	last_victims = victims
+	last_bld_hits = bld_hits
+	landed_total += 1
+	last_splash_r = splash_r
+	last_bld_mult = bld_mult
+	AudioManager.play_3d("catapult_hit", impact)
+	AudioManager.play_3d("big_step", impact)
+	var fx = GameManager.ground_fx()
+	if fx != null and fx.has_method("puff"):
+		for i in range(DUST_PUFFS):
+			var a: float = TAU * float(i) / float(DUST_PUFFS)
+			var off := Vector3(cos(a), 0.0, sin(a)) * (0.0 if i == 0 else splash_r * 0.35)
+			var p: Vector3 = impact + off
+			p.y = GameManager.get_terrain_height(p.x, p.z)
+			fx.puff(DUST_SHEET, p, DUST_SIZE * (1.0 if i == 0 else 0.7), DUST_LIFE,
+				Vector3(off.x * 0.3, 0.6, off.z * 0.3), 0.9)
+	var par: Node = get_parent()
+	if par != null and _OptStone.catapult_stone_fx:
+		_spawn_impact_fx(par, impact)
+	if par != null:
+		par.remove_child(self)
+	queue_free()
+
+## ── УДАР: РАСКОЛ И КАМЕНЬ В ЗЕМЛЕ (ТЗ 11.11.2026, четвёртое письмо) ─────────
+## Лист Stone Projectile (6 кадров: камень → раскол → осколки) лежал в ассетах
+## неподключённым. В точке падения он проигрывается один раз, а сам камень
+## (Stone_Idle) остаётся торчать из земли верхней половиной — как стрела.
+## Лежит STUCK_SEC, тает STUCK_FADE_SEC; на карте не больше STUCK_MAX камней
+## (старейший уходит). Узлы — два Sprite3D с твином, тика нет
+const IMPACT_FRAMES := 6
+const IMPACT_FRAME_PX := 256
+const IMPACT_SEC := 0.48
+const IMPACT_PIXEL := 0.016
+const STUCK_SEC := 45.0
+const STUCK_FADE_SEC := 3.0
+const STUCK_MAX := 48
+## Какая доля высоты камня видна над землёй
+const STUCK_SHOW_FRAC := 0.5
+static var _idle_cut: float = -1.0
+static var _impact_tex: Texture2D = null
+static var _idle_tex: Texture2D = null
+static var _stuck: Array = []
+## Стендам: показано расколов и оставлено камней
+static var impacts_shown: int = 0
+static var stuck_total: int = 0
+
+func _spawn_impact_fx(par: Node, impact: Vector3) -> void:
+	if _impact_tex == null and ResourceLoader.exists(_GSStone.CATAPULT_IMPACT_SHEET):
+		_impact_tex = load(_GSStone.CATAPULT_IMPACT_SHEET) as Texture2D
+	if _idle_tex == null and ResourceLoader.exists(_GSStone.CATAPULT_STONE_IDLE):
+		_idle_tex = load(_GSStone.CATAPULT_STONE_IDLE) as Texture2D
+	var gy: float = GameManager.get_terrain_height(impact.x, impact.z)
+	if GameManager.is_water(impact.x, impact.z):
+		return          # в воду — всплеск даёт пыль/брызги, камня на дне не видно
+	if _impact_tex != null:
+		var fx := Sprite3D.new()
+		fx.texture = _impact_tex
+		fx.hframes = IMPACT_FRAMES
+		fx.frame = 0
+		fx.pixel_size = IMPACT_PIXEL
+		fx.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		fx.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		fx.shaded = false
+		fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fx.add_to_group("catapult_debris")
+		par.add_child(fx)
+		fx.global_position = Vector3(impact.x, gy + 0.55, impact.z)
+		var tw := fx.create_tween()
+		tw.tween_property(fx, "frame", IMPACT_FRAMES - 1, IMPACT_SEC)
+		tw.tween_callback(fx.queue_free)
+		impacts_shown += 1
+	if _idle_tex != null:
+		var st := Sprite3D.new()
+		st.texture = _idle_tex
+		var h: float = float(_idle_tex.get_height())
+		var w: float = float(_idle_tex.get_width())
+		# Видна верхняя половина камня (по занятой области кадра): нижняя — «в земле»
+		if _idle_cut < 0.0:
+			var used: Rect2i = _idle_tex.get_image().get_used_rect()
+			_idle_cut = float(used.position.y) + float(used.size.y) * STUCK_SHOW_FRAC if used.size.y > 0 else h * 0.5
+		var cut: float = _idle_cut
+		st.region_enabled = true
+		st.region_rect = Rect2(0.0, 0.0, w, cut)
+		st.centered = false
+		st.offset = Vector2(-w * 0.5, 0.0)
+		st.pixel_size = PIXEL
+		st.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		st.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		st.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		st.shaded = false
+		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		st.add_to_group("catapult_debris")
+		par.add_child(st)
+		st.global_position = Vector3(impact.x, gy, impact.z)
+		st.visible = false
+		var tw2 := st.create_tween()
+		# Появляется, когда раскол отыграл первые кадры
+		tw2.tween_interval(IMPACT_SEC * 0.5)
+		tw2.tween_callback(st.show)
+		tw2.tween_interval(STUCK_SEC)
+		tw2.tween_property(st, "modulate:a", 0.0, STUCK_FADE_SEC)
+		tw2.tween_callback(st.queue_free)
+		stuck_total += 1
+		# Потолок: старейший камень уходит сразу (сырые ссылки — правило 5)
+		var keep: Array = []
+		for o in _stuck:
+			if o != null and is_instance_valid(o) and not (o as Node).is_queued_for_deletion():
+				keep.append(o)
+		keep.append(st)
+		while keep.size() > STUCK_MAX:
+			var old = keep.pop_front()
+			if old != null and is_instance_valid(old):
+				(old as Node).queue_free()
+		_stuck = keep

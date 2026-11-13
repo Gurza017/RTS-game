@@ -687,13 +687,20 @@ func _test_phalanx_pace() -> void:
 	verdict("F5 в атаке ПО ПРИКАЗУ копьё опускается на марше",
 		bool(u.call("_spear_leveled")),
 		"ряд %d, цель %s" % [u._live_rank, str(u.attack_target != null)])
-	# А подобранная самим цель копьё не опускает
+	# А подобранная самим цель копьё не опускает — НА ПОДХОДЕ. После F5 боец
+	# стоит у цели, а с замесом «вольно» (ТЗ 02.11.2026, ease_melee_mix) ряды
+	# 0-1 в контакте вжимаются во врага, и рывок «вольно» тоже опускает копья
+	# законно. Поэтому проверка — издали: дальше срыва на рывок, вне контакта
 	u.command_move(Vector3(520, 0, 500))
 	await frames(2)
+	var far_x: float = 508.0 + Unit.EASE_RUSH_DIST + 6.0
+	u.global_position = Vector3(far_x, 0, 500)
+	u.sync_row()
 	u.command_attack(foe, false)
 	await frames(2)
-	verdict("F6 самостоятельно подобранная цель копьё не опускает",
-		not bool(u.call("_spear_leveled")))
+	verdict("F6 самостоятельно подобранная цель копьё на подходе не опускает",
+		not bool(u.call("_spear_leveled")),
+		"до цели %.1f м" % u.global_position.distance_to(foe.global_position))
 
 	u.queue_free(); foe.queue_free()
 	await frames(2)

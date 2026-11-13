@@ -250,6 +250,18 @@ func roof_tick(delta: float) -> void:
 			_snipe_pending_t = -1.0
 			_snipe_launch()
 
+## Часы стрелка на марше (единый стандарт, Unit.march_clock_due): отложенный
+## выстрел снайпера идёт покадрово, пересчёт статуса снайпера — по своему
+## сроку; самостоятельный выстрел снайпера — только в покое
+func march_clock_due() -> float:
+	if _snipe_pending_t >= 0.0:
+		return 0.0
+	# Срок вышел — пересчёт пройдёт хвостом ЭТОГО же тика (после super)
+	return _sniper_t if _sniper_t > 0.0 else SNIPER_RECHECK_SEC
+
+func _march_clock_advance(elapsed: float) -> void:
+	_sniper_t -= elapsed
+
 func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		bonus_ver: int = -1) -> void:
 	super.tick_physics(delta, prof, bm, bonus_ver)
@@ -533,7 +545,11 @@ static func _arrow_arc_cached() -> float:
 		_arrow_arc_c = _UStats.stat("archer", "arrow_arc", 0.5)
 	return _arrow_arc_c
 
+## Стендам (qa_am_resume): сколько раз стрелок спустил тетиву — одно целое
+var shots_fired: int = 0
+
 func _on_attack_fired(target: Node3D, damage: float) -> void:
+	shots_fired += 1
 	# ── СНАЙПЕР СТРЕЛЯЕТ СВОИМ ПУТЁМ (по бойцам; по зданию — как все) ──────
 	if _sniper and (target == null or target is Unit):
 		_snipe_schedule(target, damage)

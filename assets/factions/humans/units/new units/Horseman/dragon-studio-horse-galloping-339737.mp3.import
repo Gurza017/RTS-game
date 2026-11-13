@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://btq32ouh7yy3t"
+path="res://.godot/imported/dragon-studio-horse-galloping-339737.mp3-f84c41c62a99cac707d7d4b2da870b28.mp3str"
+
+[deps]
+
+source_file="res://assets/factions/humans/units/new units/Horseman/dragon-studio-horse-galloping-339737.mp3"
+dest_files=["res://.godot/imported/dragon-studio-horse-galloping-339737.mp3-f84c41c62a99cac707d7d4b2da870b28.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

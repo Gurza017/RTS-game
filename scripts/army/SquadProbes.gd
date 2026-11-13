@@ -225,7 +225,7 @@ func _tick_castle_exit(now: int) -> void:
 			arrived += 1 if su._squad_arrived else 0
 			goal_d += Vector2(su.move_target.x - su.global_position.x, su.move_target.z - su.global_position.z).length()
 		goal_d /= float(stuck.size())
-		var sq: Dictionary = GameManager.squads[sid]
+		var sq: Dictionary = GameManager.squads.get(sid, {})
 		_emit("castle_exit", {"sid": sid, "type": String(sq.get("type", "")), "stuck": stuck.size(),
 			"alive": alive, "after_s": snappedf(float(now - int(w["t0"])) * 0.001, 0.1),
 			"st": _st_name(u0.state), "core_st": _st_name(GameManager.army.state_of(u0._soa)) if u0._soa >= 0 else "-",

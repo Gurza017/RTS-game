@@ -78,6 +78,101 @@ const STATS := {
 		"description": "Support unit. Weak in a fight — keep it behind the line.",
 	},
 
+	# ── ДВУРУЧНИК (Swordsman, ТЗ 09.11.2026) — ударная пехота с двуручным мечом ──
+	# По роли ближе к туше: широкий взмах по нескольким целям, отброс, напор.
+	# Слабее туши по запасу и удару, но быстрее и ходит отрядом
+	"swordsman": {
+		"health": 520.0,                     # запас жизни, HP (× TTK_HEALTH_MULT)
+		"name_genitive_plural": "двуручников",
+		"movement_speed": 2.0,               # скорость, м/с (× walk_boost, как у пехоты)
+		"attack_1": 46.0,                    # взмах двуручником по главной цели
+		"attack_2": 62.0,                    # каждый 3-й взмах — мощный
+		"attack_range": 2.2,                 # длина клинка, м
+		"attack_cooldown": 2.4,              # пауза между взмахами, с
+		"defense": 0.0,
+		"armor": 7.0,                        # латы
+		"morale": 90.0,                      # мораль 0..100
+		"push_force": 6.0,                   # напор: продавливает строй
+		"squad_slots": 2.0,                  # слотов лимита отрядов на отряд
+		"squad_weight": 2.5,                 # вес бойца в счёте силы и морали отряда
+		"sweep_max": 3,                      # сколько врагов задевает взмах (с главной целью)
+		"sweep_frac": 0.6,                   # доля урона соседям по взмаху
+		"sweep_arc_cos": 0.25,               # сектор взмаха (косинус полуугла, ~75°)
+		"sweep_knockback": 0.7,              # отброс накрытых взмахом, м
+		"rage_hits": 8,                      # «Яростная атака» (swordsman_1d): взмахов в серии
+		"rage_speed_mult": 1.35,             # скорость в рывке серии
+		"rage_cd_mult": 0.5,                 # доля обычной перезарядки между взмахами серии
+		"rage_sec": 16.0,                    # потолок серии по времени, с
+		"rage_push_mult": 2.0,               # напор и отброс в серии
+		"description": "Two-handed swordsman. Shock infantry — wide sweeps hit several foes at once and knock the line back.",
+	},
+
+	# ── ВСАДНИК (Horseman, ТЗ 09.11.2026) — тяжёлая конница людей ──
+	# Механика свиноконницы (разгон, таран, затаптывание первого ряда), но
+	# тяжелее: больше запаса, брони и напора, чуть медленнее кабана
+	"horseman": {
+		"health": 420.0,                     # запас жизни, HP (× TTK_HEALTH_MULT)
+		"name_genitive_plural": "всадников",
+		"movement_speed": 4.3,               # скорость, м/с
+		"attack_1": 32.0,                    # удар с седла
+		"attack_2": 44.0,                    # мощный удар
+		"attack_range": 2.6,                 # длина руки с седла, м
+		"attack_cooldown": 2.0,              # пауза между ударами, с
+		"defense": 0.0,
+		"armor": 8.0,                        # латы и конская броня
+		"morale": 120.0,                     # тяжёлая конница не дрогнет
+		"push_force": 22.0,                  # напор: конь давит строй
+		"charge_push_mult": 2.8,             # >1 — ударная конница (таран и отбрасывание)
+		"push_every": 1,
+		"charge_range": 14.0,                # рывок за 14 м до цели (ТЗ 09.11.2026, второе письмо)
+		"charge_min_runup": 9.0,             # таран только после стольких метров бега
+		"charge_speed_mult": 2.1,            # рывок: резкое ускорение (4.3 → ~9 м/с)
+		"charge_impact_frac": 0.6,           # доля МАКС. запаса жертвы, снимаемая тараном
+		"squad_slots": 2.0,
+		"squad_weight": 2.5,
+		"charge_splash": 2.2,                # радиус первого ряда контакта, м
+		"charge_knockback": 1.6,             # отлёт накрытых, м
+		"charge_breakthrough": 2.5,          # выпад вперёд после удара без прорыва, м
+		"charge_run_dist": 9.0,              # прорыв: проезд сквозь строй после удара, м
+		"charge_trample_dist": 5.0,          # первые метры прорыва — топчет
+		"charge_hit_limit": 3,               # тел растоптано одним всадником за натиск
+		"charge_hit_cd": 0.25,               # пауза между ударами в прорыве, с
+		"charge_survive_frac": 0.5,          # доля растоптанных, что выживает (сбит, отброшен)
+		"charge_row_kill": 1,                # первый ряд затоптан насмерть
+		"charge_row2_frac": 0.35,            # второй ряд теряет эту долю запаса
+		"charge_row2_knock": 3.0,            # отлёт второго ряда, м
+		"charge_row_depth": 1.1,             # глубина ряда при ударе по рядам, м
+		"charge_counter_frac": 0.3,          # доля СВОЕГО запаса за навал на копья
+		"description": "Heavy horseman. Armoured shock cavalry — charges through the first rank and rides down archers.",
+	},
+
+	# ── КАТАПУЛЬТА (Catapult, ТЗ 09.11.2026) — осадное орудие ──
+	# Каменное ядро летит дугой (CatapultStone), бьёт по площади и вчетверо
+	# сильнее по постройкам. Медленная, в рукопашной беззащитна
+	"catapult": {
+		"health": 600.0,                     # запас жизни орудия, HP
+		"name_genitive_plural": "катапульт",
+		"movement_speed": 1.4,               # скорость, м/с — тянут медленно
+		"attack_1": 70.0,                    # урон ядра в центре удара
+		"attack_range": 34.0,                # дальность броска, м
+		"attack_range_cap": 38.0,            # жёсткий потолок дальности, м
+		"attack_cooldown": 7.0,              # перезарядка, с
+		"defense": 0.0,
+		"armor": 4.0,                        # дерево и железо
+		"morale": 70.0,
+		"push_force": 0.0,                   # орудие никого не толкает
+		"squad_slots": 2.0,
+		"squad_weight": 3.0,
+		"stone_speed": 15.0,                 # скорость ядра по дуге, м/с
+		"stone_arc": 0.45,                   # высота дуги как доля дальности
+		"splash_radius": 3.2,                # радиус удара по площади, м
+		"splash_edge_frac": 0.35,            # доля урона на краю круга (в центре — 1.0)
+		"building_mult": 4.0,                # множитель урона по постройкам
+		"min_range": 6.0,                    # ближе этого не стреляет (ядро через голову)
+		"scatter": 1.6,                      # разброс точки падения, м (по бегущей цели — больше)
+		"description": "Siege catapult. Hurls stones in a high arc — splash damage, crushing against buildings, helpless up close.",
+	},
+
 	# ── ГОБЛИН-КОПЕЙЩИК — орда, третья сторона (Constants.FACTION_GOBLIN) ──
 	"goblin_spearman": {
 		"health": 165.0,                     # запас жизни, HP
@@ -145,7 +240,12 @@ const STATS := {
 		"squad_weight": 2.0,  # один всадник = два пехотинца в счёте силы отряда
 		"charge_splash": 2.0,                # радиус первого ряда контакта, м
 		"charge_knockback": 1.3,             # на сколько метров отлетают накрытые
-		"charge_breakthrough": 2.0,  # метров проезда сквозь строй сразу после удара
+		"charge_breakthrough": 2.0,  # выпад вперёд после удара без прорыва, м
+		"charge_run_dist": 8.0,  # прорыв: проезд сквозь строй после удара, м
+		"charge_trample_dist": 4.0,  # первые метры прорыва — топчет
+		"charge_hit_limit": 2,  # тел растоптано одним всадником за натиск
+		"charge_hit_cd": 0.3,  # пауза между ударами в прорыве, с
+		"charge_survive_frac": 0.5,  # доля растоптанных, что выживает (сбит, отброшен)
 		"charge_row_kill": 1,  # первый ряд затоптан насмерть (1 — да)
 		"charge_row2_frac": 0.3,  # второй ряд теряет эту долю запаса
 		"charge_row2_knock": 2.8,  # отлёт второго ряда, м
@@ -185,11 +285,11 @@ const STATS := {
 	"pig_boss": {
 		"health": 7500.0,                   # запас жизни, HP — уровня тролля
 		"name_genitive_plural": "свинобоссов",
-		"movement_speed": 4.2,               # скорость, м/с: чуть медленнее наездника
-		"attack_1": 90.0,                    # тяжёлый удар седока (свип по сектору)
+		"movement_speed": 4.0,               # скорость, м/с: чуть медленнее наездника
+		"attack_1": 78.0,                    # тяжёлый удар седока (свип по сектору)
 		"attack_2": 130.0,
 		"attack_range": 3.0,                 # длина оружия с седла, м
-		"attack_cooldown": 1.6,              # пауза между ударами, с
+		"attack_cooldown": 1.4,              # пауза между ударами, с
 		"defense": 0.0,
 		"armor": 14.0,                       # доспех: плоское снижение урона
 		"morale": 300.0,                     # не паникует никогда
@@ -233,7 +333,7 @@ const STATS := {
 ## ── ДОБЫЧА: ЦИКЛ ПО РЕСУРСАМ ──
 ## Доля базового gather_time на каждом ресурсе
 const GATHER_TIME_MULT := {
-	Constants.RESOURCE_WOOD:  0.80,   # дерево — ходовее всего, добывается быстрее
+	Constants.RESOURCE_WOOD:  1.60,   # дерево: вдвое дольше прежних 0.80 (ТЗ 02.11.2026 — дерево рубится вдвое дольше)
 	Constants.RESOURCE_STONE: 1.10,   # камень
 	Constants.RESOURCE_GOLD:  1.30,   # золото — самое медленное
 	Constants.RESOURCE_FOOD:  1.00,   # разделка туши — базовый цикл
@@ -269,11 +369,23 @@ const STANCE_DEFENSE := "defense"
 ## Прибавка к напору и упору за каждого своего в ряду за спиной (ТЗ 31.10.2026, ручка rank_push)
 const PUSH_RANK_SUPPORT := 0.5
 const PUSH_GLOBAL_SCALE := 0.35
+## ── MASS-PUSH (ТЗ 10.11.2026): вес головы по роду, сила отряда = живые × вес ──
+## Сумма весов отрядов стороны в MASS_R вокруг отряда — «коэффициент давления
+## масс» (GameManager._sweep_mass); перевес чужих продавливает фронт
+const PUSH_WEIGHT := {
+	"spearman": 1.0, "warrior": 1.1, "swordsman": 1.3, "archer": 0.4, "monk": 0.2,
+	"horseman": 2.5, "catapult": 0.3, "worker": 0.3,
+	"goblin_spearman": 0.7, "goblin_rider": 1.6, "big_goblin": 6.0, "troll": 12.0,
+	"gnoll": 0.6, "pig_boss": 15.0,
+}
+static func push_weight(unit_id: String) -> float:
+	var v: Variant = PUSH_WEIGHT.get(unit_id)
+	return float(v) if v != null else 1.0
 ## Долгий бой: запас жизни родов из TTK_UNITS × TTK_HEALTH_MULT, пехотный толчок × INFANTRY_PRESS_MULT
 ## (ручка perf_config.ttk_press)
 const TTK_HEALTH_MULT := 1.5
 const TTK_UNITS := ["spearman", "archer", "warrior", "goblin_spearman",
-	"goblin_rider", "big_goblin"]
+	"goblin_rider", "big_goblin", "swordsman", "horseman"]
 const INFANTRY_PRESS_MULT := 1.8
 
 const STANCES := {
@@ -305,7 +417,7 @@ const STANCES := {
 ## Шаг копейщиков, лучников, мечников и монахов = прежний бег × WALK_FROM_RUN; бег как абсолют не меняется
 const RUN_SPEED_FACTOR := 1.35          ## бег к прежнему шагу (Unit.SPRINT_SPEED_FACTOR)
 const WALK_FROM_RUN := 0.85             ## новый шаг = бег × 0.85
-const WALK_BOOST_UNITS := ["spearman", "archer", "warrior", "monk"]
+const WALK_BOOST_UNITS := ["spearman", "archer", "warrior", "monk", "swordsman"]
 const RETREAT_RUN_MULT := 1.30          ## отход в замок: бег +30 %
 
 ## Множитель шага рода войск к его movement_speed (1.0 — без изменений)
@@ -353,6 +465,31 @@ const PANIC_LAST_MEN := 6  # справочно: код не читает
 
 ## Предохранитель: паника возможна только при живых не больше этой доли полного штата
 const PANIC_ALIVE_FRAC := 0.30
+## Потолок «живых к моменту срыва» по роду (ТЗ 11.11.2026): конница бежит,
+## только когда осталось не больше стольких — из 30 всадников паникуют 1-3
+const PANIC_ALIVE_CAP := {"horseman": 3, "goblin_rider": 3}
+static func panic_alive_cap(unit_id: String) -> int:
+	var v: Variant = PANIC_ALIVE_CAP.get(unit_id)
+	return int(v) if v != null else 0
+
+## ── ТАРАН ПО ТЯЖЁЛЫМ ТЕЛАМ (тролль, туша, Свинобосс; ТЗ 13.11.2026, вечер; Unit._charge_heavy_hit) ──
+## Доля МАКС. запаса тяжёлого за один таран при 100 % (мимо брони); затоптать насмерть тяжёлого нельзя
+const HEAVY_CHARGE_FRAC := 0.05
+## Потолок доли за один таран при любом улучшении кузницы (300 % = 0.15 — ровно потолок)
+const HEAVY_CHARGE_CAP := 0.15
+## Волна таранов по одному тяжёлому: окно, мс, и затухание k-го тарана в волне (доля × DECAY^k)
+const HEAVY_WAVE_MS := 2000
+const HEAVY_WAVE_DECAY := 0.8
+## Доля ВОЛН таранов, что сбивает тяжёлого с ног (накопитель на жертве): [таран 100 %, таран ≥ 300 %]; не сбит — короткий толчок
+const HEAVY_KNOCK_SHARE := {"big_goblin": [0.5, 0.8], "troll": [0.0, 0.25], "pig_boss": [0.0, 0.2]}
+## Отлёт сбитого тяжёлого — доля отлёта пехоты от того же тарана
+const HEAVY_FLING_MULT := 0.4
+## Срок «лежит» у сбитого тяжёлого — доля срока пехоты
+const HEAVY_DOWN_MULT := 0.6
+## Не сбит — толчок на столько метров по ходу удара
+const HEAVY_SHOVE_M := 0.35
+## Не сбит — всадник теряет эту долю СВОЕГО макс. запаса (влетел в стену мяса), по роду жертвы
+const HEAVY_RAM_RECOIL := {"big_goblin": 0.08, "troll": 0.10, "pig_boss": 0.10}
 ## Шанс паники на каждую новую потерю ниже порога (аура своей легенды делит, чужой — умножает)
 const PANIC_CHANCE := 0.5
 ## Ступор (потеря управления), с
@@ -419,8 +556,9 @@ static func stat(unit_id: String, key: String, default: float = 0.0) -> float:
 const SMITH_ICONS_DIR := "res://assets/factions/humans/icons/buildings/icons_for_smith/"
 
 ## ── ЁМКОСТЬ КУЧИ РУДНИКА (золото / камень), единиц ──
-const DEFAULT_CLUSTER_GOLD  := 25000.0
-const DEFAULT_CLUSTER_STONE := 30000.0
+## ТЗ 09.11.2026 (второе письмо): вдвое (25000/30000 → 50000/60000)
+const DEFAULT_CLUSTER_GOLD  := 50000.0
+const DEFAULT_CLUSTER_STONE := 60000.0
 
 ## Ёмкость кучи по виду ресурса ("gold" / "stone")
 static func cluster_stock(kind: String) -> float:
@@ -542,14 +680,38 @@ const BUILDINGS := {
 		"worker_buildable": true,                 # кнопка есть на панели рабочего
 		"icon": "res://assets/factions/humans/icons/buildings/Archery.png",
 	},
+	# ── КОНЮШНЯ И ОСАДНАЯ МАСТЕРСКАЯ (ТЗ 09.11.2026, второе письмо): открываются
+	# улучшениями замка keep_stable / keep_siege (ECO_UPGRADES, building_tech)
+	"stable": {
+		"name": "Конюшня",
+		"max_hp": 5000.0,
+		"build_time": 25.0,
+		"size": Vector3(3.5, 2.2, 3.5),
+		"cost_wood": 550.0,
+		"cost_gold": 350.0,
+		"cost_stone": 300.0,
+		"worker_buildable": true,
+		"icon": "res://assets/factions/humans/icons/buildings/Stable.png",
+	},
+	"siege_workshop": {
+		"name": "Осадная мастерская",
+		"max_hp": 4500.0,
+		"build_time": 30.0,
+		"size": Vector3(3.5, 2.2, 3.5),
+		"cost_wood": 650.0,
+		"cost_gold": 300.0,
+		"cost_stone": 450.0,
+		"worker_buildable": true,
+		"icon": "res://assets/factions/humans/icons/buildings/SiegeWorkshop.png",
+	},
 	"tower": {
 		"name": "Башня",                          # подпись в интерфейсе
 		"max_hp": 8000.0,                         # запас жизни постройки
 		"build_time": 30.0,                       # секунд работы ОДНОГО рабочего
 		"size": Vector3(3.4, 3.0, 3.4),           # габарит, м
-		"cost_wood": 400.0,                       # цена: дерево
-		"cost_gold": 100.0,                       # цена: золото
-		"cost_stone": 500.0,                      # цена: камень (башня каменная)
+		"cost_wood": 2000.0,                      # цена: дерево (ТЗ 11.11.2026: 16+ вышек были дешёвым имбалансом)
+		"cost_gold": 1000.0,                      # цена: золото
+		"cost_stone": 2000.0,                     # цена: камень (башня каменная)
 		"worker_buildable": true,                 # кнопка есть на панели рабочего
 		"icon": "res://assets/factions/humans/icons/buildings/Tower.png",
 		"construction_scale": 1.0,                # своя картинка стройки
@@ -706,6 +868,138 @@ const SHEEP_PEN_WORKERS := SHEEP_PEN_CAPACITY
 const SHEEP_PEN_MAX_COUNT := 3
 ## Потолок стада игрока выводится из загонов; выпас у замка (CASTLE_GRAZE_*) — отдельный потолок
 const SHEEP_PLAYER_MAX    := SHEEP_PEN_MAX_COUNT * SHEEP_PEN_CAPACITY
+## ── УЛУЧШЕНИЯ ХОЗЯЙСТВА (ТЗ 02.11.2026): общие на сторону, покупаются в панели загона/склада ──
+## Ступени по порядку; "add" — прибавка ЭТОЙ ступени (сумма — итог), цена — ресурсы ступени
+## Ступени темпа найма — одни на все рода (цена ступени — от рода не зависит).
+## ТЗ 05.11.2026 (второе письмо, п. 6): "add" — доля ВРЕМЕНИ найма ДОЛОЙ на этой ступени
+## (итог −20/−35/−50/−60/−70 %, потолок TRAIN_SPEED_CAP); надбавки к цене найма нет
+const TRAIN_UPG_LEVELS := [
+	{"name": "Строевые сержанты", "add": 0.20, "cost_gold": 300.0,  "cost_wood": 150.0,  "time": 20.0},
+	{"name": "Учебный плац",      "add": 0.15, "cost_gold": 700.0,  "cost_wood": 300.0,  "time": 30.0},
+	{"name": "Муштра",            "add": 0.15, "cost_gold": 1500.0, "cost_wood": 600.0,  "time": 45.0},
+	{"name": "Военная школа",     "add": 0.10, "cost_gold": 3000.0, "cost_stone": 1200.0, "time": 60.0},
+	{"name": "Королевский набор", "add": 0.10, "cost_gold": 5500.0, "cost_stone": 2500.0, "time": 90.0},
+]
+## ТЗ 05.11.2026 (второе письмо, п. 2): склад — МНОЖИТЕЛЬ ЭФФЕКТИВНОСТИ РАБОЧЕГО ПРИ СДАЧЕ
+## (ручка perf_config.eco_deposit, Worker.eco_deposit_mult): груз ходки = база × кузница,
+## принесённое на склад × (1 + итог ступеней); у рудника тот же множитель к доходу, у загона —
+## к сданному куску мяса. Пять ступеней: итог +250 % (×3.5); мясо — четыре, итог +300 % (×4)
+const ECO_UPGRADES := {
+	"meat": {"name": "Мясо", "res": Constants.RESOURCE_FOOD, "icon": "icon_trader.png", "levels": [
+		{"name": "Сытые овцы",      "add": 0.50, "cost_gold": 1500.0, "time": 30.0},
+		{"name": "Коптильня",       "add": 0.50, "cost_gold": 3500.0, "time": 40.0},
+		{"name": "Мясная ярмарка",  "add": 0.75, "cost_gold": 6500.0, "cost_wood": 2000.0, "time": 60.0},
+		{"name": "Солеварня",       "add": 1.25, "cost_gold": 11000.0, "cost_stone": 4000.0, "time": 90.0}]},
+	"wood": {"name": "Дерево", "res": Constants.RESOURCE_WOOD, "icon": "icon_axe.png", "levels": [
+		{"name": "Точёные топоры",  "add": 0.25, "cost_gold": 1000.0, "cost_stone": 300.0, "time": 25.0},
+		{"name": "Волокуши",        "add": 0.35, "cost_gold": 2500.0, "cost_stone": 800.0, "time": 35.0},
+		{"name": "Лесная артель",   "add": 0.50, "cost_gold": 5000.0, "cost_stone": 1600.0, "time": 50.0},
+		{"name": "Лесопилка",       "add": 0.65, "cost_gold": 8500.0, "cost_stone": 3000.0, "time": 70.0},
+		{"name": "Сплав по реке",   "add": 0.75, "cost_gold": 13000.0, "cost_stone": 5000.0, "time": 90.0}]},
+	"stone": {"name": "Камень", "res": Constants.RESOURCE_STONE, "icon": "icon_hammer.png", "levels": [
+		{"name": "Клинья и кирки",  "add": 0.25, "cost_gold": 1000.0, "cost_wood": 300.0, "time": 25.0},
+		{"name": "Каменоломня",     "add": 0.35, "cost_gold": 2500.0, "cost_wood": 800.0, "time": 35.0},
+		{"name": "Подъёмный ворот", "add": 0.50, "cost_gold": 5000.0, "cost_wood": 1600.0, "time": 50.0},
+		{"name": "Камнетёсы",       "add": 0.65, "cost_gold": 8500.0, "cost_wood": 3000.0, "time": 70.0},
+		{"name": "Каменный тракт",  "add": 0.75, "cost_gold": 13000.0, "cost_wood": 5000.0, "time": 90.0}]},
+	"gold": {"name": "Золото", "res": Constants.RESOURCE_GOLD, "icon": "icon_gold.png", "levels": [
+		{"name": "Промывка",        "add": 0.25, "cost_wood": 800.0, "cost_stone": 800.0, "time": 25.0},
+		{"name": "Штольни",         "add": 0.35, "cost_wood": 1600.0, "cost_stone": 1600.0, "cost_gold": 800.0, "time": 35.0},
+		{"name": "Плавильня",       "add": 0.50, "cost_wood": 2800.0, "cost_stone": 2800.0, "cost_gold": 2500.0, "time": 50.0},
+		{"name": "Монетный двор",   "add": 0.65, "cost_wood": 4500.0, "cost_stone": 4500.0, "cost_gold": 5000.0, "time": 70.0},
+		{"name": "Глубокие жилы",   "add": 0.75, "cost_wood": 7000.0, "cost_stone": 7000.0, "cost_gold": 8000.0, "time": 90.0}]},
+	# ── ТЕМП НАЙМА В БАРАКАХ / СТРЕЛКОВОЙ (ТЗ 04.11.2026, 05.11.2026) ── "add" — доля
+	# ВРЕМЕНИ найма отряда ЭТОГО рода долой (итог V: −70 %, 26 с → 8 с у копейщиков)
+	"train_spearman": {"name": "Найм копейщиков", "train": "spearman", "icon": "icon_spear_receive.png", "levels": TRAIN_UPG_LEVELS},
+	"train_warrior":  {"name": "Найм мечников",   "train": "warrior",  "icon": "icon_sword.png", "levels": TRAIN_UPG_LEVELS},
+	"train_archer":   {"name": "Найм лучников",   "train": "archer",   "icon": "icon_bow.png",   "levels": TRAIN_UPG_LEVELS},
+	"train_swordsman": {"name": "Найм двуручников", "train": "swordsman", "icon": "icon_dual_sword.png", "levels": TRAIN_UPG_LEVELS},
+	"train_horseman":  {"name": "Найм всадников",   "train": "horseman",  "icon": "icon_luck_horseshoe.png", "levels": TRAIN_UPG_LEVELS},
+	"train_catapult":  {"name": "Сборка катапульт", "train": "catapult",  "icon": "icon_hammer.png", "levels": TRAIN_UPG_LEVELS},
+	# ── УЛУЧШЕНИЯ ЗАМКА (ТЗ 09.11.2026, второе письмо): одна ступень, покупка в
+	# панели крепости; открывают постройку ("unlock_building") или род в бараках
+	# ("unlock_unit"). Таймер, отмена ПКМ и сохранение — общая машина eco_*
+	"keep_twohand": {"name": "Школа двуручников", "tech": true, "unlock_unit": "swordsman",
+		"icon": "icon_dual_sword.png",
+		"desc": "Бараки начинают обучать двуручников — тяжёлую пехоту, рубящую нескольких врагов одним взмахом",
+		"levels": [{"name": "Школа двуручников", "add": 0.0, "cost_gold": 900.0, "cost_wood": 600.0, "cost_stone": 300.0, "time": 40.0}]},
+	"keep_stable": {"name": "Конные дворы", "tech": true, "unlock_building": "stable",
+		"icon": "icon_luck_horseshoe.png",
+		"desc": "Рабочие могут построить Конюшню — в ней нанимают тяжёлых всадников с таранным ударом",
+		"levels": [{"name": "Конные дворы", "add": 0.0, "cost_gold": 1200.0, "cost_wood": 800.0, "cost_stone": 400.0, "time": 50.0}]},
+	"keep_siege": {"name": "Осадное дело", "tech": true, "unlock_building": "siege_workshop",
+		"icon": "icon_hammer.png",
+		"desc": "Рабочие могут построить Осадную мастерскую — в ней собирают катапульты против строя и стен",
+		"levels": [{"name": "Осадное дело", "add": 0.0, "cost_gold": 1500.0, "cost_wood": 1000.0, "cost_stone": 700.0, "time": 60.0}]},
+}
+## Улучшения замка в порядке кнопок панели крепости
+const CASTLE_TECHS := ["keep_twohand", "keep_stable", "keep_siege"]
+
+## Улучшение замка, открывающее постройку ("" — открыта без него)
+static func building_tech(building_id: String) -> String:
+	for k in CASTLE_TECHS:
+		if String((ECO_UPGRADES[k] as Dictionary).get("unlock_building", "")) == building_id:
+			return String(k)
+	return ""
+
+## Улучшение замка, открывающее найм рода ("" — без него)
+static func unit_tech(unit_id: String) -> String:
+	for k in CASTLE_TECHS:
+		if String((ECO_UPGRADES[k] as Dictionary).get("unlock_unit", "")) == unit_id:
+			return String(k)
+	return ""
+## Множитель базового времени найма боевых отрядов игрока в бараках/стрелковой.
+## 1.30 (ТЗ 04.11.2026) снят ТЗ 05.11.2026: первые две ступени лишь отыгрывали штраф,
+## и «буст не ощущался»; теперь база — время из TRAINING, ступени режут от него
+const TRAIN_BASE_SLOW := 1.0
+const TRAIN_UPG_BUILDINGS := ["barracks", "archery", "stable", "siege_workshop"]
+## Какие ветки покупаются в какой постройке
+const ECO_UPGRADE_SITES := {"sheep_pen": ["meat"], "storehouse": ["wood", "stone", "gold"]}
+
+## Ветка темпа найма рода unit_id ("" — нет такой)
+static func train_upg_key(unit_id: String) -> String:
+	var k: String = "train_" + unit_id
+	return k if ECO_UPGRADES.has(k) else ""
+
+## Итоговая доля ВРЕМЕНИ найма долой на ступени lvl (с потолком TRAIN_SPEED_CAP)
+static func train_time_cut_at(key: String, lvl: int) -> float:
+	return minf(eco_bonus_at(key, lvl), TRAIN_SPEED_CAP)
+
+## Итоговая доля надбавки к цене найма на ступени lvl (поле "cost_add"; с ТЗ 05.11.2026
+## у ступеней его нет — надбавка снята, функция оставлена ради карточки и стендов)
+static func train_cost_add_at(key: String, lvl: int) -> float:
+	var d: Variant = ECO_UPGRADES.get(key)
+	if d == null:
+		return 0.0
+	var levels: Array = d["levels"]
+	var s := 0.0
+	for i in range(mini(lvl, levels.size())):
+		s += float(levels[i].get("cost_add", 0.0))
+	return s
+
+## Итоговая прибавка ветки на ступени lvl (0 — ничего)
+static func eco_bonus_at(key: String, lvl: int) -> float:
+	var d: Variant = ECO_UPGRADES.get(key)
+	if d == null:
+		return 0.0
+	var levels: Array = d["levels"]
+	var s := 0.0
+	for i in range(mini(lvl, levels.size())):
+		s += float(levels[i]["add"])
+	return s
+
+## Ветка, ускоряющая добычу ресурса res (мясо — не темп, а кусок: отдельно)
+static func eco_speed_key(res: int) -> String:
+	match res:
+		Constants.RESOURCE_WOOD: return "wood"
+		Constants.RESOURCE_STONE: return "stone"
+		Constants.RESOURCE_GOLD: return "gold"
+	return ""
+
+## Ветка склада/загона, множащая СДАННЫЙ ресурс res (ТЗ 05.11.2026): мясо — «meat»
+static func eco_res_key(res: int) -> String:
+	return "meat" if res == Constants.RESOURCE_FOOD else eco_speed_key(res)
+
 const CASTLE_GRAZE_LIMIT  := 5  # овец пасётся у замка
 const CASTLE_GRAZE_RADIUS := 20.0  # радиус выпаса у замка, м
 const STARVE_MORALE_PER_SEC := 1.5  # голод: потеря морали в секунду
@@ -770,6 +1064,59 @@ const TOWER_VISIBLE_ARCHERS  := 10
 ## Период перевыбора цели гарнизоном, с
 const TOWER_RETARGET_SEC     := 0.25
 
+## ── БАЛЛИСТА НА БАШНЕ (ТЗ 05.11.2026, второе письмо, п. 8) ──
+## Ставится вместо лучников (одновременно нельзя); модуль scripts/Ballista.gd
+## Цена установки и время работ (таймер башни, как укрепление)
+const BALLISTA_COST := {"cost_wood": 260.0, "cost_stone": 120.0, "cost_gold": 140.0}
+const BALLISTA_BUILD_SEC := 25.0
+## Дальность выстрела от башни (по плану), м
+const BALLISTA_RANGE := 33.0
+## Перезарядка без улучшений, с
+const BALLISTA_RELOAD_SEC := 7.0
+## Линия поражения: клеток впереди и позади точки попадания, длина клетки и полуширина полосы, м
+const BALLISTA_CELLS_FWD := 5
+const BALLISTA_CELLS_BACK := 4
+const BALLISTA_CELL_M := 1.0
+const BALLISTA_LINE_HALF_W := 0.6
+## Доля max_health за попадание у крупных (тролль, туша, босс): третий добивает
+const BALLISTA_GIANT_FRAC := 0.34
+## ТЗ 11.11.2026: арбалет вышки — оружие против туш. Сколько обычных бойцов
+## (не крупных) снимает один болт: ближайшие к точке удара; по пехоте работают лучники
+const BALLISTA_INFANTRY_MAX := 3
+## Как часто готовый к выстрелу арбалет ищет крупную цель в дальности, с
+const BALLISTA_GIANT_SCAN_SEC := 1.0
+## Урон по постройке: урон стрелы лучника × множитель
+const BALLISTA_BUILDING_MULT := 8.0
+## Точность по дальности: [м, вероятность попадания], между точками — линейно
+const BALLISTA_ACCURACY := [[10.0, 0.92], [15.0, 0.80], [25.0, 0.50], [33.0, 0.50]]
+## Промах ложится в стороне от точки прицела на столько метров (мин., макс.)
+const BALLISTA_MISS_R := Vector2(2.0, 5.0)
+## Полёт болта: время на ближней и на предельной дальности, с; высота дуги — доля дистанции
+const BALLISTA_FLIGHT_SEC := Vector2(0.45, 0.70)
+const BALLISTA_ARC_FRAC := 0.10
+## Улучшения: reload_mult — ИТОГОВЫЙ множитель перезарядки ступени (не складываются)
+const BALLISTA_UPG_LEVELS := [
+	{"name": "Стальные плечи", "cost_wood": 180.0, "cost_stone": 60.0, "cost_gold": 120.0,
+		"time": 20.0, "reload_mult": 0.80},
+	{"name": "Ворот с храповиком", "cost_wood": 240.0, "cost_stone": 90.0, "cost_gold": 180.0,
+		"time": 25.0, "reload_mult": 0.65},
+	{"name": "Расчёт ветеранов", "cost_wood": 300.0, "cost_stone": 120.0, "cost_gold": 260.0,
+		"time": 30.0, "reload_mult": 0.50},
+]
+
+## Вероятность попадания баллисты на дистанции d, м (по BALLISTA_ACCURACY)
+static func ballista_accuracy(d: float) -> float:
+	var t: Array = BALLISTA_ACCURACY
+	if d <= float(t[0][0]):
+		return float(t[0][1])
+	for i in range(1, t.size()):
+		var d1: float = float(t[i][0])
+		if d <= d1:
+			var d0: float = float(t[i - 1][0])
+			var k: float = (d - d0) / maxf(d1 - d0, 0.001)
+			return lerpf(float(t[i - 1][1]), float(t[i][1]), k)
+	return float(t[t.size() - 1][1])
+
 ## ── ГАРНИЗОН НА КРЫШЕ (башня, бараки, крепость) ──
 ## Бафф высоты любому укрытому стрелку: дальность и урон
 const GARRISON_RANGE_MULT    := 1.30
@@ -791,7 +1138,7 @@ const CASTLE_COST_MULT := 4.0
 ## ── УДОРОЖАНИЕ ЗДАНИЙ ──
 ## Производственные — линейно ×1, ×2, ×3 по счёту; башни — ступенька после TOWER_FREE_COUNT;
 ## крепость — степень CASTLE_COST_MULT; загон и дома — свои законы ниже
-const PROGRESSIVE_BUILDINGS := ["barracks", "archery"]
+const PROGRESSIVE_BUILDINGS := ["barracks", "archery", "stable", "siege_workshop"]
 
 ## Рынок: отдать N ресурса A → N · value[A] / value[B] · (1 − fee) ресурса B (Market.gd);
 ## ключи — Constants.RESOURCE_* (0 дерево, 1 золото, 2 камень, 3 еда); steps — сетка кнопок «−/+»
@@ -807,8 +1154,8 @@ const MARKET := {
 const SHEEP_PEN_COST_STEP := 0.50
 ## Башни: сколько стоят по базовой цене и на сколько дорожает каждая сверх
 const TOWER_FREE_COUNT := 10
-const TOWER_COST_STEP  := 0.75    # 11-я = ×1.75, 12-я = ×2.5, 13-я = ×3.25 …
-const TOWER_COST_MAX   := 8.0     # потолок множителя: цена не уходит в бесконечность
+const TOWER_COST_GROWTH := 2.0    # 11-я = ×2, 12-я = ×4, 13-я = ×8 … (ТЗ 11.11.2026)
+const TOWER_COST_MAX   := 1024.0  # потолок множителя (20-я башня)
 ## Дома: первые HOUSE_FREE_COUNT по базовой цене, дальше × HOUSE_COST_GROWTH за каждый
 ## (считаются все три картинки и заложенные площадки)
 ## ⚠ Менять только по явному ТЗ владельца (разворотов: 1)
@@ -842,7 +1189,7 @@ static func building_cost_mult(building_id: String, existing: int) -> float:
 		var over: int = n - TOWER_FREE_COUNT + 1
 		if over <= 0:
 			return 1.0
-		return minf(1.0 + TOWER_COST_STEP * float(over), TOWER_COST_MAX)
+		return minf(pow(TOWER_COST_GROWTH, float(over)), TOWER_COST_MAX)
 	if building_id in PROGRESSIVE_BUILDINGS:
 		return float(n + 1)
 	if building_id == "sheep_pen":
@@ -871,6 +1218,35 @@ const SQUAD_SIZE_SPEARMEN  := 60   # копейщики
 const SQUAD_SIZE_ARCHERS   := 30   # лучники
 const SQUAD_SIZE_SWORDSMEN := 30   # мечники (рыцари)
 const SQUAD_SIZE_MONKS     := 1  # монахи
+const SQUAD_SIZE_TWOHANDERS := 30  # двуручники (ТЗ 11.11.2026: 24 → 30)
+const SQUAD_SIZE_HORSEMEN  := 30   # всадники (ТЗ 11.11.2026: 20 → 30)
+const SQUAD_SIZE_CATAPULTS := 3    # катапульты
+
+## ── ШИРОКИЙ ФРОНТ ПО РОДУ ВОЙСК (ТЗ 11.11.2026) ──
+## Множитель строевого интервала (и шага рядов) относительно пехотного: во
+## столько раз шире стоит и идёт отряд этого рода. Катапульты — три орудия
+## на дистанции друг от друга, а не в одной точке. Читают разметка приказа
+## (SelectionManager), разметка по умолчанию (GameManager._block_slot_step),
+## выход из здания (Building._spawn_one) и строй красного ИИ (EnemyAI)
+const FORMATION_SPACING_MULT := {
+	"horseman":  2.2,   # 0.58 м → 1.28 м между всадниками
+	"swordsman": 1.5,   # 0.58 м → 0.87 м между двуручниками
+	"catapult":  6.0,   # 0.58 м → 3.5 м между орудиями (по умолчанию — 6 м)
+}
+
+static func formation_spacing_mult(unit_id: String) -> float:
+	var v: Variant = FORMATION_SPACING_MULT.get(unit_id)
+	return float(v) if v != null else 1.0
+
+## Самый широкий род из тех, кого нанимает здание: под площадку сбора
+static func building_spacing_mult(building_id: String) -> float:
+	var t: Variant = TRAINING.get(building_id)
+	if t == null:
+		return 1.0
+	var k: float = 1.0
+	for uid in (t as Dictionary):
+		k = maxf(k, formation_spacing_mult(String(uid)))
+	return k
 
 ## Числа большого гоблина (справочно; справочно: код не читает)
 const BIG_GOBLIN_HORDE_SQUAD := 100   # = goblin_config.SQUAD_SIZE.goblin_spearman
@@ -1222,6 +1598,10 @@ static var VET_CONFIG: Dictionary = {
 	"goblin_spearman": {"thresholds": vet_curve(130.0), "bonuses": _VET_BONUS_TEMPLATE.duplicate(true)},
 	"gnoll":           {"thresholds": vet_curve(80.0), "bonuses": _VET_BONUS_TEMPLATE.duplicate(true)},
 	"goblin_rider":    {"thresholds": vet_curve(180.0), "bonuses": _VET_BONUS_TEMPLATE.duplicate(true)},
+	# новые рода (ТЗ 09.11.2026)
+	"swordsman": {"thresholds": vet_curve(130.0), "bonuses": _VET_BONUS_TEMPLATE.duplicate(true)},
+	"horseman":  {"thresholds": vet_curve(180.0), "bonuses": _VET_BONUS_TEMPLATE.duplicate(true)},
+	"catapult":  {"thresholds": vet_curve(150.0), "bonuses": _VET_BONUS_TEMPLATE.duplicate(true)},
 }
 
 ## ── ЗНАМЁНА ВЕТЕРАНСТВА ──
@@ -1483,6 +1863,9 @@ static func squad_size(unit_id: String) -> int:
 		"archer":   return SQUAD_SIZE_ARCHERS
 		"warrior":  return SQUAD_SIZE_SWORDSMEN
 		"monk":     return SQUAD_SIZE_MONKS
+		"swordsman": return SQUAD_SIZE_TWOHANDERS
+		"horseman":  return SQUAD_SIZE_HORSEMEN
+		"catapult":  return SQUAD_SIZE_CATAPULTS
 	# гоблины отвечают своим конфигом
 	var gs: Variant = _GobCfg.SQUAD_SIZE.get(unit_id)
 	if gs != null:
@@ -1505,6 +1888,15 @@ const TRAINING := {
 	"barracks": {
 		"spearman": {"cost_wood": 150.0, "cost_gold": 45.0, "cost_food": 35.0, "time": 26.0, "squad": SQUAD_SIZE_SPEARMEN, "cols": 5},
 		"warrior":  {"cost_wood": 380.0, "cost_gold": 420.0, "cost_food": 55.0, "time": 66.0, "squad": SQUAD_SIZE_SWORDSMEN, "cols": 5},
+		# двуручники (ТЗ 09.11.2026): у игрока — после улучшения замка «Школа двуручников»
+		"swordsman": {"cost_wood": 460.0, "cost_gold": 540.0, "cost_stone": 120.0, "cost_food": 70.0, "time": 72.0, "squad": SQUAD_SIZE_TWOHANDERS, "cols": 10},
+	},
+	# ── КОНЮШНЯ И ОСАДНАЯ МАСТЕРСКАЯ (ТЗ 09.11.2026, второе письмо) ──
+	"stable": {
+		"horseman":  {"cost_wood": 420.0, "cost_gold": 720.0, "cost_stone": 80.0, "cost_food": 150.0, "time": 80.0, "squad": SQUAD_SIZE_HORSEMEN, "cols": 10},
+	},
+	"siege_workshop": {
+		"catapult": {"cost_wood": 650.0, "cost_gold": 350.0, "cost_stone": 400.0, "cost_food": 40.0, "time": 70.0, "squad": SQUAD_SIZE_CATAPULTS, "cols": 3},
 	},
 	"archery": {
 		"archer":   {"cost_wood": 350.0, "cost_gold": 250.0, "cost_food": 45.0, "time": 32.0, "squad": SQUAD_SIZE_ARCHERS, "cols": 5},
@@ -1755,9 +2147,15 @@ const BONUS_KEYS := ["bonus_attack", "bonus_armor", "bonus_defense",
 					 "bonus_rage_cd",
 					 # «Приём копья»: прибавка к множителю рукопашного урона по крупным
 					 "bonus_giant_melee",
+					 # «Награды за заслуги» копейщика: доля к скорости хода на место в строю (смыкание/перестроение)
+					 "bonus_reform_speed",
 					 # экономика (ТЗ 28.10.2026): доля к выходу мяса с туши (кусок за ходку), доля к темпу
 					 # исследований Кузницы (все вкладки)
-					 "bonus_meat_pct", "bonus_research_pct"]
+					 "bonus_meat_pct", "bonus_research_pct",
+					 # новые рода (ТЗ 09.11.2026): двуручник — задетых взмахом и доля урона им; всадник — доля к тарану;
+					 # катапульта — метры к радиусу удара, прибавка к множителю по постройкам
+					 "bonus_sweep_targets", "bonus_sweep_dmg", "bonus_charge",
+					 "bonus_splash_radius", "bonus_siege"]
 
 ## Шаблон с нулями — КОПИЯ, а не сам словарь: вызывающий волен его править
 static func zero_modifiers() -> Dictionary:

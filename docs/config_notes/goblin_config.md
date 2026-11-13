@@ -729,3 +729,6 @@ qa_goblin_loop); `SCOUT_HARASS_SEC`@378 (qa_goblin_loop, qa_scout_raid);
 (3) гнолл — пять разделов, из них «зона и охота» в самом конце файла;
 (4) 66 переэкспортов `_Spawn` можно либо убрать (читать `spawn_config`
 напрямую), либо собрать одним блоком в шапке.
+
+## 12.11.2026
+- BOSS_WEAPON_MAX 6→3, BOSS_WEAPON_KNOCK 1.5→2.3, BOSS_ATTACK_ADVANCE 0.5→0.85, BOSS_DMG_MULT 2.0→4.0, BOSS_RAM_MAX_DIST 45→30, BOSS_RAM_SPEED_MULT 1.9→2.0, BOSS_LANE_CELLS 3→1, BOSS_RAM_SIDE_KNOCK 3.2→2.5, BOSS_HR_THROUGH 2.5→7.0, BOSS_RAM_SWING_SEC 0.45→0.9, BOSS_LANE_SIDE_FRAC 0.5→0.35 — набор владельца из Dev Sandbox (`user://sandbox_tuning.json`, 11.11 15:11); песочница при выходе возвращает умолчания, поэтому набор перенесён в конфиг.

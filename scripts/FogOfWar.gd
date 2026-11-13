@@ -283,14 +283,24 @@ func refresh() -> void:
 			src[w + 2] = float(sa[2]); w += 3
 		# Ответ — три плоских массива порознь, без Godot-обёртки (BigStand-5,
 		# этап 4: финализируемая обёртка раз в 0.15 с ложилась в gen1)
+		var _sy: bool = _Opt.sys_meter
+		var _f0: int = Time.get_ticks_usec() if _sy else 0
 		GameManager.army.fog_refresh_rows_packed(
 			Constants.FACTION_PLAYER, _UCfg.VISION_MULT, _UCfg.VISION_MIN,
 			SRC_CELL, SRC_CELL * 0.71, src)
 		_lit = GameManager.army.fog_lit()
 		_seen = GameManager.army.fog_seen()
+		var _f1: int = Time.get_ticks_usec() if _sy else 0
 		_apply_enemy_building_visibility()
+		var _f2: int = Time.get_ticks_usec() if _sy else 0
 		GameManager.wake_hidden_sleepers()
+		var _f3: int = Time.get_ticks_usec() if _sy else 0
 		_upload_rgba(GameManager.army.fog_rgba())
+		if _sy:
+			_Opt.sys_add("fog_core", _f1 - _f0)
+			_Opt.sys_add("fog_bld", _f2 - _f1)
+			_Opt.sys_add("fog_wake", _f3 - _f2)
+			_Opt.sys_add("fog_upload", Time.get_ticks_usec() - _f3)
 		return
 	for i in range(_lit.size()):
 		_lit[i] = 0
@@ -363,7 +373,7 @@ func _collect_unit_sources(out: Dictionary) -> void:
 		if un.faction != Constants.FACTION_PLAYER:
 			continue
 		var gp := un.global_position
-		var r: float = _UCfg.vision_radius(un.attack_range)
+		var r: float = un.vision_range()
 		_add_source(out, gp.x, gp.z, r + pad)
 
 func _collect_building_sources(out: Dictionary) -> void:

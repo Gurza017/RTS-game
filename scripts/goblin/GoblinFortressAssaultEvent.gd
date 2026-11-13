@@ -86,6 +86,7 @@ var engages: int = 0
 var assists: int = 0
 var regroups: int = 0
 var last_action: String = ""
+var truce_raids_skipped: int = 0
 
 ## Регулярные рейды в расписании — выключатель для стендов штурма
 var raids_enabled: bool = _Spawn.RAID_ENABLED
@@ -196,7 +197,19 @@ func _process(delta: float) -> void:
 	_t = 0.0
 	_tick += 1
 	while _next_i < _sched.size() and clock >= float(_sched[_next_i]["t"]):
-		_trigger(_sched[_next_i])
+		# ── РЕЙД В ПЕРЕМИРИЕ НЕ ВЫХОДИТ (ТЗ 04.11.2026, ручка truce_strict) ──
+		# Ранние рейды расписания (10:00, 12:00 — конница на рабочих) стояли
+		# ВНУТРИ перемирия (15:00): строгое перемирие отказывало им в цели, и
+		# конница кружила у базы игрока, тысячами переспрашивая цель. Первые
+		# 15 минут орда держит рудники; срок рейда в перемирии пропускается
+		var e_n: Dictionary = _sched[_next_i]
+		if String(e_n.get("kind", "")) == _Raid.KIND_RAID and _OptE.truce_strict \
+				and GameManager.truce_active():
+			truce_raids_skipped += 1
+			last_action = "%s пропущен — перемирие" % String(e_n.get("label", "рейд"))
+			_next_i += 1
+			continue
+		_trigger(e_n)
 		_next_i += 1
 	if not _sq.is_empty() or not _waves.is_empty():
 		_think()
@@ -250,6 +263,11 @@ func _spawn_tick(delta: float) -> void:
 			if wq != null:
 				(wq as Dictionary)["spawned_t"] = clock
 		_spawn_q.clear()
+		return
+	# Пустая очередь (волна с пустым составом: _trigger зовёт сюда при
+	# _spawn_q.size() == order.size(), и 0 == 0): pop_front даёт null, а в
+	# релизе Nil в типизированном Dictionary — вылет (разбор 13.11.2026)
+	if _spawn_q.is_empty():
 		return
 	var item: Dictionary = _spawn_q.pop_front()
 	var uid: String = String(item["uid"])

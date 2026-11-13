@@ -503,6 +503,12 @@ func _spear_leveled() -> bool:
 	# Без изученной «Фаланги» (spearman_1d) [S] — просто «держать строй», как
 	# у любого рода: копья стоят. С ней [S] опускает копья — это и есть
 	# фаланга со всеми её свойствами (spear_wall_active)
+	# Яростная атака «вольно» (ТЗ 02.11.2026): на рывке копья опущены сразу
+	if _rush_on and not sprinting:
+		_spear_down = true
+		_was_holding = true
+		_spear_ready_ms = 0
+		return true
 	var phalanx: bool = squad_id > 0 and GameManager.spear_wall_ready(squad_id)
 	var holds: bool = (not sprinting) and ((_stance_holds_ground() and phalanx) or _charging())
 	# ── «СТЕНА КОПИЙ» ДЕРЖИТ ПИКИ ВПЕРЁД ВСЕГДА (ТЗ 20.09.2026, п. 4.1) ────
@@ -926,6 +932,8 @@ func phalanx_wall_active() -> bool:
 
 func _strike_damage() -> float:
 	var dmg: float = super._strike_damage()
+	if _wall_striking:
+		return dmg                     # удар стены — свой множитель (Unit.spear_wall_mult)
 	# ── «ПРИЁМ КОПЬЯ» (forge spearman_2d, ТЗ 14.10.2026, п. 6) ─────────────
 	# Урон по крупной цели (конница, туша, тролль — Unit.giant_class) ×(1 +
 	# bonus_giant_melee). Признак крупной цели — метод цели, без приведений

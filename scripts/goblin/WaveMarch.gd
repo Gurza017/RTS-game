@@ -25,6 +25,7 @@ extends RefCounted
 
 const _Spawn := preload("res://scripts/spawn_config.gd")
 const _GobCfg := preload("res://scripts/goblin/goblin_config.gd")
+const _OptWM := preload("res://scripts/perf_config.gd")
 
 ## Точки привалов волны: w["legs"] — Array[Vector3]; пусто — привалов нет
 static func build_legs(gai, w: Dictionary) -> void:
@@ -49,19 +50,29 @@ static func build_legs(gai, w: Dictionary) -> void:
 			across = across.normalized() if across.length() > 0.1 else dir0
 			raw.append(a - across * _Spawn.HALT_FORD_APPROACH)
 			raw.append(b + across * _Spawn.HALT_FORD_EXIT)
+			w["ford_ab"] = [a, b]
 	# Привал ближе HALT_MIN_GAP к прошлому, не ближе к цели, чем прошлый, или
 	# в зоне развёртывания — снимается (короткий поход идёт без лишних стоянок)
 	var prev: Vector3 = c
 	var stage_r: float = _Spawn.WAVE_STAGE_DIST + _Spawn.HALT_MIN_GAP * 0.5
-	for p in raw:
-		var q: Vector3 = p
+	var ford_leg: int = -1
+	var kinds: Array = []
+	for ri in range(raw.size()):
+		var q: Vector3 = raw[ri]
 		var dq: float = _flat(q - t)
 		if _flat(q - prev) < _Spawn.HALT_MIN_GAP or dq >= _flat(prev - t) or dq < stage_r:
 			continue
 		legs.append(GameManager.land_target(q))
+		kinds.append(ri)          # 0 выход с базы, 1 подступ к броду, 2 за бродом
 		prev = q
+		if ri >= 1:
+			ford_leg = legs.size() - 1     # последний привал у брода (за бродом, если он есть)
 	w["legs"] = legs
+	w["leg_kind"] = kinds
+	w["ford_leg"] = ford_leg
 	w["leg"] = -1
+	w["pend"] = []
+	_split_echelons(gai, w)
 	w["scan_ph"] = float(int(w["id"]) % 4) * 1.7     # фаза скана — шахматкой по волнам
 	w["scan_t"] = -1.0e9
 	w["scan_hot"] = false
@@ -91,14 +102,255 @@ static func next_leg(gai, w: Dictionary) -> void:
 		dir = w.get("dir", Vector3.FORWARD)
 	dir = dir.normalized()
 	w["leg_dir"] = dir
-	var hp: Dictionary = block_points(gai, w["sids"], p, dir)
+	var hp: Dictionary
+	var due: Dictionary = {}
+	if _echeloned(w):
+		hp = _echelon_points(gai, w, li, p, dir, due)
+	else:
+		hp = block_points(gai, w["sids"], p, dir)
 	w["hpts"] = hp
+	# ── БРОД ГРУППАМИ (ТЗ 10.11.2026, ручка ford_file) ──────────────────────
+	# Этап «за бродом» — через горло. Все отряды разом (три эшелона с разбегом
+	# 6 с) сбивались в горле и на углах брода в одну массу (скриншоты 1:32).
+	# Теперь отряды идут группами по FORD_FILE_GROUP: группа g выходит не
+	# раньше g × GAP и только когда прошлая прошла брод (см. _drain_pend)
+	var kinds2: Array = w.get("leg_kind", [])
+	var ford_leg: bool = _OptWM.ford_file and li < kinds2.size() and int(kinds2[li]) == 2 \
+		and w.has("ford_ab") and hp.size() >= _Spawn.FORD_FILE_MIN_SQUADS
+	var grp_of: Dictionary = {}
+	w["leg_extra"] = 0.0
+	if ford_leg:
+		var a0: Vector3 = (w["ford_ab"] as Array)[0]
+		var order: Array = hp.keys()
+		order.sort_custom(func(x, y):
+			var ex: int = _ech_of(w, int(x))
+			var ey: int = _ech_of(w, int(y))
+			if ex != ey:
+				return ex < ey
+			return _flat(gai._centre(int(x)) - a0) < _flat(gai._centre(int(y)) - a0))
+		var groups: Dictionary = {}
+		for gi in range(order.size()):
+			var g: int = gi / _Spawn.FORD_FILE_GROUP
+			grp_of[int(order[gi])] = g
+			if not groups.has(g):
+				groups[g] = []
+			(groups[g] as Array).append(int(order[gi]))
+		w["ford_groups"] = groups
+		w["leg_extra"] = float(groups.size() - 1) * _Spawn.FORD_FILE_MAX_WAIT_SEC
+		ford_files += 1
+		_log(gai, w, "брод группами: %d групп по %d" % [groups.size(), _Spawn.FORD_FILE_GROUP])
 	var track: Dictionary = {}
+	var pend: Array = []
 	for sid in hp:
-		gai._order_move(int(sid), hp[sid], false)
-		track[sid] = {"c": gai._centre(int(sid)), "t": gai.clock, "told": false}
+		var t_due: float = gai.clock + float(due.get(sid, 0.0))
+		var g2: int = int(grp_of.get(int(sid), 0))
+		if ford_leg and g2 > 0:
+			# Группа g: не раньше g × GAP, выход — по проходу прошлой группы
+			t_due = maxf(t_due, gai.clock + float(g2) * _Spawn.FORD_FILE_GAP_SEC)
+			pend.append([int(sid), hp[sid], t_due, g2])
+			# Срок застревания — от самого позднего выхода: переприказ по
+			# «стоит без хода» обошёл бы ворота группы
+			t_due += _Spawn.FORD_FILE_MAX_WAIT_SEC
+		elif t_due <= gai.clock:
+			gai._order_move(int(sid), hp[sid], false)
+		else:
+			pend.append([int(sid), hp[sid], t_due])
+		# Отложенный эшелон «в пути» с минуты своего выхода: срок застревания
+		# от неё (t в будущем), иначе он числился бы стоящим без хода
+		track[sid] = {"c": gai._centre(int(sid)), "t": t_due, "told": false}
+	w["pend"] = pend
 	w["htrack"] = track
 	gai.halts_ordered += 1
+
+## Группа прошла брод: центры всех её живых отрядов в FORD_FILE_CLEAR_M от
+## выхода брода или дальше по ходу
+static func _group_crossed(gai, w: Dictionary, g: int) -> bool:
+	var groups: Dictionary = w.get("ford_groups", {})
+	var grp: Variant = groups.get(g)
+	if grp == null:
+		return true
+	var ab: Array = w["ford_ab"]
+	var a: Vector3 = ab[0]
+	var b: Vector3 = ab[1]
+	var across: Vector3 = b - a
+	across.y = 0.0
+	var len_ab: float = across.length()
+	if len_ab < 0.1:
+		return true
+	across /= len_ab
+	for s in (grp as Array):
+		var sid: int = int(s)
+		if gai._alive_n(sid) == 0:
+			continue
+		var c: Vector3 = gai._centre(sid)
+		if c.x == INF:
+			continue
+		var along: float = (c - a).dot(across)
+		if along < len_ab - _Spawn.FORD_FILE_CLEAR_M:
+			return false
+	return true
+static var ford_files: int = 0          # стендам: сколько раз брод шли группами
+static var ford_group_waits: int = 0    # группы, ждавшие прохода прошлой
+
+## ── ЭШЕЛОНЫ (ТЗ 03.11.2026, шестое письмо) ────────────────────────────────
+## Жалоба по скриншотам: «огромная масса сбивается в единое стадо, застревает
+## у леса и на броду, FPS проседает». Волна на каждом привале вставала ОДНИМ
+## блоком в одной точке, и все приказы уходили в один такт. Теперь волна —
+## ECHELON_N эшелонов, роды разложены по ним поровну (туши, пехота, конница —
+## каждый эшелон самостоятелен). Выход с базы и пятак за бродом — полосы
+## поперёк курса (лево/центр/право, ECHELON_LANE_GAP: волна занимает
+## пространство, а не тайл); подступ к броду — колонна (передний эшелон
+## ближе к броду, следующие за ним через ECHELON_DEPTH) — брод проходят по
+## очереди. Каждый следующий эшелон получает приказ на ECHELON_DELAY_SEC
+## позже: раздача приказов и подход к узкости разнесены по времени
+static var echelon_splits: int = 0      # стендам и логу
+static var echelon_orders_delayed: int = 0
+
+static func _echeloned(w: Dictionary) -> bool:
+	return _OptWM.wave_echelons and w.has("ech") \
+		and (w["sids"] as Array).size() >= _Spawn.ECHELON_MIN_SQUADS
+
+static func _split_echelons(gai, w: Dictionary) -> void:
+	var sids: Array = w["sids"]
+	if not _OptWM.wave_echelons or sids.size() < _Spawn.ECHELON_MIN_SQUADS:
+		return
+	var big: Array = []
+	var inf: Array = []
+	var cav: Array = []
+	for s in sids:
+		var ty: String = gai._type(int(s))
+		if ty == "goblin_rider" or ty == "pig_boss":
+			cav.append(int(s))
+		elif ty == "big_goblin" or ty == "troll":
+			big.append(int(s))
+		else:
+			inf.append(int(s))
+	var ech: Dictionary = {}
+	var k := 0
+	for grp in [big, inf, cav]:
+		for sid in grp:
+			ech[sid] = k % _Spawn.ECHELON_N
+			k += 1
+	w["ech"] = ech
+	echelon_splits += 1
+	_log(gai, w, "волна делится на %d эшелона: отрядов %d" % [_Spawn.ECHELON_N, sids.size()])
+
+## Номер эшелона отряда; подкрепление (WaveFeed) — по номеру отряда
+static func _ech_of(w: Dictionary, sid: int) -> int:
+	var e: Variant = (w["ech"] as Dictionary).get(sid)
+	return int(e) if e != null else sid % _Spawn.ECHELON_N
+
+static func _echelon_points(gai, w: Dictionary, li: int, p: Vector3, dir: Vector3, due: Dictionary) -> Dictionary:
+	var kinds: Array = w.get("leg_kind", [])
+	var kind: int = int(kinds[li]) if li < kinds.size() else 0
+	var side := Vector3(-dir.z, 0.0, dir.x)
+	var groups: Array = []
+	for _g in range(_Spawn.ECHELON_N):
+		groups.append([])
+	for s in (w["sids"] as Array):
+		(groups[_ech_of(w, int(s))] as Array).append(int(s))
+	var out: Dictionary = {}
+	var mid: float = float(_Spawn.ECHELON_N - 1) * 0.5
+	for g in range(_Spawn.ECHELON_N):
+		var grp: Array = groups[g]
+		if grp.is_empty():
+			continue
+		var c: Vector3
+		var order_g: int = g
+		if kind == 1:
+			# Подступ к броду — колонна: эшелон 0 у самого подступа
+			c = p - dir * float(g) * _Spawn.ECHELON_DEPTH
+		else:
+			# Выход с базы, пятак за бродом — полосы: центр, лево, право
+			# (центральный эшелон — первым: он ближе к прямой)
+			var lane: int = [1, 0, 2][g] if _Spawn.ECHELON_N == 3 else g
+			c = p + side * (float(lane) - mid) * _Spawn.ECHELON_LANE_GAP
+		var rmax: float = 0.0
+		for sid in grp:
+			rmax = maxf(rmax, _GobCfg.horde_radius(gai._alive_n(sid)))
+		var gap: float = maxf(2.0 * rmax + _Spawn.HALT_SQUAD_PAD, _Spawn.HALT_GAP_MIN)
+		var cols: int = mini(_Spawn.ECHELON_COLS, grp.size())
+		var rows: int = int(ceil(float(grp.size()) / float(maxi(cols, 1))))
+		c = GameManager.squad_fit_open(GameManager.land_target(c), dir,
+			float(cols) * gap * 0.5, float(rows) * gap)
+		var pts: Dictionary = _block(gai, grp, c, dir, cols, gap)
+		for sid2 in pts:
+			out[sid2] = _apart(pts[sid2], out, dir, gap)
+			var d: float = float(order_g) * _Spawn.ECHELON_DELAY_SEC
+			if d > 0.0:
+				due[sid2] = d
+				echelon_orders_delayed += 1
+	return out
+
+## Место, легшее ближе HALT_GAP_MIN к уже розданному (сдвиг с леса и
+## проекция на проходимое сводят точки соседних эшелонов), отходит назад по
+## курсу шагом в полшага блока, не больше шести раз
+static func _apart(q: Vector3, taken: Dictionary, dir: Vector3, gap: float) -> Vector3:
+	var lim: float = _Spawn.HALT_GAP_MIN
+	for _t in range(6):
+		var clash := false
+		for k in taken:
+			var o: Vector3 = taken[k]
+			if Vector2(o.x - q.x, o.z - q.z).length() < lim:
+				clash = true
+				break
+		if not clash:
+			return q
+		q = GameManager.slot_open(GameManager.land_target(q - dir * gap * 0.5))
+	return q
+
+## Блок одного эшелона: как block_points, но cols и шаг заданы
+static func _block(gai, sids: Array, p: Vector3, dir: Vector3, cols: int, gap: float) -> Dictionary:
+	var big: Array = []
+	var inf: Array = []
+	var cav: Array = []
+	for s in sids:
+		var ty: String = gai._type(int(s))
+		if ty == "goblin_rider" or ty == "pig_boss":
+			cav.append(int(s))
+		elif ty == "big_goblin" or ty == "troll":
+			big.append(int(s))
+		else:
+			inf.append(int(s))
+	var front: Array = []
+	front.append_array(big)
+	front.append_array(inf)
+	var side := Vector3(-dir.z, 0.0, dir.x)
+	var out: Dictionary = {}
+	var row := 0
+	# Конница — ОТДЕЛЬНЫМИ задними рядами эшелона, не в ряд с пехотой
+	for order in [front, cav]:
+		var i := 0
+		while i < (order as Array).size():
+			var n: int = mini(cols, (order as Array).size() - i)
+			var lat: Array = _centre_out(n)
+			for k in range(n):
+				var q: Vector3 = p + side * float(lat[k]) * gap - dir * float(row) * gap
+				out[order[i + k]] = GameManager.slot_open(GameManager.land_target(q))
+			i += n
+			row += 1
+	return out
+
+## Отложенные приказы эшелонов: выдать те, чей срок вышел
+static func _drain_pend(gai, w: Dictionary) -> void:
+	var pend: Array = w.get("pend", [])
+	if pend.is_empty():
+		return
+	var keep: Array = []
+	for e in pend:
+		if float(e[2]) <= gai.clock:
+			# Группа брода (4-й элемент): ждёт прохода прошлой группы, но не
+			# дольше FORD_FILE_MAX_WAIT_SEC от своего срока
+			if (e as Array).size() >= 4 and gai.clock - float(e[2]) < _Spawn.FORD_FILE_MAX_WAIT_SEC \
+					and not _group_crossed(gai, w, int(e[3]) - 1):
+				ford_group_waits += 1
+				keep.append(e)
+				continue
+			if gai._alive_n(int(e[0])) > 0:
+				gai._order_move(int(e[0]), e[1], false)
+		else:
+			keep.append(e)
+	w["pend"] = keep
 
 ## БЛОК ВОЛНЫ НА ПРИВАЛЕ: ряды по HALT_COLS отрядов поперёк курса, шаг по
 ## диаметру самой крупной толпы. Первый ряд — туши в центре, пехота к
@@ -166,6 +418,7 @@ static func tick(gai, w: Dictionary) -> String:
 	var li: int = int(w["leg"])
 	if li >= legs.size():
 		return "done"
+	_drain_pend(gai, w)
 	if _scan(gai, w):
 		_wake_all(gai, w)
 		_log(gai, w, "скан: враг в %.0f м у головы — развёртывание на привале %d" % [float(w.get("scan_d", 0.0)), li + 1])
@@ -240,7 +493,8 @@ static func tick(gai, w: Dictionary) -> String:
 			progressing = true
 	var waited: bool = float(w["gather_t"]) >= 0.0 and gai.clock - float(w["gather_t"]) > _Spawn.HALT_WAIT_MAX_SEC \
 		and not progressing
-	var leg_over: bool = gai.clock - float(w["leg_t"]) > _Spawn.HALT_LEG_BASE_SEC + leg_len / _Spawn.HALT_LEG_SPEED
+	var leg_over: bool = gai.clock - float(w["leg_t"]) > _Spawn.HALT_LEG_BASE_SEC + leg_len / _Spawn.HALT_LEG_SPEED \
+		+ float(w.get("leg_extra", 0.0))
 	# Привал держится не меньше HALT_MIN_SEC от сбора последнего — «встали,
 	# подтянули хвосты, построились, обнюхались»
 	if all_in and gai.clock - float(w["gather_t"]) < _Spawn.HALT_MIN_SEC:
@@ -333,10 +587,29 @@ static func _scan(gai, w: Dictionary) -> bool:
 		if foe == null:
 			continue
 		hot = true
+		# ── ВРАГ ЗА РЕКОЙ — НЕ ПОВОД РАЗВОРАЧИВАТЬСЯ (ТЗ 03.11.2026, п. 4) ──
+		# Пока волна не прошла привал у брода, враг на том берегу виден, но
+		# развёртывание на своём берегу вело к лавине через брод: отряды по
+		# одному лезли в воду под удар. Теперь волна идёт привалами дальше —
+		# переходит брод, собирается на пятаке чужого берега и уже оттуда
+		# сканирует и разворачивается
+		if _foe_across(gai, w, c, foe.global_position):
+			continue
 		best = minf(best, _flat(foe.global_position - c))
 	w["scan_hot"] = hot
 	w["scan_d"] = best
 	return best < _Spawn.CONTACT_R
+
+## Враг на другом берегу, а привал за бродом ещё впереди (ручка wave_ford_cross)
+static func _foe_across(gai, w: Dictionary, c: Vector3, foe_p: Vector3) -> bool:
+	if not preload("res://scripts/perf_config.gd").wave_ford_cross:
+		return false
+	if int(w.get("leg", -1)) > int(w.get("ford_leg", -1)):
+		return false
+	var main = gai.main
+	if main == null or not main.has_method("ford_route"):
+		return false
+	return (main.call("ford_route", c, foe_p, 0.0) as Array).size() == 2
 
 ## Передовые: отряды, ближайшие к следующему привалу по курсу — центр и
 ## крайние слева/справа (1-5 по числу отрядов)

@@ -656,7 +656,8 @@ const BOSS_SWEEP_MAX := 6
 const BOSS_KNOCKBACK := 2.0
 const BOSS_BUILDING_DMG_MULT := 3.0      # удар по постройке-цели × это
 ## Аура подавления: радиус, м; такт раздачи, с; срок метки, мс (> такта)
-const BOSS_AURA_R := 40.0
+## ТЗ 02.11.2026: вдвое уже (40 → 20 м)
+const BOSS_AURA_R := 20.0
 const BOSS_AURA_TICK := 0.5
 const BOSS_AURA_HOLD_MS := 1200
 ## Варварский клич: откат по игровым часам, с; срок, с; множители урона чужих/своих; замешательство, с; чужих в ауре для решения
@@ -690,6 +691,10 @@ const BOSS_REGEN_PER_SEC := 0.004
 const BOSS_ESCORT_VET := 4
 const BOSS_ESCORT_PICKS := 2
 const BOSS_FROM_SEC := 1800.0
+## Павший полководец снова нанимается через столько игровых секунд (ТЗ 02.11.2026)
+const BOSS_RESPAWN_SEC := 300.0
+## Клич полководца перед тараном и при кличе ауры — боевой клич гоблинов (ТЗ 02.11.2026)
+const BOSS_CRY_SFX := "goblin_attack"
 const BOSS_BANNER_NUMBER := 1
 ## «Гоблинский горн» (ТЗ 29.10.2026; откат и срок — BOSS_SCREECH_CD_SEC / BOSS_SCREECH_SEC):
 ## своим в ауре атака ×, входящий урон × (−20 % стойкости = ×1/0.8), чужим атака ×; рык отрядов — не больше стольких
@@ -703,8 +708,8 @@ const BOSS_RAM_SCAN_R := 40.0
 const BOSS_RAM_MIN_MEN := 10
 ## Подготовка (свита встаёт за спиной), с; скорость тарана × move_speed; дальше этого — таран выдохся, м
 const BOSS_RAM_PREP_SEC := 2.5
-const BOSS_RAM_SPEED_MULT := 1.9
-const BOSS_RAM_MAX_DIST := 45.0
+static var BOSS_RAM_SPEED_MULT: float = 2.0   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 1.9
+static var BOSS_RAM_MAX_DIST: float = 30.0   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 45.0
 ## Ряды строя: полоса поиска поперёк хода, м; разрыв по ходу, с которого начинается новый ряд, м
 const BOSS_RAM_ROW_LANE := 3.0
 const BOSS_RAM_ROW_GAP := 0.32
@@ -717,8 +722,8 @@ const BOSS_RAM_KILL_LANE := 1.6
 const BOSS_RAM_KILL_MAX := 12
 ## Раскиданные в стороны: доля макс. запаса, отлёт вбок, м, лежат, с
 const BOSS_RAM_SIDE_FRAC := 0.45
-const BOSS_RAM_SIDE_KNOCK := 3.2
-const BOSS_RAM_KNOCKDOWN_SEC := 2.0
+static var BOSS_RAM_SIDE_KNOCK: float = 2.5   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 3.2
+static var BOSS_RAM_KNOCKDOWN_SEC: float = 2.0
 ## Свита: искать не дальше, м; своя свита в деле, если живых не меньше; подкрепление — всадников
 const BOSS_RAM_ESCORT_R := 50.0
 const BOSS_RAM_ESCORT_MIN := 5
@@ -735,6 +740,8 @@ const BOSS_RAGE_HP := 0.20
 const BOSS_RAGE_SPEED := 1.25
 const BOSS_RAGE_CD_MULT := 0.70
 const BOSS_RAGE_GROWL_SEC := 5.0
+## Частота рыков Свинобосса × (ТЗ 13.11.2026: +20 %) — период ярости делится, шанс грюнта на удар/клича умножается, окно отряда делится
+const BOSS_GROWL_RATE_MULT := 1.2
 ## Исступление: порог доли hp; скорость ×; перезарядка ×; урон взмаха ×; красный накал — вспышка раз в, с, яркость
 const BOSS_FRENZY_HP := 0.05
 const BOSS_FRENZY_SPEED := 1.50
@@ -755,6 +762,13 @@ const BOSS_BASE_READY_HP := 0.95
 const BOSS_RAM_SURVIVE_SHARE := 0.5
 const BOSS_RAM_SURVIVE_HP := 0.5
 const BOSS_RAM_RUN_MAX_SEC := 5.0
+## УДАРЫ НА БЕГУ (ТЗ 02.11.2026, ручка boss_ram_swing): во время тарана и
+## рывков босс машет оружием каждые BOSS_RAM_SWING_SEC — тот же свип, что в
+## рукопашной (сектор впереди, полный урон, отброс), поверх полосы давления;
+## 0 — не машет (прежнее: урон только полосой). Песочница крутит вживую
+static var BOSS_RAM_SWING_SEC: float = 0.9   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 0.45
+## Урон взмаха на бегу — доля удара в рукопашной
+static var BOSS_RAM_SWING_DMG: float = 1.0
 ## Рывки после тарана: первый через, с; дальше раз в, с — если у морды >= TROLL_SURROUND_FOES; длина рывка, м;
 ## рывков на таран; выход насквозь в конце боя, м; урон накрытому рывком — доля запаса
 const BOSS_SURGE_FIRST_SEC := 4.0
@@ -770,6 +784,58 @@ const BOSS_FLEE_PROBE_R := 3.0
 const BOSS_FLEE_DASH_DIST := 9.0
 const BOSS_FLEE_DASH_CD_SEC := 0.6
 const BOSS_FLEE_DASH_FRAC := 0.05
+## ── HIT & RUN (ТЗ 02.11.2026, ручки boss_hit_run / boss_dmg_x2) ──────────────
+## Множитель урона всех атак босса (свип, здание, рывки)
+static var BOSS_DMG_MULT: float = 4.0   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 2.0
+## Полоса бега — 3 клетки: средняя (|поперёк| ≤ клетка/2) гибнет вся, боковые
+## (до 1.5 клетки) — урон долей запаса, гибнет доля, остальных разбрасывает. Клетка = NAV_CELL
+static var BOSS_LANE_CELL: float = 2.0
+## Ширина полосы в клетках: 1 — только средняя, 2 — по полклетки с боков, 3 — средняя + две боковые (Dev Sandbox)
+static var BOSS_LANE_CELLS: int = 1   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 3
+static var BOSS_LANE_SIDE_FRAC: float = 0.35   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 0.5
+static var BOSS_LANE_SIDE_DEATH: float = 0.5
+## ── ПОЛОВИНА РАСТОПТАННЫХ ВСТАЁТ (ТЗ 02.11.2026, письмо владельца) ───────────
+## Средняя клетка гибла вся — «полосы трупов». Теперь гибнет доля
+## BOSS_LANE_CENTER_DEATH (накопитель, не жребий), выжившие теряют
+## BOSS_LANE_CENTER_FRAC запаса, отлетают вбок и лежат BOSS_RAM_KNOCKDOWN_SEC,
+## потом встают. 1.0 — прежнее (гибнут все)
+static var BOSS_LANE_CENTER_DEATH: float = 0.5
+static var BOSS_LANE_CENTER_FRAC: float = 0.6
+## РАСТАЛКИВАНИЕ РЯДОВ: стоящие в BOSS_RAM_PART_W м за краем полосы — без урона
+## отталкиваются вбок на BOSS_RAM_PART_KNOCK м (строй расступается, а не
+## остаётся с выглаженной полосой); 0 — не трогать
+static var BOSS_RAM_PART_W: float = 1.5
+static var BOSS_RAM_PART_KNOCK: float = 1.6
+## ДВИЖЕНИЕ В УДАРЕ: каждый удар в рукопашной, задевший кого-то, — шаг вперёд
+## на столько м (давит строй, а не стоит на месте); 0 — бьёт с места
+static var BOSS_ATTACK_ADVANCE: float = 0.85   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 0.5
+## Оружие босса (при boss_big_weapon): полуширина сектора, м; целей за удар;
+## отброс накрытых, м; конус сектора (cos). По умолчанию — как у туши (BIG_*)
+static var BOSS_WEAPON_HALF_W: float = 1.5
+static var BOSS_WEAPON_MAX: int = 3   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 6
+static var BOSS_WEAPON_KNOCK: float = 2.3   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 1.5
+static var BOSS_WEAPON_ARC_COS: float = 0.5
+## Налёт после тарана: длина, с; точек удара (с точкой тарана); драка на точке, с
+const BOSS_HR_RAID_SEC := 35.0
+const BOSS_HR_POINTS := 3
+const BOSS_HR_POINT_SEC := 7.0
+## Следующая точка: поиск чужих отрядов в радиусе, м; позади курса (cos) не брать; вес стрелков
+const BOSS_HR_SCAN_R := 24.0
+const BOSS_HR_BACK_COS := -0.3
+const BOSS_HR_ARCHER_W := 2.0
+## Рывок к точке: не длиннее, м; перебег за центр точки, м
+const BOSS_HR_DASH_MAX := 18.0
+const BOSS_HR_DASH_OVER := 2.0
+## Таран в налёте — насквозь за строй-цель, м за последним рядом
+static var BOSS_HR_THROUGH: float = 7.0   # Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 2.5
+## Отход: точка за стартом тарана назад, м; уйти от стрелков минимум на, м; скорость ×; срок, с
+const BOSS_HR_HOME_BACK := 25.0
+const BOSS_HR_SAFE_R := 32.0
+const BOSS_HR_RETREAT_SPEED := 1.6
+const BOSS_HR_RETREAT_SEC := 16.0
+const BOSS_HR_ARRIVE_R := 6.0
+## Откат тарана в режиме налёта, с (цикл повторяется)
+static var BOSS_HR_RAM_CD_SEC: float = 60.0
 ## Без волны дольше, с — вылазка сам (ТЗ 30.10.2026); готовые планы орды идут с ним
 const BOSS_IDLE_SORTIE_SEC := 90.0
 

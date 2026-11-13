@@ -256,6 +256,25 @@ static func close_ranks(members: Array, slots: Array,
 ## поперёк курса так, чтобы её центр совпал с центром шеренги разметки:
 ## пустоты уходят поровну на оба фланга хвоста. Ручка
 ## perf_config.formation_centred_tail
+## ── ОГРЫЗОК РАСТЯГИВАЕТСЯ В ШЕРЕНГУ (ТЗ 11.11.2026) ───────────────────────
+## «Если не хватает 2-3 юнитов на краю — лёгкое растягивание заднего ряда,
+## чтобы отряд выглядел ровным квадратом». Центрированный хвост (27.10)
+## убирал огрызок сбоку, но оставлял его с обоих краёв: шеренга 7 из 10
+## стояла уже остальных. Если в последней шеренге не хватает немногих
+## (не больше TAIL_STRETCH_MISSING и не больше трети ширины), её бойцы
+## встают от края до края с шагом × (ширина−1)/(бойцов−1): контур отряда —
+## прямоугольник. Шеренга короче — по центру, как было. Одна функция на все
+## три места, где считается хвост: приказ (SelectionManager._compute_line_slots),
+## разметка по умолчанию (GameManager._default_block_slots) и смыкание
+const TAIL_STRETCH_MISSING := 3
+static func tail_spread(per_row: int, in_row: int) -> float:
+	if not _OptSF.formation_stretch_tail or in_row < 2 or in_row >= per_row:
+		return 1.0
+	var missing: int = per_row - in_row
+	if missing > TAIL_STRETCH_MISSING or missing * 3 > per_row:
+		return 1.0
+	return float(per_row - 1) / float(in_row - 1)
+
 static func centred_tail(slots: Array, n: int, course: Vector3) -> Array:
 	if n <= 0 or slots.is_empty():
 		return []
@@ -281,8 +300,11 @@ static func centred_tail(slots: Array, n: int, course: Vector3) -> Array:
 		c_part += (slots[i2] as Vector3).dot(side)
 	c_part /= float(rem)
 	var shift: Vector3 = side * (c_row - c_part)
+	var k: float = tail_spread(row_end - full, rem)
 	for i3 in range(full, n):
-		out[i3] = (slots[i3] as Vector3) + shift
+		var sp: Vector3 = slots[i3]
+		# Растяжка — от центра неполной шеренги, поперёк курса
+		out[i3] = sp + shift + side * ((sp.dot(side) - c_part) * (k - 1.0))
 	return out
 
 ## Раздача мест по рядам: units — индексы бойцов (точки px/pz), slot_idx —

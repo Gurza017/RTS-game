@@ -347,9 +347,12 @@ func _check_tiles() -> void:
 	var hmat := hill.material_override as StandardMaterial3D if hill != null else null
 	verdict("E2 гора — тайлами Tilemap_Elevation", hmat != null and hmat.albedo_texture != null
 		and hmat.albedo_texture.resource_path.get_file() == "Tilemap_Elevation.png")
-	var rmat := river.material_override as StandardMaterial3D if river != null else null
-	verdict("E3 река — Water.png повтором", rmat != null and rmat.albedo_texture != null
-		and rmat.albedo_texture.resource_path.get_file() == "Water.png")
+	# Река с 13.11.2026 — шейдер течения (river_water.gdshader), Water.png в
+	# его параметре water_tex
+	var rmat := river.material_override as ShaderMaterial if river != null else null
+	var rtex: Texture2D = rmat.get_shader_parameter("water_tex") as Texture2D if rmat != null else null
+	verdict("E3 река — Water.png повтором", rtex != null
+		and rtex.resource_path.get_file() == "Water.png")
 	# ── КАМНИ И ПЕНА — ПАКЕТНО (09.09.2026) ─────────────────────────────────
 	# Камни брода — MultiMesh на лист (узел на камень был вызовом отрисовки на
 	# камень), пена — ОДИН меш на всё русло. Считаются экземпляры и квады, а

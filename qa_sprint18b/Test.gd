@@ -140,6 +140,9 @@ func _run() -> void:
 	_kill_all(blk0[1])
 	await pframes(3)
 	GameManager.finish_research(Constants.FACTION_PLAYER, "spearman_1d")
+	# РАЗВОРОТ 02.11.2026 (эскиз кузницы): «300 % урона» стены — «Приём копья»
+	# (spearman_2d), голая «Фаланга» бьёт 100 % (Unit.spear_wall_mult)
+	GameManager.finish_research(Constants.FACTION_PLAYER, "spearman_2d")
 	var blk: Array = _block("spearman", Constants.FACTION_PLAYER, p0, 4, 3, 0.7)
 	var sid: int = blk[0]
 	var men: Array = blk[1]

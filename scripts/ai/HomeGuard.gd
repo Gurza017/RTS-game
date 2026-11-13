@@ -53,6 +53,16 @@ func setup(p_main, p_castle: Castle) -> void:
 		_side = Vector3(-_front.z, 0.0, _front.x)
 	set_process(false)
 
+## Главная крепость сменилась (ТЗ 05.11.2026, п. 7: две-три крепости у
+## красного — пала главная, главной стала ближайшая живая): перевесить якорь
+## и оси, НЕ трогая такт и охраняемые отряды (setup гасит процесс)
+func rebase(p_castle: Castle) -> void:
+	if p_castle == null or not is_instance_valid(p_castle):
+		return
+	castle = p_castle
+	_front = castle.front_dir()
+	_side = Vector3(-_front.z, 0.0, _front.x)
+
 ## Взять отряд под охрану: пост — его нынешний центр, сон — сразу.
 ## front/side — оси СВОЕЙ раскладки (ТЗ 25.09.2026: кольцо смотрит наружу,
 ## линии — по курсу обороны); пустые — общие оси замка
@@ -159,6 +169,9 @@ func _nearest_foe(p: Vector3, r: float) -> Node3D:
 		var u := cand as Unit
 		if not _is_foe(u):
 			continue
+		# Сквозь глухой лес охрана не видит (ТЗ 03.11.2026, письмо 4, п. 5)
+		if GameManager.forest_between(p, u.global_position):
+			continue
 		var d: float = Vector2(u.global_position.x - p.x, u.global_position.z - p.z).length_squared()
 		if d < bd:
 			bd = d
@@ -259,6 +272,7 @@ func _process(delta: float) -> void:
 
 func _process_timed(delta: float) -> void:
 	delta = _gclk.step()   # игровое время вместо delta отрисовки (GameClockStep)
+	_drain_q()
 	_tick_t += delta
 	if _tick_t < _AICfg.HOME_GUARD_TICK_SEC:
 		return
@@ -354,13 +368,78 @@ func _stragglers(s: Dictionary) -> Array:
 	return out
 
 func _order_spots(s: Dictionary, pairs: Array) -> void:
-	_OptSys.cmd_src = "home_guard"
 	for pr in pairs:
-		var u: Unit = pr[0]
 		var p: Vector3 = pr[1]
-		u.command_move(GameManager.land_target(Vector3(p.x, 0.0, p.z)))
-	_OptSys.cmd_src = ""
+		_enqueue(pr[0], Q_MOVE, Vector3(p.x, 0.0, p.z))
+	_drain_q()
 	s["home_ms"] = Unit.game_ms()
+
+## ── ПРИКАЗЫ ОХРАНЫ — ОЧЕРЕДЬЮ С БЮДЖЕТОМ ВРЕМЕНИ (ТЗ 03.11.2026, пятое
+## письмо, ручка ai_order_time_budget) ─────────────────────────────────────
+## Зонд qa_log_1103/Probe (sys=1): тревога и возврат домой отдавали приказ
+## КАЖДОМУ бойцу гарнизона в одном кадре — пик 42-62 мс. Теперь приказы
+## ложатся в очередь (новый приказ бойцу заменяет недоданный старый) и
+## раздаются не дольше ORDER_BUDGET_USEC за кадр; первая порция — сразу
+const ORDER_BUDGET_USEC := 1500
+const Q_MOVE := 0
+const Q_ATTACK := 1
+var _q: Array = []              # [боец, род, точка/цель]
+var _q_at: int = 0
+var _q_slot: Dictionary = {}    # id бойца -> индекс в _q (замена недоданного)
+
+func _enqueue(u: Unit, kind: int, arg) -> void:
+	if not _OptSys.ai_order_time_budget:
+		_give(u, kind, arg)
+		return
+	var id: int = u.get_instance_id()
+	var at: Variant = _q_slot.get(id)
+	if at != null and int(at) >= _q_at and int(at) < _q.size():
+		_q[int(at)] = [u, kind, arg]
+		return
+	_q_slot[id] = _q.size()
+	_q.append([u, kind, arg])
+
+func _give(u: Unit, kind: int, arg) -> void:
+	_OptSys.cmd_src = "home_guard"
+	if kind == Q_MOVE:
+		u.command_move(GameManager.land_target(arg as Vector3))
+	else:
+		u.command_attack(arg as Node3D, true)
+	_OptSys.cmd_src = ""
+
+func _q_reset() -> void:
+	_q.clear()
+	_q_slot.clear()
+	_q_at = 0
+
+func _drain_q() -> void:
+	if _q_at >= _q.size():
+		return
+	var deadline: int = Time.get_ticks_usec() + ORDER_BUDGET_USEC
+	var n := 0
+	while _q_at < _q.size():
+		var e: Array = _q[_q_at]
+		_q_at += 1
+		var u_raw = e[0]
+		if not is_instance_valid(u_raw):
+			continue
+		var u := u_raw as Unit
+		if u.is_dead() or u.garrisoned:
+			continue
+		if int(e[1]) == Q_ATTACK:
+			var t_raw = e[2]
+			if not is_instance_valid(t_raw):
+				continue
+			if t_raw is Unit and (t_raw as Unit).is_dead():
+				continue
+		_give(u, int(e[1]), e[2])
+		n += 1
+		if n % 4 == 0 and Time.get_ticks_usec() >= deadline:
+			break
+	if _q_at >= _q.size():
+		_q.clear()
+		_q_slot.clear()
+		_q_at = 0
 
 ## Пора ли переиздать приказ домой (см. DormantReserve._home_due)
 func _home_due(s: Dictionary) -> bool:
@@ -435,7 +514,8 @@ func _fight() -> void:
 		if foe == null:
 			continue
 		for m in _members(sid):
-			(m as Unit).command_attack(foe, true)
+			_enqueue(m as Unit, Q_ATTACK, foe)
+	_drain_q()
 
 func _xz2(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length_squared()
@@ -460,11 +540,10 @@ func post_spot(s: Dictionary, k: int) -> Vector3:
 
 func _order_home(s: Dictionary) -> void:
 	var ms: Array = _members(int(s["sid"]))
-	_OptSys.cmd_src = "home_guard"
 	for k in range(ms.size()):
 		var p: Vector3 = post_spot(s, k)
-		(ms[k] as Unit).command_move(GameManager.land_target(Vector3(p.x, 0.0, p.z)))
-	_OptSys.cmd_src = ""
+		_enqueue(ms[k] as Unit, Q_MOVE, Vector3(p.x, 0.0, p.z))
+	_drain_q()
 
 func _heal(sid: int, dt: float) -> void:
 	var per: float = _AICfg.HOME_GUARD_HEAL_FRAC * dt
@@ -494,6 +573,7 @@ func lendable(min_level: int) -> int:
 	return n
 
 func lend(n: int, min_level: int) -> Array:
+	_q_reset()   # недоданные приказы охраны не догоняют ушедших в армию
 	var out: Array = []
 	if alarm or n <= 0:
 		return out
@@ -530,6 +610,7 @@ func take_back() -> int:
 	return n
 
 func _disband_to_army() -> void:
+	_q_reset()   # недоданные приказы охраны не догоняют ушедших в армию
 	_lent.clear()
 	for s in squads:
 		var sid: int = int(s["sid"])

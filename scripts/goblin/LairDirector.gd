@@ -1,4 +1,5 @@
 extends Node
+const _SysM := preload("res://scripts/perf_config.gd")
 ## ═══════════════════════════════════════════════════════════════════════════
 ## ПНИ: ПОХОДЫ К БРОДУ И ОЖИВЛЕНИЕ (ТЗ 31.10.2026)
 ## ═══════════════════════════════════════════════════════════════════════════
@@ -48,19 +49,37 @@ func _clock() -> float:
 		return float(main.call("game_clock"))
 	return Unit.game_sec
 
+## Замер подсистемы (perf_config.sys_meter, зонд qa_log_1103): одна проверка bool
 func _process(_delta: float) -> void:
+	if not _SysM.sys_meter:
+		_process_sysm(_delta)
+		return
+	var _t0: int = Time.get_ticks_usec()
+	_process_sysm(_delta)
+	_SysM.sys_add("lair_dir", Time.get_ticks_usec() - _t0)
+
+func _process_sysm(_delta: float) -> void:
 	var now: float = _clock()
 	if now < _next_tick:
 		return
 	_next_tick = now + TICK_SEC
 	if main == null or not is_instance_valid(main) or not _Opt.goblin_village:
 		return
+	var t0: int = Time.get_ticks_usec() if _SysM.sys_meter else 0
 	if _Opt.lair_ford_sorties:
 		_tick_sorties(now)
+	if _SysM.sys_meter:
+		_SysM.sys_add("ld_sorties", Time.get_ticks_usec() - t0)
+		t0 = Time.get_ticks_usec()
 	if not marches.is_empty():
 		_tick_marches(now)
+	if _SysM.sys_meter:
+		_SysM.sys_add("ld_marches", Time.get_ticks_usec() - t0)
+		t0 = Time.get_ticks_usec()
 	if _Opt.lair_revive:
 		_tick_revive(now)
+	if _SysM.sys_meter:
+		_SysM.sys_add("ld_revive", Time.get_ticks_usec() - t0)
 
 # ── ПОХОДЫ ──────────────────────────────────────────────────────────────────
 

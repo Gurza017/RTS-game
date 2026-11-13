@@ -328,8 +328,30 @@ func _watch(tag: String, mine: Array, foes: Array, course: Vector3, d0: Dictiona
 	var t_contact := -1.0
 	var n0: int = _all(mine).size()
 	var g0: int = _all(foes).size()
+	var trk_prev: Dictionary = {}
+	var trk_n := 0
 	for f in range(60 * secs):
 		await get_tree().physics_frame
+		if _diag and trk_n < 25 and not mine.is_empty():
+			for m0 in _members(int(mine[0])):
+				if m0 == null or not is_instance_valid(m0): continue
+				var u0: Unit = m0
+				if not u0._box_on or u0._box_row != 0 or u0._box_goal.x == INF: continue
+				var px: float = u0.global_position.x
+				var pv: Variant = trk_prev.get(u0)
+				trk_prev[u0] = px
+				if pv == null: continue
+				var dxf: float = px - float(pv)
+				var ahead_now: float = (px - u0._box_goal.x) * course.x
+				if dxf * course.x > 0.03 and ahead_now > 0.2 and trk_n < 25:
+					trk_n += 1
+					var tg0: Variant = u0.attack_target
+					var td0: float = -1.0
+					if tg0 != null and is_instance_valid(tg0):
+						td0 = u0.global_position.distance_to((tg0 as Node3D).global_position)
+					print("        ШАГ ВПЕРЁД кадр %d: +%.3f, впереди места %.2f, vel %.2f (x %.2f), st %d, цель d %.2f, contact %s, core %s, autopilot %s, snooze %s, moving %s, fling %s" % [
+						f, dxf, ahead_now, u0.velocity.length(), u0.velocity.x, u0.state, td0, str(u0._enemy_contact), str(u0._core_led()),
+						str(u0._auto_pilot), str(u0._atk_snooze), str(u0._box_moving), str(u0._fling_left > 0.0)])
 		if t_contact < 0.0:
 			var e0: Array = _engaged_by_rank(_all(mine))
 			if int(e0[0]) + int(e0[1]) > 0:
@@ -399,6 +421,43 @@ func _box_diag(mine: Array) -> void:
 			int(b["cols"]), rows_n, float(lags[lags.size() / 2]) if lags.size() > 0 else -1.0,
 			float(lags[int(lags.size() * 0.9)]) if lags.size() > 0 else -1.0,
 			float(lags[lags.size() - 1]) if lags.size() > 0 else -1.0, inf, str(b["moving"])])
+		# По рядам: сколько впереди места (> 0.5 по курсу), сколько позади, средний боковой снос
+		var cs: Vector3 = b["course"]
+		var sd: Vector3 = b["side"]
+		var rows_u: PackedInt32Array = b["row"]
+		var rep := ""
+		for r in range(rows_n):
+			var n := 0
+			var ahead := 0
+			var behind := 0
+			var lat := 0.0
+			var alm := 0.0
+			for i in range((b["units"] as Array).size()):
+				if int(rows_u[i]) != r: continue
+				var m2 = (b["units"] as Array)[i]
+				if m2 == null or not is_instance_valid(m2): continue
+				var u2: Unit = m2
+				if u2._box_goal.x == INF: continue
+				var dx: float = u2.global_position.x - u2._box_goal.x
+				var dz: float = u2.global_position.z - u2._box_goal.z
+				var al: float = dx * cs.x + dz * cs.z
+				n += 1
+				alm += al
+				lat += absf(dx * sd.x + dz * sd.z)
+				if al > 0.5:
+					ahead += 1
+					if r == 0 and ahead <= 3:
+						var tg: Variant = u2.attack_target
+						var td: float = -1.0
+						if tg != null and is_instance_valid(tg):
+							td = u2.global_position.distance_to((tg as Node3D).global_position)
+						print("          р0 вперёд %.2f: st %d цель %s d %.2f reach %.2f grip %s contact %s autopilot %s core %s half %s forced %s hold_goal %s charging %s vel %.2f" % [
+							al, u2.state, "есть" if td >= 0.0 else "нет", td, u2.reach(), str(u2._melee_grip), str(u2._enemy_contact),
+							str(u2._auto_pilot), str(u2._core_led()), str(u2._atk_half), str(u2._attack_is_forced), str(u2._hold_goal_set), str(u2.is_charging), u2.velocity.length()])
+				elif al < -0.5: behind += 1
+			if n > 0:
+				rep += " р%d:%d(+%d/-%d, по курсу %.2f, вбок %.2f)" % [r, n, ahead, behind, alm / n, lat / n]
+		print("        ряды%s" % rep)
 
 func _depths(mine: Array, course: Vector3) -> Dictionary:
 	var d0: Dictionary = {}

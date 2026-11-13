@@ -17,6 +17,7 @@ extends RefCounted
 ## Всё считается в такте размышления (THINK_INTERVAL), покадрового пути нет.
 
 const _AICfg := preload("res://scripts/ai_start_army_limit.gd")
+const _Opt := preload("res://scripts/perf_config.gd")
 const _TowerS := preload("res://scripts/Tower.gd")
 const _UCfg := preload("res://scripts/unit_stats_config.gd")
 
@@ -98,7 +99,7 @@ func ford_mine() -> Node3D:
 	var fp: Vector3 = ford_point()
 	for grp in ["neutral_buildings", "player_buildings", "goblin_buildings", "enemy_buildings"]:
 		for b in _main().get_tree().get_nodes_in_group(grp):
-			if b == null or not is_instance_valid(b) or not (b is Mine) or (b as Building).is_dead():
+			if b == null or not is_instance_valid(b) or not (b is Mine) or (b as Building).target_gone():
 				continue
 			var d: float = fp.distance_squared_to((b as Node3D).global_position)
 			if d < bd:
@@ -110,7 +111,8 @@ func ford_mine() -> Node3D:
 ## дистанции прикрытия. Возвращает остаток излишков
 func assign_ford_group(rest: Array) -> Array:
 	ford_group.clear()
-	if not _AICfg.AI_FORD_FIRST or rest.is_empty():
+	# Сценарий «Защита» за брод не воюет (ai.scn — RedScenario)
+	if not _AICfg.AI_FORD_FIRST or rest.is_empty() or not ai.scn.ford():
 		return rest
 	# Рудника на броде больше нет (разворот 13.09.2026): группа держит САМ
 	# БРОД — точку переправы; рудник, если однажды вернётся, — та же цель
@@ -177,6 +179,7 @@ func ranks_for(sq: Dictionary, uid: String, members: Array) -> int:
 		if sq.has("ranks_now"):
 			deep_switches += 1
 			sq["issued"] = false          # перестроение — новый приказ строю
+			sq["_fresh_why"] = "шеренги у брода"
 		sq["ranks_now"] = ranks
 	return ranks
 
@@ -220,16 +223,20 @@ func sortie_cap() -> int:
 ## пня; отход — по сроку или при запасе ниже HUNT_RETREAT_STRENGTH.
 ## Возвращает остаток
 func assign_hunt(rest: Array, castle: Castle) -> Array:
-	if not _AICfg.AI_TROLL_HUNT or castle == null or rest.is_empty():
+	if not _AICfg.AI_TROLL_HUNT or castle == null or rest.is_empty() or not ai.scn.hunts():
+		hunt_sid = 0 if not ai.scn.hunts() else hunt_sid
 		return rest
 	var pick: Dictionary = {}
 	for s in rest:
 		if hunt_sid > 0 and ai._sid_of(s) == hunt_sid:
 			pick = s
 			break
+	# Идущей вылазке приказ переиздаётся только по новому троллю или сдвигу
+	# точки (ai_mission_sticky): раньше — каждый такт ИИ, всему отряду
+	var fresh_hunt: bool = pick.is_empty() or not _Opt.ai_mission_sticky
 	if pick.is_empty():
 		hunt_sid = 0
-		if ai.clock < _AICfg.HUNT_FIRST_SEC or ai.clock - _hunt_last < _AICfg.HUNT_INTERVAL_SEC:
+		if ai.clock < _AICfg.HUNT_FIRST_SEC or ai.clock - _hunt_last < ai.scn.hunt_interval():
 			return rest
 		if nearest_troll(ai._home_pos) == null or ai.squads.size() < _AICfg.RAID_MIN_ARMY:
 			return rest
@@ -269,9 +276,14 @@ func assign_hunt(rest: Array, castle: Castle) -> Array:
 		else:
 			ai._set_role(pick, ai.ROLE_GUARD, castle.global_position)
 	else:
+		var old_v: Variant = pick.get("hunt_prey")
+		var same: bool = old_v != null and is_instance_valid(old_v) \
+			and (old_v as Object).get_instance_id() == troll.get_instance_id()
 		pick["hunt_prey"] = troll
 		ai._set_role(pick, ai.ROLE_HUNT, GameManager.land_target(troll.global_position))
-		pick["issued"] = false
+		if fresh_hunt or not same:
+			pick["issued"] = false
+			pick["_fresh_why"] = "вылазка" if fresh_hunt else "новый тролль"
 	var out: Array = []
 	for s in rest:
 		if s != pick:

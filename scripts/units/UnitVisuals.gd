@@ -240,6 +240,9 @@ static func corpse_shadow_mesh() -> QuadMesh:
 	# ту самую глубину, без которой куча читается наклейкой
 	grad.set_color(0, Color(0.0, 0.0, 0.0, 0.16))
 	grad.set_color(1, Color(0.0, 0.0, 0.0, 0.0))
+	# Плотное ядро и короткий спад (ТЗ 02.11.2026): точка на 0.45 радиуса,
+	# её тёмность и цвет ставит уровень тени (CorpseRenderer._apply_shadow_level)
+	grad.add_point(0.45, Color(0.0, 0.0, 0.0, 0.14))
 	tex.gradient = grad
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex

@@ -130,6 +130,14 @@ func _run() -> void:
 	# Босс и отряды ставятся на точку стенда: вход орды из-за кромки (ТЗ
 	# 31.10.2026, стережёт qa_tz1031c) увёл бы их к краю карты
 	_Opt.horde_edge_entry = false
+	# ТЗ 02.11.2026 развернуло босса (Hit & Run, урон ×2, железная мораль, без
+	# бегства и отхода) — новое стережёт qa_pig_hitrun; здесь — прежние механики
+	# под своими ручками
+	_Opt.boss_hit_run = false
+	_Opt.boss_dmg_x2 = false
+	_Opt.boss_iron_morale = false
+	_Opt.boss_flee_base = true
+	_Opt.boss_withdraw = true
 	main = load("res://scenes/Main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	for _i in range(8):

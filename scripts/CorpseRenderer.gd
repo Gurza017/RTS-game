@@ -45,6 +45,7 @@ const _Opt := preload("res://scripts/perf_config.gd")
 const _GobCfgCR := preload("res://scripts/goblin/goblin_config.gd")
 const _ArrowC := preload("res://scripts/Arrow.gd")
 const _Vis := preload("res://scripts/units/UnitVisuals.gd")
+const _ShTab := preload("res://scripts/units/shadow_table.gd")
 const _UCfgC := preload("res://scripts/unit_stats_config.gd")
 
 const GROW_STEP := 512
@@ -204,7 +205,19 @@ static func _screen_side_yaw(world_root: Node3D) -> float:
 const SHADOW_FRAC := 0.26
 ## На сколько тень лежит НИЖЕ тела: она обязана быть под ним, а не спорить с
 ## ним за одни и те же пиксели глубины
-const SHADOW_DROP := 0.004
+## (02.11.2026: 0.004 над точкой грунта резало круг ребром треугольника рельефа —
+## ровный вертикальный срез на экране; 0.04 — над рельефом, но ниже тела 0.05)
+const SHADOW_DROP := 0.04
+## ── ТЕНЬ ПО СИЛУЭТУ (ТЗ 02.11.2026, скриншоты 183108/183244) ───────────────
+## Круг 0.9-1.9 м расползался пятном вокруг кучи. Теперь пятно — ОВАЛ ВДОЛЬ
+## ТЕЛА (поперёк уже в SHADOW_ASPECT раз), повёрнутый вместе с телом, и
+## сдвинутый к камере на SHADOW_SHIFT своей поперечной ширины: верхний край
+## тени — по середине фигуры, тень выступает из-под тела снизу, как у лежащего
+## на земле. Градиент плотный в ядре (точка 0.45 радиуса) и коротко гаснет
+## Круг (ТЗ 02.11.2026, вечер): «не обрезанные, а ровно по кругу» — обе оси
+## одинаковые, диаметр SHADOW_ASPECT от длины пятна
+const SHADOW_ASPECT := 0.75
+const SHADOW_SHIFT := 0.30
 
 
 class Bucket:
@@ -334,6 +347,8 @@ class Corpse:
 	## Место в слое теней и поперечник круглого пятна
 	var shadow_index: int = -1
 	var shadow_size: float = 0.0
+	## Сдвиг пятна к камере (SHADOW_SHIFT), пишется вместе с точкой тела
+	var shadow_off: Vector3 = Vector3.ZERO
 	## Стрелы, оставшиеся в этом теле. Растворяются ВМЕСТЕ с ним: стрела,
 	## пережившая тело и повисшая в воздухе, — заметнее любой экономии
 	var arrows: Array = []
@@ -365,31 +380,43 @@ class ShadowLayer:
 	var capacity: int = 0
 	var buf: PackedFloat32Array = PackedFloat32Array()
 	var dirty: bool = false
+	## Угол тела по слоту: овал повёрнут вместе с ним (SHADOW_ASPECT)
+	var yaws: PackedFloat32Array = PackedFloat32Array()
 
 	func grow(step: int) -> void:
 		var new_cap: int = capacity + step
 		buf.resize(new_cap * STRIDE)
+		yaws.resize(new_cap)
 		for i in range(capacity, new_cap):
 			free.append(i)
 		mm.instance_count = new_cap
 		capacity = new_cap
 		dirty = true
 
+	func set_yaw(idx: int, yaw: float) -> void:
+		yaws[idx] = yaw
+
 	## Тень кладётся плашмя и НЕ ПОВОРАЧИВАЕТСЯ вместе с телом: она круглая,
 	## поворачивать в ней нечего (см. разбор у SHADOW_FRAC). Базис здесь тот же,
 	## что у тела в Bucket.write при yaw = 0, только с масштабом `size`
+	## (ТЗ 02.11.2026: теперь овал по оси тела — ось Y квада вдоль тела, как
+	## у Bucket.write, длина `size`; ось X поперёк, size × SHADOW_ASPECT)
 	func write(idx: int, pos: Vector3, size: float) -> void:
 		var o: int = idx * STRIDE
-		buf[o]      = size
-		buf[o + 1]  = 0.0
+		var y: float = yaws[idx]
+		var c: float = cos(y)
+		var s: float = sin(y)
+		var w: float = size * SHADOW_ASPECT
+		buf[o]      = c * w
+		buf[o + 1]  = s * w
 		buf[o + 2]  = 0.0
 		buf[o + 3]  = pos.x
 		buf[o + 4]  = 0.0
 		buf[o + 5]  = 0.0
 		buf[o + 6]  = 1.0
 		buf[o + 7]  = pos.y
-		buf[o + 8]  = 0.0
-		buf[o + 9]  = -size
+		buf[o + 8]  = s * w
+		buf[o + 9]  = -c * w
 		buf[o + 10] = 0.0
 		buf[o + 11] = pos.z
 		dirty = true
@@ -556,12 +583,28 @@ const CORPSE_PALETTES := [
 ]
 ## Тень под кучей: [прозрачность центра пятна, множитель размера, имя]; F8
 ## идёт по кругу 0 → 4 → 0
+## Множитель — ДЛИНА овала вдоль тела (поперёк × SHADOW_ASPECT). Ступени 2-4 —
+## три промежуточных между «еле заметной» и прежней «слабой» (ТЗ 02.11.2026:
+## «в первой едва заметна, во второй — большие размытые пятна»)
 const CORPSE_SHADOWS := [
 	[0.0, 1.0, "нет"],
-	[0.20, 1.5, "еле заметная"],
-	[0.50, 2.1, "слабая"],
-	[0.62, 2.4, "средняя"],
-	[0.75, 2.7, "плотная"],
+	[0.25, 1.25, "еле заметная"],
+	[0.36, 1.35, "тонкая"],
+	[0.46, 1.45, "под фигурой"],
+	[0.56, 1.55, "плотная под фигурой"],
+	[0.62, 1.75, "слабая"],
+	[0.70, 2.0, "средняя"],
+	[0.80, 2.3, "плотная"],
+]
+## Тон тени под телами (F10, ручка corpse_shadow_red): только ЦВЕТ — пятно не
+## растёт и не расплывается, просто всё краснее (ТЗ 02.11.2026)
+const CORPSE_SHADOW_TONES := [
+	[Color(0.0, 0.0, 0.0), "чёрная"],
+	[Color(0.16, 0.0, 0.0), "бурая"],
+	[Color(0.30, 0.02, 0.01), "тёмно-красная"],
+	[Color(0.44, 0.03, 0.02), "кровавая"],
+	[Color(0.58, 0.04, 0.03), "красная"],
+	[Color(0.74, 0.05, 0.04), "алая"],
 ]
 const _WATER_MIX_DEFAULT := 0.72
 ## Множитель пятна, с которым записаны тени (пересчёт при смене уровня)
@@ -646,7 +689,14 @@ func _apply_shadow_level() -> void:
 	var sh: Array = _shadow_row()
 	var smat := _Vis.corpse_shadow_mesh().material as StandardMaterial3D
 	if smat != null and smat.albedo_texture is GradientTexture2D:
-		(smat.albedo_texture as GradientTexture2D).gradient.set_color(0, Color(0.0, 0.0, 0.0, float(sh[0])))
+		var g: Gradient = (smat.albedo_texture as GradientTexture2D).gradient
+		# Тон тени (F10): чёрный → всё краснее; размер не трогает
+		var tc: Color = CORPSE_SHADOW_TONES[clampi(_Opt.corpse_shadow_red, 0, CORPSE_SHADOW_TONES.size() - 1)][0]
+		g.set_color(0, Color(tc.r, tc.g, tc.b, float(sh[0])))
+		# Плотное ядро до 0.45 радиуса, дальше короткий спад
+		if g.get_point_count() > 2:
+			g.set_color(1, Color(tc.r, tc.g, tc.b, float(sh[0]) * 0.85))
+			g.set_color(2, Color(tc.r, tc.g, tc.b, 0.0))
 	var m: float = float(sh[1])
 	if is_equal_approx(m, _shadow_mult):
 		return
@@ -660,6 +710,74 @@ func _apply_shadow_level() -> void:
 			_shadows.write_size(cc.shadow_index, cc.shadow_size * cc.sent)
 	_shadows.flush()
 
+## Сдвиг тени к камере: «вниз по экрану» на земле на SHADOW_SHIFT поперечника
+## овала — верхний край пятна ложится на середину фигуры
+func _shadow_shift(world_root: Node3D, size: float) -> Vector3:
+	var y0: float = _screen_side_yaw(world_root)
+	return Vector3(cos(y0), 0.0, sin(y0)) * (size * SHADOW_ASPECT * SHADOW_SHIFT)
+
+## ── ТЕНЬ ПОД ЦЕНТРОМ ФИГУРЫ (ТЗ 03.11.2026, четвёртое письмо) ─────────────
+## «Тело строго по центру своей тени»: сдвиг к камере снят, пятно ложится под
+## середину НАРИСОВАННОЙ фигуры, а не под центр квада — лежащий в кадре сидит
+## со сдвигом (у копейщика древко тянет габарит вбок). Середина — центр масс
+## непрозрачных пикселей кадра, кэш на (лист, кадр); в мир — тем же базисом,
+## что Bucket.write (X квада → (cos, 0, sin), верх квада → (sin, 0, −cos))
+static var _fig_cache: Dictionary = {}
+
+static func _fig_uv(sheet: Texture2D, frames: int, fidx: int) -> Vector2:
+	var k: int = sheet.get_rid().get_id() * 256 + clampi(fidx, 0, 255)
+	var hit: Variant = _fig_cache.get(k)
+	if hit != null:
+		return hit
+	var res := Vector2.ZERO
+	# Кадр 0 посчитан заранее (tools/shadow_table.py, раздел FIG)
+	var src: String = sheet.resource_path
+	if src == "" and sheet.has_meta("src_path"):
+		src = String(sheet.get_meta("src_path"))
+	var pre: Variant = _ShTab.FIG.get(src) if fidx == 0 else null
+	if pre != null:
+		res = pre
+	else:
+		var img: Image = sheet.get_image()
+		if img != null:
+			if img.is_compressed():
+				img.decompress()
+			var fw: int = img.get_width() / maxi(frames, 1)
+			var h: int = img.get_height()
+			var ox: int = clampi(fidx, 0, maxi(frames - 1, 0)) * fw
+			# Центр масс после ЭРОЗИИ крестом: пиксель в счёт, только если краска
+			# и в E пикселях по четырём сторонам — тонкое древко выпадает целиком
+			var e: int = 4 if h >= 256 else 3
+			var sx := 0.0
+			var sy := 0.0
+			var n := 0
+			for y in range(e, h - e, 2):
+				for x in range(e, fw - e, 2):
+					if img.get_pixel(ox + x, y).a > 0.5 \
+							and img.get_pixel(ox + x - e, y).a > 0.5 \
+							and img.get_pixel(ox + x + e, y).a > 0.5 \
+							and img.get_pixel(ox + x, y - e).a > 0.5 \
+							and img.get_pixel(ox + x, y + e).a > 0.5:
+						sx += float(x)
+						sy += float(y)
+						n += 1
+			if n >= 8 and fw > 0 and h > 0:
+				res = Vector2((sx / n + 1.0) / fw - 0.5, (sy / n + 1.0) / h - 0.5)
+	_fig_cache[k] = res
+	return res
+
+func _shadow_place(world_root: Node3D, b, sheet: Texture2D, frames: int, fidx: int,
+		yaw: float, mirror: bool, scl: float, size: float) -> Vector3:
+	if not _Opt.shadow_centre:
+		return _shadow_shift(world_root, size)
+	var uv: Vector2 = _fig_uv(sheet, frames, fidx)
+	var qs: Vector2 = (b.mm.mesh as QuadMesh).size
+	var lx: float = (-uv.x if mirror else uv.x) * qs.x * scl
+	var ly: float = -uv.y * qs.y * scl
+	var c: float = cos(yaw)
+	var s: float = sin(yaw)
+	return Vector3(lx * c + ly * s, 0.0, lx * s - ly * c)
+
 ## Горячие клавиши: следующая палитра / следующий уровень тени. Ответ —
 ## строка для плашки HUD
 func cycle_palette(step: int = 1) -> String:
@@ -669,6 +787,12 @@ func cycle_palette(step: int = 1) -> String:
 
 func cycle_shadow(step: int = 1) -> String:
 	_Opt.corpse_shadow = posmod(_Opt.corpse_shadow + step, CORPSE_SHADOWS.size())
+	apply_palette()
+	return palette_caption()
+
+## Тон тени: чёрная → алая по кругу (F10)
+func cycle_shadow_red(step: int = 1) -> String:
+	_Opt.corpse_shadow_red = posmod(_Opt.corpse_shadow_red + step, CORPSE_SHADOW_TONES.size())
 	apply_palette()
 	return palette_caption()
 
@@ -682,9 +806,10 @@ func palette_caption() -> String:
 	var pi: int = clampi(_Opt.corpse_palette, 0, CORPSE_PALETTES.size() - 1)
 	var si: int = clampi(_Opt.corpse_shadow, 0, CORPSE_SHADOWS.size() - 1)
 	var v: int = _Opt.corpse_vivid
-	return "Палитра: %d %s [F7] | Тень: ур. %d %s [F8] | Насыщенность: %s [F9]" % [
+	var ti: int = clampi(_Opt.corpse_shadow_red, 0, CORPSE_SHADOW_TONES.size() - 1)
+	return "Палитра: %d %s [F7] | Тень: ур. %d %s [F8] | Насыщенность: %s [F9] | Тон тени: %s [F10]" % [
 		pi + 1, String(CORPSE_PALETTES[pi]["name"]), si, String(CORPSE_SHADOWS[si][2]),
-		("+%d" % v) if v > 0 else str(v)]
+		("+%d" % v) if v > 0 else str(v), String(CORPSE_SHADOW_TONES[ti][1])]
 
 static func _bucket_key(sheet: Texture2D, frames: int, pixel_size: float) -> String:
 	return "%d|%d|%.5f" % [sheet.get_rid().get_id(), frames, pixel_size]
@@ -949,7 +1074,9 @@ func spawn(unit: Unit, world_root: Node3D, ground_y: float, live: bool = false) 
 	c.shadow_index = sl.free.pop_back()
 	var qs: Vector2 = (b.mm.mesh as QuadMesh).size
 	c.shadow_size = minf(qs.x, qs.y) * SHADOW_FRAC * _shadow_mult
-	sl.write(c.shadow_index, Vector3(at.x, ground_y + SHADOW_DROP, at.z),
+	sl.set_yaw(c.shadow_index, yaw)
+	c.shadow_off = _shadow_place(world_root, b, sheet, frames, int(sf[1]), yaw, mirror, c.scl, c.shadow_size)
+	sl.write(c.shadow_index, Vector3(at.x, ground_y + SHADOW_DROP, at.z) + c.shadow_off,
 		c.shadow_size)
 	c.born = _clock
 	c.faction = int(unit.faction)
@@ -1068,7 +1195,9 @@ func spawn_prop(sheet: Texture2D, frames: int, px: float, at: Vector3,
 	c.shadow_index = sl.free.pop_back()
 	var qs: Vector2 = (b.mm.mesh as QuadMesh).size
 	c.shadow_size = minf(qs.x, qs.y) * SHADOW_FRAC * _shadow_mult
-	sl.write(c.shadow_index, Vector3(pos.x, ground_y + SHADOW_DROP, pos.z),
+	sl.set_yaw(c.shadow_index, c.yaw)
+	c.shadow_off = _shadow_place(world_root, b, sheet, frames, 0, c.yaw, c.mirror, c.scl, c.shadow_size)
+	sl.write(c.shadow_index, Vector3(pos.x, ground_y + SHADOW_DROP, pos.z) + c.shadow_off,
 		c.shadow_size)
 	c.born = _clock
 	_list.append(c)
@@ -1171,7 +1300,7 @@ func move_now(c, at: Vector3) -> void:
 	cc.pos = p
 	cc.bucket.write(cc.index, p, cc.yaw, cc.frame, cc.mirror, 1.0, cc.tint, cc.scl)
 	if _shadows != null and cc.shadow_index >= 0:
-		_shadows.write(cc.shadow_index, Vector3(p.x, p.y - cc.lift + SHADOW_DROP, p.z), cc.shadow_size)
+		_shadows.write(cc.shadow_index, Vector3(p.x, p.y - cc.lift + SHADOW_DROP, p.z) + cc.shadow_off, cc.shadow_size)
 
 ## Выбросить снятые места из очереди одним проходом. Указатель срока жизни
 ## переносится вместе с ними: он считает МЕСТА, а не тела
@@ -1362,7 +1491,9 @@ func _no_room(cc: Corpse, memo: Dictionary) -> bool:
 		return false
 	var v: Variant = memo.get(cc.squad_id)
 	if v == null:
-		v = not GameManager.squad_has_room(cc.squad_id)
+		# Куда поднимать, решает GameManager.raise_squad_for (свой отряд, иначе
+		# ближайший того же рода с местом; -1 — некуда, тело не предлагается)
+		v = GameManager.raise_squad_for(cc) < 0
 		memo[cc.squad_id] = v
 	return bool(v)
 
@@ -1520,6 +1651,17 @@ func age_shift(secs: float) -> void:
 ## Полная очистка (смена сцены или сброс партии). Сами MultiMeshInstance3D
 ## уходят вместе со старым World — здесь снимаются только ссылки, иначе реестр
 ## пережил бы сцену и держал освобождённые узлы (та же оговорка у far_units)
+## Снести тела С КАРТИНКОЙ (Dev Sandbox, сброс сцены): clear() лишь забывает
+## бакеты — их MultiMesh-узлы остались бы рисоваться в мире
+func wipe() -> void:
+	for b in _buckets.values():
+		var mi: Variant = (b as Object).get("mmi") if b != null else null
+		if mi != null and is_instance_valid(mi):
+			(mi as Node).queue_free()
+	if _shadows != null and _shadows.mmi != null and is_instance_valid(_shadows.mmi):
+		_shadows.mmi.queue_free()
+	clear()
+
 func clear() -> void:
 	_piles.clear()
 	_list.clear()

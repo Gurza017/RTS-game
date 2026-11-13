@@ -25,6 +25,70 @@ var veg = load("res://scripts/VegetationRenderer.gd").new()
 ## Полоски здоровья — тоже общим MultiMesh (см. HpBarRenderer.gd). Замер: узлами
 ## на бойца тумблер Alt стоил +2.8 мс и +720 вызовов отрисовки на 600 бойцах
 var hp_bars = load("res://scripts/HpBarRenderer.gd").new()
+## Всплывающие маркеры над отрядами и наградой пня (ТЗ 03.11.2026, третье
+## письмо): пул узлов под корнем мира, заводится при первом обращении
+var _float_markers: Node = null
+func float_markers() -> Node:
+	if _float_markers != null and is_instance_valid(_float_markers) \
+			and _float_markers.is_inside_tree():
+		return _float_markers
+	if main == null or not is_instance_valid(main):
+		return null
+	var root: Node3D = main.world_root()
+	if root == null:
+		return null
+	_float_markers = load("res://scripts/fx/FloatMarkers.gd").new()
+	root.add_child(_float_markers)
+	return _float_markers
+## Пыль, огонь на постройках и брызги (ТЗ 03.11.2026, scripts/fx/GroundFX.gd):
+## по MultiMesh на лист, заводится в start_game
+var _ground_fx: Node = null
+func ground_fx() -> Node:
+	if _ground_fx != null and is_instance_valid(_ground_fx) and _ground_fx.is_inside_tree():
+		return _ground_fx
+	if main == null or not is_instance_valid(main):
+		return null
+	var root: Node3D = main.world_root()
+	if root == null:
+		return null
+	_ground_fx = load("res://scripts/fx/GroundFX.gd").new()
+	root.add_child(_ground_fx)
+	return _ground_fx
+## Индикаторы состояний над отрядами (ТЗ 05.11.2026, второе письмо, п. 4,
+## scripts/fx/StateMarkers.gd): жёлтый «!» и красный «?», пул под корнем мира,
+## заводится в start_game. Признаки пишут squad_note_alert / squad_note_stuck
+var _state_markers: Node = null
+func state_markers() -> Node:
+	if _state_markers != null and is_instance_valid(_state_markers) and _state_markers.is_inside_tree():
+		return _state_markers
+	if main == null or not is_instance_valid(main):
+		return null
+	var root: Node3D = main.world_root()
+	if root == null:
+		return null
+	_state_markers = load("res://scripts/fx/StateMarkers.gd").new()
+	root.add_child(_state_markers)
+	return _state_markers
+
+## «!» — отряд разгромлен и отходит (после паники, отход легенды). Событие,
+## одна запись времени; решает и снимает StateMarkers
+func squad_note_alert(sid: int) -> void:
+	var raw: Variant = squads.get(sid)
+	if raw != null:
+		(raw as Dictionary)["alert_ms"] = Unit.game_ms()
+
+## «?» — отряд или одиночка «не знает, куда идти» (вызволение, тупик
+## навигации). Событие; у одиночки без отряда — запись в самом модуле
+func squad_note_stuck(sid: int, who: Node3D = null) -> void:
+	if sid > 0:
+		var raw: Variant = squads.get(sid)
+		if raw != null:
+			(raw as Dictionary)["stuck_ms"] = Unit.game_ms()
+		return
+	if who != null and _GSm.state_markers():
+		var sm: Node = state_markers()
+		if sm != null:
+			sm.lone_stuck(who)
 ## Тела павших — тоже общим MultiMesh (см. CorpseRenderer.gd). Труп не юнит:
 ## ни строки в ядре армии, ни состояния, ни физического тика — он заводится
 ## уже ПОСЛЕ того, как боец снял с себя всё это в _die()
@@ -147,8 +211,11 @@ func _ready() -> void:
 	# чужого скрипта в таком цикле стоит дороже самого сравнения
 	army.dead_state = Unit.State.DEAD
 	army.set_idle_state(Unit.State.IDLE)   # LookPass: покой ↔ ходьба (look_core)
+	# Предохранитель качания ленты шага (ТЗ 12.11.2026) — те же числа, что Unit.JIT_*
+	army.set_look_jitter(_Opt.walk_jitter_guard, Unit.JIT_WIN_MS, Unit.JIT_GROSS_M, Unit.JIT_NET_FRAC)
 
 func _process(_delta: float) -> void:
+	_BlackBox.beat(_delta)
 	# Часы подсистемы (perf_config.sys_meter, qa_bigstand): одна проверка bool
 	if not _Opt.sys_meter:
 		_process_timed(_delta)
@@ -504,14 +571,20 @@ func pig_boss_alive() -> bool:
 ## Признак ставит PigBoss._die; живёт в сохранении (meta.pig_boss_fallen),
 ## сбрасывается при старте партии (Main.start_game)
 var pig_boss_fallen: bool = false
+## Когда пал (игровые секунды, Unit.game_sec): возрождение через
+## goblin_config.BOSS_RESPAWN_SEC (ТЗ 02.11.2026, ручка perf_config.boss_respawn)
+var pig_boss_fallen_at: float = -1.0
 
 ## ── СТУПЕНИ РАЗБЛОКИРОВКИ ПОСТРОЕК РАБОЧЕГО (ТЗ 30.10.2026, ручка build_unlock)
-## 0 — только крепость; 1 — построена крепость: + овцеферма; 2 — построена
-## овцеферма: + дома и склады; 3 — построен дом или склад: всё. Ступень только
-## растёт (снесённый дом не запирает открытое), живёт в сохранении
-## (meta.build_unlock); сбрасывается при старте партии (Main.start_game).
-## Только игрок: ИИ строит своими путями
-const BUILD_UNLOCK_ALL := 3
+## 0 — только крепость; 1 — построена крепость: + овцеферма, дома и склады
+## (ТЗ 05.11.2026, второе письмо, п. 3 — РАЗВОРОТ: прежде дома и склады ждали
+## овцеферму отдельной ступенью); 2 — построены крепость и любая из них
+## (овцеферма, дом или склад): всё. Прежние ступени 2 и 3 схлопнуты в одну.
+## Ступень только растёт (снесённый дом не запирает открытое), живёт в
+## сохранении (meta.build_unlock; старые файлы со ступенью 3 читаются как 2);
+## сбрасывается при старте партии (Main.start_game). Только игрок: ИИ строит
+## своими путями
+const BUILD_UNLOCK_ALL := 2
 var build_unlock: Dictionary = {}
 signal build_unlock_changed(faction: int, stage: int)
 
@@ -546,33 +619,57 @@ func _build_unlock_have(f: int) -> int:
 	for p in get_tree().get_nodes_in_group("sheep_pens"):
 		if is_instance_valid(p) and int(p.get("faction")) == f and not (p as Building).is_dead():
 			pen = true
-	if castle and pen and home:
-		return 3
-	if castle and pen:
-		return 2
+	if castle and (pen or home):
+		return BUILD_UNLOCK_ALL
 	return 1 if castle else 0
 
 ## Ступень, с которой открывается постройка
 static func build_unlock_need(id: String) -> int:
 	if id == "castle":
 		return 0
-	if id == "sheep_pen":
+	if id == "sheep_pen" or id == "storehouse" or _UCfg.is_house(id):
 		return 1
-	if id == "storehouse" or _UCfg.is_house(id):
-		return 2
 	return BUILD_UNLOCK_ALL
 
 func build_unlocked(f: int, id: String) -> bool:
+	# Улучшение замка (ТЗ 09.11.2026, второе письмо) — независимо от ручки
+	# ступеней: без «Конных дворов» конюшни нет вовсе. Только игрок
+	if f == Constants.FACTION_PLAYER:
+		var tk: String = _UCfg.building_tech(id)
+		if not tk.is_empty() and not castle_tech_done(f, tk):
+			return false
 	if not _Opt.build_unlock or f != Constants.FACTION_PLAYER:
 		return true
 	return build_unlock_stage(f) >= build_unlock_need(id)
 
+## ── УЛУЧШЕНИЯ ЗАМКА (ТЗ 09.11.2026, второе письмо) ─────────────────────────
+## Ветки ECO_UPGRADES с одной ступенью (CASTLE_TECHS): цена, таймер, отмена
+## ПКМ и сохранение — общая машина eco_*. Изучено — ступень 1
+func castle_tech_done(f: int, key: String) -> bool:
+	return eco_level(f, key) >= 1
+
+## Род закрыт улучшением замка (только игрок: ИИ нанимает своими путями)
+func unit_locked(f: int, unit_id: String) -> bool:
+	if f != Constants.FACTION_PLAYER:
+		return false
+	var tk: String = _UCfg.unit_tech(unit_id)
+	return not tk.is_empty() and not castle_tech_done(f, tk)
+
+## Подсказка у закрытого рода или постройки: какое улучшение замка нужно
+static func tech_hint(key: String) -> String:
+	var d: Variant = _UCfg.ECO_UPGRADES.get(key)
+	if d == null:
+		return ""
+	return "Откроется улучшением замка «%s»" % String((d as Dictionary).get("name", key))
+
 ## Подсказка на замке: что построить, чтобы открыть
-static func build_unlock_hint(id: String) -> String:
+func build_unlock_hint(id: String) -> String:
+	var tk: String = _UCfg.building_tech(id)
+	if not tk.is_empty() and not castle_tech_done(Constants.FACTION_PLAYER, tk):
+		return tech_hint(tk)
 	match build_unlock_need(id):
 		1: return "Откроется после постройки крепости"
-		2: return "Откроется после постройки овцефермы"
-		3: return "Откроется после постройки дома или склада"
+		BUILD_UNLOCK_ALL: return "Откроется после постройки овцефермы, дома или склада"
 	return ""
 
 ## Достроено здание — пересчитать ступень (ConstructionSite._complete и
@@ -586,7 +683,15 @@ func note_building_done(f: int) -> void:
 		build_unlock_changed.emit(f, now)
 
 func pig_boss_may_spawn() -> bool:
-	return not pig_boss_fallen and not pig_boss_alive()
+	if pig_boss_alive():
+		return false
+	if not pig_boss_fallen:
+		return true
+	# Возрождение (ТЗ 02.11.2026): через BOSS_RESPAWN_SEC после гибели
+	if _Opt.boss_respawn and pig_boss_fallen_at >= 0.0 \
+			and Unit.game_sec - pig_boss_fallen_at >= _GobCfgGM.BOSS_RESPAWN_SEC:
+		return true
+	return false
 
 func register_row(row: int, u: Unit) -> void:
 	if row < 0:
@@ -649,6 +754,7 @@ func _physics_process_timed(delta: float) -> void:
 	# delta уже несёт Engine.time_scale; при просадке FPS (один шаг физики на
 	# кадр) часы замедляются вместе с миром
 	Unit.advance_game_clock(delta)
+	eco_tick(delta)
 	# Пол сближения своих в бою (ArmyCore.SetAllyFloor, ТЗ 26.10.2026): ручку
 	# переключают на живой сцене (стенды A/B), поэтому — каждый физкадр, один
 	# переход границы на кадр
@@ -659,6 +765,9 @@ func _physics_process_timed(delta: float) -> void:
 			Unit.ALLY_FLOOR_CROSS, Unit.State.ATTACKING, Unit.SEP_MIN_DIST)
 		army.set_ally_queue(Unit.ALLY_QUEUE_GAP if _Opt.ally_queue and not _Opt.box_front else 0.0,
 			Unit.ALLY_QUEUE_COS, Unit.ALLY_QUEUE_REACH_PAD)
+		army.set_ally_queue_depth(_Opt.ally_queue_depth)
+		army.set_ally_detour(_Opt.ally_detour)
+		army.set_ally_flow(Unit.ALLY_FLOOR_OWN_TIGHT if _Opt.ally_flow and _Opt.ally_floor_wide else 0.0)
 		# Детектор застревания аренды марша — те же пороги, что _tick_stuck
 		army.set_march_stuck(Unit.STUCK_CHECK_SEC, Unit.STUCK_PROGRESS)
 	var _sy0: int = Time.get_ticks_usec() if _Opt.sys_meter else 0
@@ -797,6 +906,7 @@ func _physics_process_timed(delta: float) -> void:
 	var _bm_now: bool = _Opt.batch_move
 	if _Opt.batch_combat:
 		if _prof: _t0 = Time.get_ticks_usec()
+		army.set_pull_rescan(_Opt.pull_rescan if _Opt.pull_blocker_scan else 0)
 		atk_need = army.batch_combat(delta, Unit.State.ATTACKING,
 			Unit.PULL_UP_SPEED, Unit.PULL_UP_MAX,
 			shards, army_ticks % maxi(shards, 1))
@@ -897,6 +1007,9 @@ func _physics_process_timed(delta: float) -> void:
 			army_ticks, 20 if _Opt.guard_3hz else 12, Unit.LOCK_BLOCKER_RANGE + Unit.INTERCEPT_MARGIN,
 			Unit.FLANK_TRIGGER_DIST, Unit.FLANK_RECHECK_FRAMES, Unit.FLANK_STRENGTH)
 		if _prof: _Opt.prof_add("autopilot", Time.get_ticks_usec() - _t0)
+	# Снос фронта (Mass-Push, ТЗ 10.11.2026): дельта кадра ядру — проход идёт
+	# внутри BatchMoveQueued после записи очереди бойцов; ноль — прохода нет
+	army.set_mass_drift_delta(delta if (_Opt.mass_push and _Opt.mass_drift and mass_drift_squads > 0) else 0.0)
 	if _Opt.batch_move:
 		if _prof: _t0 = Time.get_ticks_usec()
 		army.batch_move_queued(_stq_row, _stq_x, _stq_z, _stq_fl,
@@ -948,6 +1061,8 @@ func _physics_process_timed(delta: float) -> void:
 	# Идёт КАЖДЫЙ кадр, а не через шард: разбор дешевле самого тика, а его
 	# собственный такт задан таймером в столбце (SEP_INTERVAL)
 	if _prof: _t0 = Time.get_ticks_usec()
+	# Утопление давлением толпы (ТЗ 10.11.2026, ручка drown_crowd): срок ядру
+	army.set_drown_press(Unit.DROWN_PRESS_SEC if _Opt.drown_crowd else 0.0)
 	var _sep_moved: int = army.batch_separation(delta, Unit.SEP_MIN_DIST, Unit.SEP_MAX_STEP,
 		Unit.SEP_INTERVAL, map_lim_x, map_lim_z,
 		Unit.State.MOVING, Unit.State.ATTACKING, water_active and world_bounds_enabled, self,
@@ -985,6 +1100,10 @@ func _physics_tail(delta: float) -> void:
 	# к шардам отношения не имеет: отрядов десятки, а не тысячи
 	_sweep_reform(delta)
 	if _sy: _s0 = _sys_lap("t_reform", _s0)
+	# Разорванный отряд в бою: стоящие без дела подтягиваются к своим (ТЗ 04.11.2026)
+	if _Opt.squad_join_fight:
+		_sweep_join_fight(delta)
+		if _sy: _s0 = _sys_lap("t_join", _s0)
 	if _prof: _Opt.prof_add("tail_reform", Time.get_ticks_usec() - _t0); _t0 = Time.get_ticks_usec()
 	# Фаланга в обороне подаётся к врагу ЦЕЛИКОМ (спринт 20, модуль 4.3)
 	_sweep_phalanx_press(delta)
@@ -997,6 +1116,8 @@ func _physics_tail(delta: float) -> void:
 	if _prof: _Opt.prof_add("tail_morale", Time.get_ticks_usec() - _t0); _t0 = Time.get_ticks_usec()
 	if _Opt.mass_push:
 		_sweep_mass(delta)
+	if _Opt.clash_fx or _Opt.speech_voice:
+		_sweep_clash(delta)
 	if _sy: _s0 = _sys_lap("t_mass", _s0)
 	_sweep_wall_shuffle(delta)
 	_sweep_food(delta)
@@ -1746,7 +1867,10 @@ func squad_rank_fresh(sid: int) -> bool:
 ## чей род войск спать вправе. Решение поштучное: бойца, разбуженного событием
 ## (стрела издалека), сон догонит на следующем такте, а не никогда
 func _squad_sleep_decide(sid: int, live: Array, clear_enemy: bool) -> void:
-	var sq: Dictionary = squads[sid]
+	var raw: Variant = squads.get(sid)
+	if raw == null:
+		return
+	var sq: Dictionary = raw
 	if not clear_enemy or squad_in_combat(sid) or squad_panicked(sid):
 		# Будить некого — обход состава не нужен (BigStand-5, этап 4: у
 		# дерущегося отряда этот цикл шёл каждый пересчёт впустую)
@@ -2064,7 +2188,7 @@ func squad_set_ford_lane(sid: int, dz: float, k: float) -> void:
 	sq["ford_dz"] = dz
 	sq["ford_k"] = k
 
-func squad_ford_lane(sid: int, own_dz: float) -> float:
+func squad_ford_lane(sid: int, own_dz: float, here: Vector3 = Vector3.INF, goal: Vector3 = Vector3.INF) -> float:
 	var raw: Variant = squads.get(sid)
 	if raw == null:
 		return own_dz
@@ -2072,8 +2196,87 @@ func squad_ford_lane(sid: int, own_dz: float) -> float:
 	var dz: Variant = sq.get("ford_dz")
 	var k: Variant = sq.get("ford_k")
 	if dz == null or k == null:
+		if _Opt.ford_lane_spread and here.x != INF and goal.x != INF:
+			return _ford_natural_shift(sid, own_dz, here, goal) + own_dz
 		return own_dz
 	return float(dz) + own_dz * float(k)
+
+## ── ПОЛОСА ОТРЯДА БЕЗ ГРУППОВОГО ПРИКАЗА (ТЗ 12.11.2026, п. 2, ford_lane_spread)
+## Жалоба: «армия форсирует брод одной узкой кишкой». Полосу от центра группы
+## пишет только групповой ПКМ игрока (squad_set_ford_lane); у всех остальных —
+## приказы ИИ и орды, одиночные приказы — смещение считалось от центра СВОЕГО
+## отряда, то есть КАЖДЫЙ отряд переходил по оси брода (FORD_Z). Три отряда
+## группы орды и пять отрядов красной волны вставали в одну полосу шириной в
+## отряд из 36 м брода. Теперь отряд переходит там, где прямая «центр отряда →
+## его цель» пересекает русло, зажатым внутрь брода на полуширину строя:
+## соседние отряды с соседними целями идут соседними полосами — фронтом.
+## Цель отряда = цель бойца минус его смещение от центра (строй переносится
+## целиком, см. Unit._wall_goal); оценка одинакова у всех бойцов отряда
+func _ford_natural_shift(sid: int, own_dz: float, here: Vector3, goal: Vector3) -> float:
+	if main == null:
+		return 0.0
+	var c: Vector2 = squad_centre_xz(sid)
+	if c.x == INF:
+		return 0.0
+	var gx: float = goal.x - (here.x - c.x)
+	var gz: float = goal.z - (here.z - c.y)
+	var fz: float = float(main.FORD_Z)
+	var ax: float = main.river_x(fz)
+	var zc: float = fz
+	var dx: float = gx - c.x
+	if absf(dx) > 0.5:
+		var t: float = clampf((ax - c.x) / dx, 0.0, 1.0)
+		zc = c.y + t * (gz - c.y)
+	# Ответ на отряд и его цель — один на FORD_BOOK_MS: бойцы отряда зовут это
+	# каждый, и все обязаны получить одну полосу
+	var now: int = Unit.game_ms()
+	var sq: Dictionary = squads[sid]
+	var gk := Vector2(snappedf(gx, 4.0), snappedf(gz, 4.0))
+	var cached: Variant = sq.get("ford_nat")
+	if cached != null and (cached as Array)[1] == gk and now - int((cached as Array)[2]) < FORD_BOOK_MS:
+		return float((cached as Array)[0])
+	var hw: float = minf(squad_half_w(sid), float(main.FORD_HALF) - float(main.FORD_LANE_MARGIN))
+	var lim: float = maxf(float(main.FORD_HALF) - float(main.FORD_LANE_MARGIN) - hw, 0.0)
+	var want: float = clampf(zc - fz, -lim, lim)
+	# ── БРОНЬ ПОЛОС: ОТРЯДЫ НЕ ВСТАЮТ В ОДНУ ПОЛОСУ ─────────────────────────
+	# Естественная точка у соседних отрядов часто лежит ЗА краем брода, и зажим
+	# свёл бы их всех к одной кромке — та же кишка, только у края. Поэтому
+	# отряд берёт свободную полосу, ближайшую к своей прямой: занятые другими
+	# отрядами (бронь живёт FORD_BOOK_MS) стоят штрафом за метр перекрытия
+	var fac: int = int(sq["faction"])
+	var books: Array = []
+	for i in range(_ford_books.size() - 1, -1, -1):
+		var b: Array = _ford_books[i]
+		if now >= int(b[2]):
+			_ford_books.remove_at(i)
+			continue
+		if int(b[3]) == sid:
+			_ford_books.remove_at(i)
+			continue
+		if int(b[4]) == fac:
+			books.append(b)
+	var best: float = want
+	var best_cost: float = INF
+	var p: float = -lim
+	while p <= lim + 0.01:
+		var cost: float = absf(p - want)
+		for b2 in books:
+			var ov: float = minf(p + hw, float(b2[1])) - maxf(p - hw, float(b2[0]))
+			if ov > 0.0:
+				cost += ov * FORD_OVERLAP_COST
+		if cost < best_cost:
+			best_cost = cost
+			best = p
+		p += 1.0
+	_ford_books.append([best - hw, best + hw, now + FORD_BOOK_MS, sid, fac])
+	sq["ford_nat"] = [best, gk, now]
+	ford_natural_lanes += 1
+	return best
+var ford_natural_lanes: int = 0
+## Бронь полос брода: [низ, верх (смещение от FORD_Z), до какого мс, sid, сторона]
+var _ford_books: Array = []
+const FORD_BOOK_MS := 25000
+const FORD_OVERLAP_COST := 6.0
 
 ## Насколько далеко от своих боец вправе уйти ПО СОБСТВЕННОЙ ИНИЦИАТИВЕ.
 ## То же число, что и у сплочённости: два правила про одно и то же расстояние
@@ -2148,6 +2351,15 @@ func squad_forget_combat(sid: int) -> void:
 	if sid <= 0:
 		return
 	squad_cancel_heal_queue(sid)      # приказ игрока важнее очереди в замок
+	# Приказ игрока гасит «!» и «?» над отрядом (StateMarkers) и сбрасывает
+	# окно детектора стойла: новый приказ — новый отсчёт
+	var smq: Variant = squads.get(sid)
+	if smq != null:
+		var smd: Dictionary = smq
+		smd.erase("alert_ms")
+		smd.erase("stuck_ms")
+		smd.erase("stuck_at")
+		smd.erase("sm_ref")
 	squad_clear_attack_anchor(sid)
 	_squad_target.erase(sid)
 	squad_pursuit_release(sid)
@@ -2791,6 +3003,7 @@ var ai_faction_name: String     = "humans"
 # Раскладка папок и допустимые значения — в scripts/game_settings.gd
 const _GS := preload("res://scripts/game_settings.gd")
 const _Opt := preload("res://scripts/perf_config.gd")
+const _BlackBox := preload("res://scripts/BlackBox.gd")
 const _Spawn := preload("res://scripts/spawn_config.gd")
 var player_color: String = _GS.DEFAULT_PLAYER_COLOR
 var ai_color: String     = _GS.DEFAULT_AI_COLOR
@@ -2869,6 +3082,160 @@ func unit_bonus(faction: int, unit_id: String, key: String) -> float:
 	if per_unit == null:
 		return 0.0
 	return (per_unit as Dictionary).get(key, 0.0)
+
+## ── УЛУЧШЕНИЯ ХОЗЯЙСТВА (ТЗ 02.11.2026): eco_levels[faction][key] = ступень ──
+## Ветки — unit_stats_config.ECO_UPGRADES (мясо в загоне; дерево/камень/золото
+## на складе). Покупка мгновенная, общая на сторону: любая панель загона или
+## склада показывает одну и ту же ступень
+var eco_levels: Dictionary = {}
+signal eco_upgraded(faction: int, key: String, level: int)
+
+func eco_level(faction: int, key: String) -> int:
+	var per: Variant = eco_levels.get(faction)
+	if per == null:
+		return 0
+	return int((per as Dictionary).get(key, 0))
+
+## Итоговая прибавка ветки у стороны (склад/загон: +доля СДАННОГО ресурса —
+## Worker.eco_deposit_mult; train_*: доля времени найма долой)
+func eco_bonus(faction: int, key: String) -> float:
+	var lvl: int = eco_level(faction, key)
+	return 0.0 if lvl <= 0 else _UCfg.eco_bonus_at(key, lvl)
+
+## ── ТЕМП НАЙМА В БАРАКАХ (ТЗ 04.11.2026, ручка perf_config.train_upgrades) ──
+## Множитель ВРЕМЕНИ заказа unit_id в постройке building_id: база игрока
+## ×TRAIN_BASE_SLOW, ступень ветки train_<род> РЕЖЕТ время на долю итога
+## (ТЗ 05.11.2026, п. 6: −20/−35/−50/−60/−70 %; прежнее деление на 1 + темп
+## давало −13…−50 % и почти целиком уходило на отыгрыш штрафа ×1.30).
+## Крепость, рабочие и противник не затронуты
+func train_time_mult(faction: int, building_id: String, unit_id: String) -> float:
+	if not _Opt.train_upgrades or faction != Constants.FACTION_PLAYER \
+			or not (building_id in _UCfg.TRAIN_UPG_BUILDINGS):
+		return 1.0
+	var key: String = _UCfg.train_upg_key(unit_id)
+	var cut: float = _UCfg.train_time_cut_at(key, eco_level(faction, key)) if not key.is_empty() else 0.0
+	return _UCfg.TRAIN_BASE_SLOW * (1.0 - cut)
+
+## Время заказа в секундах по ступени lvl ветки темпа (карточка кнопки: «26 с → 21 с»)
+func train_time_at(building_id: String, unit_id: String, lvl: int) -> float:
+	var t: float = float(_UCfg.train_cfg(building_id, unit_id).get("time", 10.0))
+	var key: String = _UCfg.train_upg_key(unit_id)
+	return t * _UCfg.TRAIN_BASE_SLOW * (1.0 - _UCfg.train_time_cut_at(key, lvl))
+
+## Цена заказа с надбавкой ветки темпа найма (мясо и золото) и скидкой рабочих.
+## ОДНА функция для списания (Building.train_from_config) и для карточки в HUD
+func train_cost_for(faction: int, building_id: String, unit_id: String) -> Dictionary:
+	var disc: float = unit_bonus(faction, "worker", "bonus_hire_cost")
+	var cost: Dictionary = _UCfg.train_cost_discounted(building_id, unit_id, disc)
+	if not _Opt.train_upgrades or faction != Constants.FACTION_PLAYER \
+			or not (building_id in _UCfg.TRAIN_UPG_BUILDINGS):
+		return cost
+	var key: String = _UCfg.train_upg_key(unit_id)
+	if key.is_empty():
+		return cost
+	var k: float = 1.0 + _UCfg.train_cost_add_at(key, eco_level(faction, key))
+	if k <= 1.0:
+		return cost
+	for r in [Constants.RESOURCE_FOOD, Constants.RESOURCE_GOLD]:
+		if cost.has(r):
+			cost[r] = float(round(float(cost[r]) * k))
+	return cost
+
+## Следующая ступень ({} — предел)
+func eco_next(faction: int, key: String) -> Dictionary:
+	var d: Variant = _UCfg.ECO_UPGRADES.get(key)
+	if d == null:
+		return {}
+	var levels: Array = d["levels"]
+	var lvl: int = eco_level(faction, key)
+	return {} if lvl >= levels.size() else (levels[lvl] as Dictionary)
+
+func eco_max(key: String) -> int:
+	var d: Variant = _UCfg.ECO_UPGRADES.get(key)
+	return 0 if d == null else (d["levels"] as Array).size()
+
+## Цена следующей ступени в формате ResourceManager ({res: amount})
+func eco_cost(faction: int, key: String) -> Dictionary:
+	var nxt: Dictionary = eco_next(faction, key)
+	var out: Dictionary = {}
+	for pair in [["cost_wood", Constants.RESOURCE_WOOD], ["cost_stone", Constants.RESOURCE_STONE],
+			["cost_gold", Constants.RESOURCE_GOLD], ["cost_food", Constants.RESOURCE_FOOD]]:
+		var v: float = float(nxt.get(pair[0], 0.0))
+		if v > 0.0:
+			out[pair[1]] = int(v)
+	return out
+
+## Купить следующую ступень: false — предел или не по карману
+func eco_buy(faction: int, key: String) -> bool:
+	if eco_next(faction, key).is_empty():
+		return false
+	var c: Dictionary = eco_cost(faction, key)
+	if not ResourceManager.can_afford(faction, c):
+		return false
+	if eco_busy(faction, key):
+		return false
+	ResourceManager.spend(faction, c)
+	# Не мгновенно (ТЗ 02.11.2026, вечер): цена списана, ступень включится по
+	# таймеру, как укрепление башни; прогресс — радар на кнопке
+	var t: float = maxf(float(eco_next(faction, key).get("time", ECO_UPG_TIME)), 0.01)
+	if not eco_research.has(faction):
+		eco_research[faction] = {}
+	(eco_research[faction] as Dictionary)[key] = [t, t]
+	eco_research_started.emit(faction, key)
+	return true
+
+## Время улучшения хозяйства по умолчанию (ступень без поля "time"), с
+const ECO_UPG_TIME := 30.0
+## Идущие улучшения: eco_research[faction][key] = [осталось, всего], с
+var eco_research: Dictionary = {}
+signal eco_research_started(faction: int, key: String)
+
+func eco_busy(faction: int, key: String) -> bool:
+	var per: Variant = eco_research.get(faction)
+	return per != null and (per as Dictionary).has(key)
+
+## Доля готовности 0..1 (0 — не идёт)
+func eco_progress(faction: int, key: String) -> float:
+	var per: Variant = eco_research.get(faction)
+	if per == null:
+		return 0.0
+	var r: Variant = (per as Dictionary).get(key)
+	if r == null:
+		return 0.0
+	return clampf(1.0 - float(r[0]) / maxf(float(r[1]), 0.01), 0.0, 1.0)
+
+## Отмена с возвратом цены (ПКМ по кнопке)
+func eco_cancel(faction: int, key: String) -> bool:
+	if not eco_busy(faction, key):
+		return false
+	var c: Dictionary = eco_cost(faction, key)
+	for k in c:
+		ResourceManager.add_resource(faction, int(k), float(c[k]))
+	(eco_research[faction] as Dictionary).erase(key)
+	eco_research_started.emit(faction, key)
+	return true
+
+## Такт физики: часы идущих улучшений (игровое время — пауза их стопорит)
+func eco_tick(delta: float) -> void:
+	if eco_research.is_empty():
+		return
+	for f in eco_research.keys():
+		var per: Dictionary = eco_research[f]
+		for key in per.keys():
+			var r: Array = per[key]
+			r[0] = float(r[0]) - delta
+			if float(r[0]) <= 0.0:
+				per.erase(key)
+				eco_set_level(int(f), String(key), eco_level(int(f), String(key)) + 1)
+		if per.is_empty():
+			eco_research.erase(f)
+
+func eco_set_level(faction: int, key: String, lvl: int) -> void:
+	if not eco_levels.has(faction):
+		eco_levels[faction] = {}
+	var lv: int = clampi(lvl, 0, eco_max(key))
+	(eco_levels[faction] as Dictionary)[key] = lv
+	eco_upgraded.emit(faction, key, lv)
 
 func is_researched(faction: int, upgrade_id: String) -> bool:
 	var done: Dictionary = researched.get(faction, {})
@@ -3046,6 +3413,8 @@ func cancel_research(faction: int, upgrade_id: String) -> bool:
 func reset_research() -> void:
 	researched.clear()
 	researching.clear()
+	eco_levels.clear()
+	eco_research.clear()
 	unit_bonuses.clear()
 	worker_alert.clear()     # колокол тревоги — свой на каждую партию (ТЗ 20.10.2026)
 	for f in upgrades:
@@ -3400,6 +3769,11 @@ func add_to_squad(squad_id: int, unit: Node) -> void:
 	if unit is Unit and (unit as Unit)._phys_asleep:
 		sqd["phys_sleepers"] = true
 	squad_members_changed.emit(squad_id)
+	# Отряд выделен игроком — новичок входит в выделение сразу (ТЗ 05.11.2026)
+	if main != null and is_instance_valid(main) and main.selection_manager != null \
+			and is_instance_valid(main.selection_manager) \
+			and main.selection_manager.has_method("adopt_into_selection"):
+		main.selection_manager.adopt_into_selection(unit)
 
 func remove_from_squad(unit: Node) -> void:
 	if unit == null:
@@ -3417,6 +3791,13 @@ func remove_from_squad(unit: Node) -> void:
 	# то есть он просто встал бы столбом (см. _assign_rear)
 	unit._rear_line = false
 	unit._line_valid = false
+	# Снос Mass-Push — тоже ответ отряда (письмо 12.11.2026, «плывущие
+	# модели»): скорость лежит в строке ядра и гасится только у членов
+	# сносимого отряда, а вышедший из него (переход в другой отряд,
+	# расформирование, гарнизон) уносил её с собой и плыл стоя без конца
+	if unit._soa >= 0:
+		army.mass_drift_set(unit._soa, 0.0, 0.0)
+	unit._mass_hold_until = 0
 	if unit._soa >= 0:
 		army.set_squad(unit._soa, 0)
 	# Состав отряда изменился — связка боя пересчитывается заново. Не erase
@@ -3883,8 +4264,10 @@ func squad_spot_radius(sid: int) -> float:
 	var n: int = (squads[sid] as Dictionary)["members"].size()
 	if n <= 0:
 		return 0.0
-	# Круг той же площади, что и блок из n бойцов с интервалом SPOT_SPACING
-	return sqrt(float(n)) * 0.5 * SQUAD_SPOT_SPACING + 0.4
+	# Круг той же площади, что и блок из n бойцов с интервалом SPOT_SPACING;
+	# широкий фронт рода (ТЗ 11.11.2026) растит габарит тем же множителем
+	var k: float = _UCfg.formation_spacing_mult(String((squads[sid] as Dictionary).get("type", "")))
+	return sqrt(float(n)) * 0.5 * SQUAD_SPOT_SPACING * k + 0.4
 
 ## Строевой интервал, из которого выводится габарит. Держится здесь, а не
 ## читается из SelectionManager: этим числом пользуются и приказ игрока, и
@@ -4005,6 +4388,13 @@ func _sweep_phalanx_press(delta: float) -> void:
 	if _phalanx_press_t > 0.0:
 		return
 	_phalanx_press_t = PHALANX_PRESS_SEC
+	# ── РАЗВОРОТ (ТЗ 03.11.2026, п. 3): «ЗАЩИТА» МОНОЛИТНА ─────────────────
+	# Подача всей фаланги к врагу в 5 м (спринт 20) и была тем «сдвигом с
+	# места», на который жалуется владелец: отряд в [S] обязан стоять на
+	# своей точке и отвечать только тому, кто бьёт в упор. Под ручкой
+	# hold_monolith подачи нет; qa_sprint20 E6 переписан под разворот
+	if _Opt.hold_monolith:
+		return
 	for key in squads.keys():
 		var sid: int = int(key)
 		var sq: Dictionary = squads[key]
@@ -4189,7 +4579,10 @@ var _reform_cursor: int = 0
 ## Одна проверка дрейфа отряда (тело прежнего обхода _sweep_reform): в бою —
 ## часы покоя, на марше — пропуск, дрейф без успеха — откат, иначе в очередь
 func _reform_check_squad(sid: int, now: int) -> void:
-	var sq: Dictionary = squads[sid]
+	var raw: Variant = squads.get(sid)
+	if raw == null:
+		return
+	var sq: Dictionary = raw
 	var slots: Array = sq.get("slots", [])
 	# Разметки нет — строиться не во что, КРОМЕ отряда, вставшего концом боя
 	# «где стоит»: ему разметку достроит squad_close_ranks (ТЗ 31.10.2026, вечер)
@@ -4283,7 +4676,17 @@ func _reform_check_squad(sid: int, now: int) -> void:
 	# Смыкание выдавалось недавно, а дрейф на месте — оно не помогло:
 	# ячейки заняты чужими телами или строй некуда собрать. Откат ×2
 	var fails: int = int(sq.get("reform_fails", 0))
-	if now - int(sq.get("reform_at", -100000)) < REFORM_FAIL_WINDOW_MS:
+	# ── ОКНО НЕУДАЧИ ШИРЕ ОСТЫВАНИЯ (ТЗ 04.11.2026, ручка reform_fail_span) ──
+	# Нарастающее остывание (reform_backoff) разводит смыкания до 8 с, а
+	# неудача судилась окном 3 с: дрейф, вернувшийся через 8 с, не считался
+	# неудачей никогда, и отряд с недостижимой разметкой смыкался каждые
+	# 8.2 с до конца партии (зонд qa_order_spam: конница орды 35 раз подряд,
+	# ни одного боя). Неудача — дрейф после смыкания БЕЗ боя между ними
+	var rat: int = int(sq.get("reform_at", -100000))
+	var failed: bool = now - rat < REFORM_FAIL_WINDOW_MS
+	if not failed and _Opt.reform_fail_span and _Opt.reform_backoff:
+		failed = now - rat < REFORM_FAIL_WINDOW_MS + RESHUFFLE_BACKOFF_MAX_MS and int(sq.get("last_hit_ms", -100000)) < rat
+	if failed:
 		fails += 1
 		sq["reform_fails"] = fails
 		sq["reform_next_ms"] = now + mini(REFORM_BACKOFF_MAX_MS,
@@ -4361,6 +4764,9 @@ func _sweep_march_audio(delta: float) -> void:
 		# ТУШИ НЕ МАРШИРУЮТ ЛЮДСКИМ ЛУПОМ (ТЗ 12.10.2026, «звук кастрюли»): в
 		# лупе марша запечён звон доспехов, а у туши свой шаг (big_step)
 		if String((squads[key] as Dictionary).get("type", "")) == "big_goblin":
+			continue
+		# Конница звучит галопом (ТЗ 13.11.2026, AudioManager._sweep_gallop)
+		if AudioManager.gallop_owns(String((squads[key] as Dictionary).get("type", ""))):
 			continue
 		var stride: int = maxi(1, int(ceil(float(n) / float(MARCH_PROBE_MAX))))
 		var live := 0
@@ -4789,8 +5195,24 @@ func squad_set_formation(sid: int, slots: Array, course: Vector3, slow: bool) ->
 	if sid <= 0 or not squads.has(sid):
 		return
 	var sq: Dictionary = squads[sid]
+	# ── ТА ЖЕ РАЗМЕТКА НЕ СБРАСЫВАЕТ ОСТЫВАНИЕ СМЫКАНИЯ (ТЗ 04.11.2026) ─────
+	# Зонд qa_order_spam: ИИ орды переиздаёт разметку отряду раз в несколько
+	# секунд почти на том же месте, а сброс «reshuffled» снимал остывание
+	# (и нарастающее, reform_backoff) — отряд гоблинов смыкался каждые 2-3 с
+	# (1818 приказов смыкания за три минуты). Центр новой разметки ближе
+	# REFORM_SAME_SLOTS_M к прежнему — метка смыкания остаётся
+	var keep_rs: bool = false
+	if _Opt.reform_backoff:
+		var old_sl: Array = sq.get("slots", [])
+		if not old_sl.is_empty() and not slots.is_empty():
+			keep_rs = _slots_centre(old_sl).distance_to(_slots_centre(slots)) < REFORM_SAME_SLOTS_M
 	sq["slots"]      = slots.duplicate()
 	sq.erase("wall_k")
+	# Новая разметка отряда в «Защите» — новая исходная позиция (ТЗ 03.11.2026)
+	if sq.has("hold_home"):
+		sq.erase("hold_home")
+	if _Opt.hold_monolith and squad_holds_ground(sid):
+		sq["hold_home"] = slots.duplicate()
 	# Новая разметка — новая линия: накопленная вмятина от конницы обнуляется,
 	# иначе потолок DENT_MAX_TOTAL остался бы выбранным на всю партию
 	sq["dent"]       = 0.0
@@ -4798,7 +5220,13 @@ func squad_set_formation(sid: int, slots: Array, course: Vector3, slow: bool) ->
 	sq["slow"]       = slow
 	# Сколько бойцов было на момент приказа: по убыли считается доля потерь
 	sq["at_order"]   = squad_members(sid).size()
-	sq["reshuffled"] = 0
+	if not keep_rs:
+		sq["reshuffled"] = 0
+	if _Opt.cmd_meter:
+		var stk: Array = get_stack()
+		_Opt.cr_trace(sid, "РАЗМЕТКА keep=%s src=%s %s<%s" % [keep_rs, _Opt.cmd_src,
+			String((stk[1] as Dictionary).get("function", "?")) if stk.size() > 1 else "?",
+			String((stk[2] as Dictionary).get("function", "?")) if stk.size() > 2 else "?"])
 	# Новая разметка снимает «мёртвую остановку» (ТЗ 20.09.2026, п. 3):
 	# игрок отдал приказ — отряду снова есть куда идти
 	sq.erase("reform_settled")
@@ -5241,6 +5669,8 @@ func squad_mark_hit(sid: int, attacker: Node3D = null) -> void:
 	if sid <= 0 or not squads.has(sid):
 		return
 	var sq: Dictionary = squads[sid]
+	if _Opt.cmd_meter and Unit.game_ms() - int(sq.get("last_hit_ms", -100000)) > RECENT_HIT_WINDOW_MS:
+		_Opt.cr_trace(sid, "БОЙ начался")
 	sq["last_hit_ms"] = Unit.game_ms()
 	# КТО УДАРИЛ (ТЗ 10.10.2026, блок 2): по нему разворачивается вся группа
 	# Attack-Move, даже если он бьёт издали или во фланг, вне скана отряда
@@ -5582,6 +6012,130 @@ var reform_unboxed: int = 0
 ## их не трогает (ручка am_no_reform) — строй собирает марш командира
 var am_marching: Dictionary = {}
 
+## ── РАЗОРВАННЫЙ ОТРЯД В БОЮ НЕ ЗАМИРАЕТ (ТЗ 04.11.2026, ручка squad_join_fight)
+## Жалоба: «всё перемешалось, отряд растянут и разорван — пара человек
+## дерётся, остальные стоят неподвижно, их атакуют, а они стоят». Механика:
+## отряд «в бою» (squad_in_combat) не смыкается, командир [A] при живом бое
+## любого бойца (_any_engaged) ничего не делает — а у стоящих цели нет, и до
+## врага они не достают. Обход раз в JOIN_SWEEP_SEC по отрядам порциями:
+## в отряде, где кто-то рубится, бойцы без цели дальше JOIN_GAP_M от
+## ближайшего дерущегося своего (их не меньше JOIN_MIN_IDLE и не меньше
+## JOIN_MIN_FRAC состава) получают цель ИЗ ТОГО ЖЕ чужого отряда, с которым
+## рубятся свои (squad_pick_member — каждому своя жертва), — и сходятся к
+## схватке. Не трогает: замок игрока, приказ игрока на ходу, «Защиту» ([S]
+## монолит), отход, панику, спящих, гарнизон, рабочих и монахов
+const JOIN_SWEEP_SEC := 1.0
+const JOIN_GAP_M := 3.0
+const JOIN_MIN_IDLE := 2
+const JOIN_MIN_FRAC := 0.2
+const JOIN_COOLDOWN_MS := 2500
+const JOIN_MAX_FOE_M := 30.0
+var _join_t: float = 0.0
+var _join_keys: Array = []
+var _join_cursor: int = 0
+var join_pulls: int = 0
+var join_men: int = 0
+
+func _sweep_join_fight(delta: float) -> void:
+	_join_t -= delta
+	if _join_cursor >= _join_keys.size():
+		if _join_t > 0.0:
+			return
+		_join_t = JOIN_SWEEP_SEC
+		_join_keys = squads.keys()
+		_join_cursor = 0
+	# Порция: отрядов за кадр — чтобы круг занял около трети секунды
+	var per: int = maxi(4, _join_keys.size() / 20)
+	var end: int = mini(_join_cursor + per, _join_keys.size())
+	while _join_cursor < end:
+		_join_squad(int(_join_keys[_join_cursor]))
+		_join_cursor += 1
+
+func _join_squad(sid: int) -> void:
+	var sqv: Variant = squads.get(sid)
+	if sqv == null:
+		return
+	var sq: Dictionary = sqv
+	var mem: Array = sq["members"]
+	var n: int = mem.size()
+	if n < 3:
+		return
+	var now: int = Unit.game_ms()
+	if now - int(sq.get("join_ms", -100000)) < JOIN_COOLDOWN_MS:
+		return
+	if squad_holds_ground(sid):
+		return
+	var fighters: Array = []
+	var idle: Array = []
+	var foe_sid: int = 0
+	var foe_t: Node3D = null
+	for m in mem:
+		if m == null or not is_instance_valid(m):
+			continue
+		var u := m as Unit
+		if u.is_dead() or u.garrisoned or u.dormant:
+			continue
+		if not u.is_combatant() or u.stat_id == "worker":
+			return
+		if u.target_lock or u._panicked or u.retreating or u._move_lock > 0.0:
+			return
+		var t = u.attack_target
+		if t != null and is_instance_valid(t) and not t.is_dead():
+			if u.state == Unit.State.ATTACKING:
+				fighters.append(u)
+				if foe_t == null:
+					foe_t = t
+					if t is Unit:
+						foe_sid = (t as Unit).squad_id
+			continue
+		if u.state == Unit.State.IDLE:
+			idle.append(u)
+	if fighters.is_empty() or idle.size() < JOIN_MIN_IDLE \
+			or float(idle.size()) < float(n) * JOIN_MIN_FRAC:
+		return
+	# Стоящие рядом со своими дерущимися — во втором ряду свалки, им и так
+	# не пробиться; тянем только оторванных
+	var pulled := 0
+	for u in idle:
+		var p: Vector3 = (u as Unit).global_position
+		var near_d: float = 1e9
+		for f in fighters:
+			var fp: Vector3 = (f as Unit).global_position
+			near_d = minf(near_d, Vector2(fp.x - p.x, fp.z - p.z).length())
+		if near_d <= JOIN_GAP_M:
+			continue
+		var tgt: Node3D = null
+		if foe_sid > 0:
+			tgt = squad_pick_member(foe_sid, p, foe_t)
+		else:
+			tgt = foe_t
+		if tgt == null or not is_instance_valid(tgt):
+			continue
+		var tp: Vector3 = tgt.global_position
+		if Vector2(tp.x - p.x, tp.z - p.z).length() > JOIN_MAX_FOE_M:
+			continue
+		if _Opt.cmd_meter: _Opt.cmd_src = "join_fight"
+		(u as Unit).command_attack(tgt, true)
+		if _Opt.cmd_meter: _Opt.cmd_src = ""
+		pulled += 1
+	if pulled > 0:
+		sq["join_ms"] = now
+		join_pulls += 1
+		join_men += pulled
+
+const REFORM_SAME_SLOTS_M := 3.0
+func _slots_centre(sl: Array) -> Vector3:
+	var c := Vector3.ZERO
+	for p in sl:
+		c += p as Vector3
+	c /= float(sl.size())
+	c.y = 0.0
+	return c
+
+## Нарастающее остывание смыканий (ручка reform_backoff)
+const REFORM_STREAK_MS := 10000
+const RESHUFFLE_BACKOFF_MAX_MS := 8000
+
 func squad_close_ranks(sid: int, force: bool = false) -> bool:
 	if sid <= 0 or not squads.has(sid):
 		return false
@@ -5660,7 +6214,21 @@ func squad_close_ranks(sid: int, force: bool = false) -> bool:
 		if loss < _SqFormation.RESHUFFLE_MIN_LOSS:
 			return false
 	var now: int = Unit.game_ms()
-	if now - int(sq.get("reshuffled", 0)) < _SqFormation.RESHUFFLE_COOLDOWN_MS:
+	# ── НАРАСТАЮЩЕЕ ОСТЫВАНИЕ (ТЗ 04.11.2026, ручка reform_backoff) ─────────
+	# Зонд qa_order_spam: «бой → вышли → смыкание всем → авто-агро снова в
+	# бой → смыкание» с остыванием 0.9 с — 2940 приказов смыкания в минуту и
+	# 533 возврата A→B→A на 15-18-й минуте, один отряд — 2344 за три минуты.
+	# Смыкание вскоре после прошлого удваивает остывание (до RESHUFFLE_BACKOFF_MAX_MS);
+	# тишина дольше REFORM_STREAK_MS сбрасывает серию
+	var cd: int = _SqFormation.RESHUFFLE_COOLDOWN_MS
+	var last_rs: int = int(sq.get("reshuffled", 0))
+	if _Opt.reform_backoff:
+		var streak: int = int(sq.get("reform_streak", 0))
+		if now - last_rs > REFORM_STREAK_MS:
+			streak = 0
+			sq["reform_streak"] = 0
+		cd = mini(cd << mini(streak, 4), RESHUFFLE_BACKOFF_MAX_MS)
+	if now - last_rs < cd:
 		return false
 	# ── СТРОЙ ЦЕЛ — ПЕРЕСТРАИВАТЬ НЕЧЕГО (ТЗ 17.09.2026) ────────────────────
 	# Все живые стоят на своих постах (пост = ячейка прошлого смыкания) в
@@ -5671,6 +6239,8 @@ func squad_close_ranks(sid: int, force: bool = false) -> bool:
 	if force and _formation_intact(men) and not _posts_scattered(sid, men) \
 			and not (_Opt.idle_form_up and _squad_has_loose(sq)):
 		return false
+	if _Opt.reform_backoff:
+		sq["reform_streak"] = int(sq.get("reform_streak", 0)) + 1 if now - last_rs <= REFORM_STREAK_MS else 0
 	sq["reshuffled"] = now
 	var use_slots: Array = slots
 	# ── СМЫКАНИЕ ПО ПОТЕРЯМ — ТОЖЕ ПО МЕСТУ (ТЗ 31.10.2026) ─────────────────
@@ -5681,6 +6251,18 @@ func squad_close_ranks(sid: int, force: bool = false) -> bool:
 	var recenter: bool = force
 	if not force and _Opt.reform_front_anchor and _slots_displaced(slots, men) > REFORM_DISPLACED_M:
 		recenter = true
+	# ── «ЗАЩИТА» ВОЗВРАЩАЕТСЯ НА ИСХОДНУЮ РАЗМЕТКУ (ТЗ 03.11.2026, п. 3) ───
+	# Отряд в [S] после стычки строится не по месту боя, а по снимку
+	# hold_home (см. _hold_home_set): «строго вернуться на исходную позицию».
+	# Для всех прочих стоек — правило 29.10 ниже (по месту боя)
+	var home_v: Variant = sq.get("hold_home")
+	if recenter and _Opt.hold_monolith and home_v != null and squad_holds_ground(sid):
+		var home_slots: Array = home_v
+		if not home_slots.is_empty():
+			sq["slots"] = home_slots.duplicate()
+			use_slots = home_slots
+			recenter = false
+			hold_home_returns += 1
 	if recenter:
 		# ── ЛИЦОМ ТУДА, ГДЕ ДРАЛИСЬ (ТЗ 31.10.2026) ─────────────────────────
 		# Курс разметки остаётся от прошлого строевого приказа, а отряд мог
@@ -5735,7 +6317,9 @@ func squad_close_ranks(sid: int, force: bool = false) -> bool:
 	# ней. Теперь после боя строй числится там, где бой закончился
 	if recenter:
 		sq["slots"] = use_slots
-	if _Opt.cmd_meter: _Opt.cmd_src = "close_ranks"
+	if _Opt.cmd_meter:
+		_Opt.cr_hit(sid, men.size(), now - last_rs, ("F" if force else "L") + ("r" if recenter else "-"))
+		_Opt.cmd_src = "close_ranks"
 	_SqFormation.close_ranks(men, use_slots, sq.get("course", Vector3.ZERO),
 		bool(sq.get("slow", false)))
 	if _Opt.cmd_meter: _Opt.cmd_src = ""
@@ -6016,6 +6600,17 @@ func spear_wall_ready(sid: int) -> bool:
 func on_squad_stance(sid: int, stance_id: String) -> bool:
 	if _Opt.warrior_wall_tight:
 		squad_shield_wall(sid, stance_id == "defense")
+	# «Shields up!» (ТЗ 13.11.2026, п. 2): мечники людей встают в «Защиту» —
+	# стена щитов; окно отряда — AudioManager.SPEECH_GAP
+	if _Opt.speech_voice and stance_id == "defense":
+		var sqv: Variant = squads.get(sid)
+		if sqv != null and String((sqv as Dictionary).get("type", "")) == "warrior" \
+				and int((sqv as Dictionary).get("faction", -1)) != Constants.FACTION_GOBLIN:
+			AudioManager.squad_voice("shields_up", sid, squad_centroid(sid), 1.0,
+				AudioManager.SPEECH_GAP, AudioManager.SLOT_SPEECH)
+	# ИСХОДНАЯ РАЗМЕТКА «ЗАЩИТЫ» (ТЗ 03.11.2026, п. 3): куда отряд вернётся
+	# после стычки. Снимается выходом из стойки
+	_hold_home_set(sid, stance_id == "defense")
 	if stance_id != "defense" or not spear_wall_ready(sid):
 		return false
 	# ── СТОЯЩИЙ ОТРЯД В ОБОРОНУ ВСТАЁТ МГНОВЕННО (ТЗ 14.09.2026, п. 8) ────
@@ -6035,6 +6630,48 @@ func on_squad_stance(sid: int, stance_id: String) -> bool:
 	# Разметка заводится только если её нет вовсе — без курса у фаланги нет
 	# ни рядов, ни подачи к врагу
 	_formation_in_place(sid)
+	return false
+
+## ── ИСХОДНАЯ РАЗМЕТКА «ЗАЩИТЫ» (ТЗ 03.11.2026, п. 3, ручка hold_monolith) ──
+## «По окончании боя они обязаны строго вернуться на исходную позицию».
+## Разворот правила 29.10 («после победы строй собирается по месту боя,
+## никаких возвратов на старые точки») — но ТОЛЬКО для стойки [S]: отряд в
+## «Защите» никуда не ходит сам, и место, куда его поставили, у него одно.
+## Снимок разметки кладётся при входе в стойку и при каждой новой разметке
+## (приказ движения в [S]); squad_close_ranks после боя строит по нему, а не
+## по центру живых. Разметки нет — достраивается блок по месту
+var hold_homes: int = 0
+var hold_home_returns: int = 0
+
+func _hold_home_set(sid: int, on: bool) -> void:
+	var sqv: Variant = squads.get(sid)
+	if sqv == null:
+		return
+	var sq: Dictionary = sqv
+	if not on or not _Opt.hold_monolith:
+		sq.erase("hold_home")
+		return
+	var slots: Array = sq.get("slots", [])
+	if slots.is_empty():
+		var men := squad_members(sid)
+		if men.is_empty():
+			return
+		slots = _default_block_slots(sid, men)
+		if slots.is_empty():
+			return
+		sq["slots"] = slots
+		sq["at_order"] = men.size()
+	sq["hold_home"] = slots.duplicate()
+	hold_homes += 1
+
+## Стоит ли отряд в «Защите» (по первому живому бойцу)
+func squad_holds_ground(sid: int) -> bool:
+	var sqv: Variant = squads.get(sid)
+	if sqv == null:
+		return false
+	for m in ((sqv as Dictionary)["members"] as Array):
+		if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+			return (m as Unit)._stance_holds_ground()
 	return false
 
 ## ── «СТЕНА ЩИТОВ» СМЫКАЕТ РЯДЫ (ТЗ 31.10.2026, ручка warrior_wall_tight) ──
@@ -6279,6 +6916,8 @@ func _default_block_slots(sid: int, men: Array) -> Array:
 		if _Opt.formation_centred_tail and i >= tail_from:
 			row_n = n - tail_from
 		var off_x: float = (float(col) - float(row_n - 1) * 0.5) * step
+		if row_n < cols:
+			off_x *= _SqFormation.tail_spread(cols, row_n)
 		var off_z: float = float(row) * depth
 		out.append(centre + across * off_x - course * off_z)
 	return out
@@ -6297,6 +6936,9 @@ const BLOCK_SLOT_MARGIN := 0.10
 
 func _block_slot_step(men: Array) -> float:
 	var r: float = Unit.SEP_MIN_DIST
+	# Широкий фронт по роду войск (ТЗ 11.11.2026): всадники, двуручники и
+	# катапульты стоят шире людской пехоты — множитель из конфига
+	var k: float = 1.0
 	for m in men:
 		var u := m as Unit
 		if u == null or u.is_dead():
@@ -6304,8 +6946,9 @@ func _block_slot_step(men: Array) -> float:
 		var pr: float = u.sep_radius()
 		if pr > 0.0:
 			r = pr
+		k = u.formation_spacing_mult()
 		break
-	return maxf(BLOCK_SPACING, r + Unit.SEP_DEADZONE + BLOCK_SLOT_MARGIN)
+	return maxf(BLOCK_SPACING, r + Unit.SEP_DEADZONE + BLOCK_SLOT_MARGIN) * k
 
 ## Отряд орды (сторона гоблинов): строится толпой, а не шеренгами
 func squad_is_horde(sid: int) -> bool:
@@ -6340,6 +6983,16 @@ func squad_counter_charge(sid: int, threat: Node3D) -> bool:
 	# (ТЗ 22.10.2026, SquadCommander.threat_in_cone)
 	if not _am_threat_ok(sid, threat):
 		return false
+	# ── «ЗАЩИТА» В КОНТРАТАКУ НЕ ХОДИТ (ТЗ 03.11.2026, п. 3) ─────────────
+	# Удар по идущему или обстрел поднимал весь отряд прямым приказом на
+	# обидчика (стирал разметку, переносил стену). В [S] отряд монолитен:
+	# отвечает только задетый и только тому, кого достаёт (Unit.take_damage)
+	if _Opt.hold_monolith:
+		for m0 in (sq["members"] as Array):
+			if m0 != null and is_instance_valid(m0) and not (m0 as Unit).is_dead():
+				if (m0 as Unit)._stance_holds_ground():
+					return false
+				break
 	sq["counter_ms"] = now
 	# Отряд идёт в бой — прежняя разметка строя больше не действует, иначе
 	# смыкание рядов начнёт растаскивать бойцов обратно на старые места
@@ -6445,9 +7098,12 @@ func squad_is_home_guard(sid: int) -> bool:
 func squad_has_ability(sid: int, node_id: String) -> bool:
 	if sid <= 0 or not squads.has(sid):
 		return false
-	if bool((squads[sid].get("abilities", {}) as Dictionary).get(node_id, false)):
-		return true
 	var sq: Dictionary = squads[sid]
+	# ПРАВИЛО 13: умолчание get() вычисляется всегда — {} на каждый вызов из
+	# такта стрелка (FPS-аудит 05.11.2026: squad_volley_mode на каждый выстрел)
+	var ab: Variant = sq.get("abilities")
+	if ab != null and bool((ab as Dictionary).get(node_id, false)):
+		return true
 	var node: Dictionary = _Forge.get_node(node_id)
 	if node.is_empty() or String(sq.get("type", "")) != String(node.get("unit", "")):
 		return false
@@ -6556,10 +7212,10 @@ const VOLLEY_FORCE_MS := 2500
 func squad_ability_on(sid: int, node_id: String) -> bool:
 	if not squad_has_ability(sid, node_id):
 		return false
-	var d: Dictionary = squads[sid].get("ability_on", {})
-	if not d.has(node_id):
+	var d: Variant = squads[sid].get("ability_on")   # правило 13
+	if d == null or not (d as Dictionary).has(node_id):
 		return true
-	return bool(d[node_id])
+	return bool((d as Dictionary)[node_id])
 
 ## Включить/выключить купленный режим. Некупленный не включается
 func squad_set_ability(sid: int, node_id: String, on: bool) -> bool:
@@ -6569,6 +7225,7 @@ func squad_set_ability(sid: int, node_id: String, on: bool) -> bool:
 	if not sq.has("ability_on"):
 		sq["ability_on"] = {}
 	(sq["ability_on"] as Dictionary)[node_id] = on
+	_volley_mode_cache.erase(sid)
 	if not on:
 		# Открытое окно закрываем сразу: иначе выключенный режим успел бы
 		# отстреляться ещё раз уже после нажатия
@@ -6634,13 +7291,27 @@ func squad_volley_spread(sid: int) -> float:
 	return float((squads[sid] as Dictionary).get("volley_spread", 0.0))
 
 ## Есть ли у отряда ВКЛЮЧЁННЫЙ залп — по конфигу, без имени способности в коде
+## Кэш на физкадр по отряду (FPS-аудит 05.11.2026): режим залпа спрашивает
+## каждый стрелок на каждом такте боя и на каждый выстрел (`Archer._may_strike_now`),
+## а ответ — три словарных чтения и обход древа кузницы. Сброс — сменой
+## кадра и переключением режима (`squad_set_ability`)
+var _volley_mode_cache: Dictionary = {}
+var _volley_mode_frame: int = -1
+
 func squad_volley_mode(sid: int) -> bool:
 	if not squads.has(sid):
 		return false
+	var f: int = Engine.get_physics_frames()
+	if f != _volley_mode_frame:
+		_volley_mode_cache.clear()
+		_volley_mode_frame = f
+	var got: Variant = _volley_mode_cache.get(sid)
+	if got != null:
+		return bool(got)
 	var node: Dictionary = _Forge.toggle_ability_of(squad_type(sid))
-	if node.is_empty():
-		return false
-	return squad_ability_on(sid, String(node.get("id", "")))
+	var on: bool = false if node.is_empty() else squad_ability_on(sid, String(node.get("id", "")))
+	_volley_mode_cache[sid] = on
+	return on
 
 ## Приказ игрока стрелкам (спринт 20): окно залпа открывается СРАЗУ — готовые
 ## стреляют на своём тике, а не ждут такта залпов и его порога
@@ -7089,7 +7760,13 @@ func _radar_open_fire(sid: int, foe: Node3D, only_idle: bool = false) -> void:
 		# догоняющий враг пересекал дистанцию огня, и радар раздавал атаку всему
 		# отходящему отряду — qa_forced_retreat_in_combat A: 48 копейщиков из
 		# 48 развернулись на пятой секунде отхода
-		if _Opt.retreat_squad_lock and (u._disengaging or u.player_order_active()):
+		# ── ПОД [A] ЗАМОК КОМАНДИРСКОГО МАРША ОГОНЬ НЕ ГЛУШИТ (ТЗ 03.11.2026) ─
+		# Каждый шаг командира (подход, возобновление) идёт как приказ игрока
+		# (_move_lock 3 с, _disengaging): радар молчал по три секунды после
+		# каждого — «лучники стоят вплотную и не стреляют». Выход ПКМ режим
+		# [A] снимает (am_marching пуст), и тот гейт действует как прежде
+		if _Opt.retreat_squad_lock and (u._disengaging or u.player_order_active()) \
+				and not (_Opt.am_archer_hold_fire and am_marching.has(sid)):
 			continue
 		# Добор: трогаем только тех, у кого цели нет вовсе или она мертва
 		if only_idle:
@@ -7101,6 +7778,24 @@ func _radar_open_fire(sid: int, foe: Node3D, only_idle: bool = false) -> void:
 		var victim: Node3D = foe
 		if foe_sq != 0:
 			victim = squad_pick_member(foe_sq, u.global_position, foe)
+		# ── ПРИКАЗ ТОЛЬКО ТОМУ, КТО ДОСТАЁТ (аудит 6000, 09.11.2026) ─────────
+		# Радар мерит дальность у РАЗВЕДЧИКА (первый ряд); задние ряды брали
+		# цель и тем же тиком бросали её в _process_attack («нефорсированная
+		# цель за дальностью — гнаться не буду»; стрелок рядами не
+		# подтягивается, ТЗ 17.09.2026) — и так каждый такт радара: один
+		# отряд в покое давал 20 приказов и 20 сбросов в секунду впустую. Не
+		# достаёт до жертвы — пробуем цель разведчика, нет — пропуск до
+		# следующего такта (отряд подойдёт — радар возьмёт)
+		if _Opt.radar_reach_only and not u.pursues_target():
+			var up: Vector3 = u.position if u._local_xform else u.global_position
+			var vp: Vector3 = victim.global_position
+			if Vector2(vp.x - up.x, vp.z - up.z).length() > u.fire_range_to(victim):
+				if victim == foe:
+					continue
+				victim = foe
+				vp = foe.global_position
+				if Vector2(vp.x - up.x, vp.z - up.z).length() > u.fire_range_to(foe):
+					continue
 		u.command_attack(victim, false)
 	# ── ОКНО ЗАЛПА ОТКРЫВАЕТСЯ ТОЛЬКО НА ПЕРЕХОДЕ ─────────────────────────
 	# Праймить его на КАЖДОМ такте радара нельзя: пока окно открыто, такт
@@ -7511,7 +8206,25 @@ func reset_squads() -> void:
 # запоминается в отряде, чтобы пополнение из замка получало его автоматически.
 # ─────────────────────────────────────────────────────────────────────────────
 const _SquadBanner := preload("res://scripts/SquadBanner.gd")
+const _GSm := preload("res://scripts/game_settings.gd")
 const _BannerArt   := preload("res://scripts/BannerArt.gd")
+
+## Зал славы (ТЗ 13.11.2026): побеждено игроком за партию и по роду жертвы
+var player_kills_total: int = 0
+var player_kills_by: Dictionary = {}
+
+## Синхронный разгон конницы (ТЗ 13.11.2026): когда отряд начал разгон
+func squad_charge_note(sid: int, ms: int) -> void:
+	var sq: Variant = squads.get(sid)
+	if sq != null:
+		(sq as Dictionary)["charge_ms"] = ms
+
+func squad_charge_ms(sid: int) -> int:
+	var sq: Variant = squads.get(sid)
+	if sq == null:
+		return -1000000
+	var v: Variant = (sq as Dictionary).get("charge_ms")
+	return int(v) if v != null else -1000000
 
 ## Записать убийство на счёт отряда убийцы.
 ## victim — кого убили; нужен, чтобы СВОИ в зачёт не шли (дружественный огонь,
@@ -7529,6 +8242,13 @@ func credit_kill(killer: Node, victim: Node = null) -> void:
 		return
 	var sq: Dictionary = squads[sid]
 	sq["kills"] = int(sq["kills"]) + 1
+	# Зал славы (ТЗ 13.11.2026): счёт игрока за партию и трофеи по роду жертвы
+	if int(sq["faction"]) == Constants.FACTION_PLAYER:
+		player_kills_total += 1
+		if victim != null and is_instance_valid(victim) and victim is Unit:
+			var vk: String = String((victim as Unit).stat_id)
+			if not vk.is_empty():
+				player_kills_by[vk] = int(player_kills_by.get(vk, 0)) + 1
 	# Копилка опыта армии (реликвии, ТЗ 10.10.2026): тот же источник, что опыт отряда
 	if int(sq["faction"]) == Constants.FACTION_PLAYER:
 		relic_mgr().add_xp(1.0)
@@ -7915,6 +8635,88 @@ func truce_enabled() -> bool:
 func truce_active() -> bool:
 	return truce_left() > 0.0
 
+## ── СТРОГОЕ ПЕРЕМИРИЕ (ТЗ 04.11.2026, ручка truce_strict) ──────────────────
+## «До окончания перемирия никакие вражеские отряды не должны атаковать базу
+## игрока». Прежде перемирие держали только мирная фаза орды и рейды красного,
+## а мир красного (PEACE_SECONDS 600) кончался раньше перемирия (900): ответный
+## удар, вылазки конницы и дикие могли прийти к крепости. Теперь правило одно,
+## в двух узких местах бойца: Unit.set_attack_target / command_attack (цель не
+## берётся) и Unit.command_move (точка выносится за круг). Под защитой:
+## постройки и рабочие игрока ГДЕ УГОДНО и любой его боец в TRUCE_BASE_R от
+## крепости. Ответ обидчику разрешён: бойца, которого игрок ударил в последние
+## TRUCE_PROVOKE_MS, правило не держит (иначе он стоял бы под мечом)
+const TRUCE_BASE_R := 75.0
+const TRUCE_PROVOKE_MS := 8000
+var _truce_frame: int = -1
+var _truce_on: bool = false
+var _truce_bases: PackedVector3Array = PackedVector3Array()
+var truce_refusals: int = 0
+var truce_pushouts: int = 0
+
+## Идёт ли строгое перемирие (кэш на физкадр: зовётся из приказов бойцов)
+func truce_strict_on() -> bool:
+	var f: int = Engine.get_physics_frames()
+	if f == _truce_frame:
+		return _truce_on
+	_truce_frame = f
+	_truce_on = _Opt.truce_strict and truce_active()
+	if _truce_on and (f % 30 == 0 or _truce_bases.is_empty()):
+		_truce_bases.clear()
+		for b in nodes_in_group_cached(Constants.building_group(Constants.FACTION_PLAYER)):
+			if b != null and is_instance_valid(b) and b is Castle and (b as Castle).is_stronghold() \
+					and not (b as Castle).is_dead():
+				_truce_bases.append((b as Node3D).global_position)
+	return _truce_on
+
+## Точка в круге базы игрока под перемирием
+func truce_shielded(p: Vector3) -> bool:
+	if not truce_strict_on():
+		return false
+	for c in _truce_bases:
+		var dx: float = p.x - c.x
+		var dz: float = p.z - c.z
+		if dx * dx + dz * dz < TRUCE_BASE_R * TRUCE_BASE_R:
+			return true
+	return false
+
+## Точка приказа ИИ за кругом базы (по лучу от крепости); вне круга — как есть
+func truce_push_out(p: Vector3) -> Vector3:
+	if not truce_strict_on():
+		return p
+	for c in _truce_bases:
+		var d := Vector3(p.x - c.x, 0.0, p.z - c.z)
+		var l: float = d.length()
+		if l >= TRUCE_BASE_R:
+			continue
+		if l < 0.01:
+			d = Vector3(1.0, 0.0, 0.0)
+			l = 1.0
+		var q: Vector3 = c + d / l * (TRUCE_BASE_R + 2.0)
+		truce_pushouts += 1
+		return land_target(Vector3(q.x, 0.0, q.z))
+	return p
+
+## Нельзя ли бойцу u (не игрока) взять цель t сейчас
+func truce_refuses(u: Unit, t: Node3D) -> bool:
+	if u.faction == Constants.FACTION_PLAYER or t == null or not is_instance_valid(t):
+		return false
+	if not truce_strict_on():
+		return false
+	var tf: Variant = t.get("faction")
+	if tf == null or int(tf) != Constants.FACTION_PLAYER:
+		return false
+	if Unit.now_ms - u._hurt_by_player_ms < TRUCE_PROVOKE_MS:
+		return false
+	# Постройки — где угодно; рабочие и бойцы — в круге базы. Рабочий в лесу
+	# у пня — законная добыча гноллов (охота — штатная механика, qa_ai_scenarios
+	# C6): владелец просил не трогать БАЗУ игрока, а не всю его артель
+	var shielded: bool = t is Building
+	if not shielded:
+		shielded = truce_shielded(t.global_position)
+	if shielded:
+		truce_refusals += 1
+	return shielded
+
 ## Куда бежит обстреливаемый гоблин: деревня орды, а без неё — логово тролля.
 ## Vector3.INF — лагеря нет (стенд без деревни)
 func goblin_camp_point(_from: Vector3) -> Vector3:
@@ -7945,11 +8747,13 @@ var resurrected_total: int = 0
 ## вставал у тела с одним HP, монах бежал за ним долечивать, а тот убегал в
 ## строй — «баг с догонялками» из жалобы
 const RAISE_SLOT_FREE_R := 0.45
-func raise_spot(corpse) -> Vector3:
+func raise_spot(corpse, sid_use: int = 0) -> Vector3:
 	if corpse == null:
 		return Vector3.INF
 	var at: Vector3 = corpse.get("pos")
-	var sid: int = int(corpse.get("squad_id"))
+	# sid_use — отряд, КУДА поднимают (усыновивший, см. raise_squad_for);
+	# ноль — отряд самого павшего
+	var sid: int = sid_use if sid_use > 0 else int(corpse.get("squad_id"))
 	var fac: int = int(corpse.get("faction"))
 	if sid <= 0 or not squads.has(sid) or int(squads[sid].get("faction", -1)) != fac:
 		return Vector3(at.x, 0.0, at.z)
@@ -8069,6 +8873,48 @@ func squad_has_room(sid: int) -> bool:
 ## Тела, не поднятые из-за полного отряда (зонд и стенд)
 var raise_refused_full: int = 0
 
+## ── КУДА ПОДНИМАТЬ: ТОЛЬКО В ЖИВОЙ ОТРЯД (ТЗ 05.11.2026, п. 3) ──────────────
+## Отряд павшего распущен (выбит до нуля — squad_members() распускает пустой
+## прямо в геттере), а монах его тела поднимал: каждому заводился НОВЫЙ отряд
+## из одного бойца (new_squad) без разметки, стойки и бонусов — на поле
+## вставали «призрачные» одиночки справа от строя, которыми не покомандуешь
+## как отрядом (скриншот 012536: четверо копейщиков со своим флажком в
+## стороне). Теперь павший встаёт в СВОЙ отряд, а если его нет — в ближайший
+## отряд той же стороны и того же рода с местом в штате (RAISE_ADOPT_R);
+## некуда — тело лежит дальше. Одиночные агенты (монах) заводят отряд как
+## прежде. Ответ: > 0 — отряд; 0 — новый отряд (одиночка); -1 — некуда
+const RAISE_ADOPT_R := 30.0
+var raise_adopted: int = 0
+var raise_refused_nowhere: int = 0
+
+func raise_squad_for(corpse) -> int:
+	if corpse == null:
+		return -1
+	var fac: int = int(corpse.get("faction"))
+	var sid: int = int(corpse.get("squad_id"))
+	var uid: String = String(corpse.get("unit_id"))
+	if sid > 0 and squads.has(sid) and int(squads[sid].get("faction", -1)) == fac:
+		return sid if squad_has_room(sid) else -1
+	if SINGLE_AGENT_TYPES.has(uid):
+		return 0
+	var at: Vector3 = corpse.get("pos")
+	var best := -1
+	var bd: float = RAISE_ADOPT_R * RAISE_ADOPT_R
+	for s in squads:
+		var sq: Dictionary = squads[s]
+		if int(sq.get("faction", -1)) != fac or String(sq.get("type", "")) != uid:
+			continue
+		if not squad_has_room(int(s)):
+			continue
+		var c: Vector2 = squad_centre_xz(int(s))
+		if not c.is_finite():
+			continue
+		var d2: float = (c.x - at.x) * (c.x - at.x) + (c.y - at.z) * (c.y - at.z)
+		if d2 < bd:
+			bd = d2
+			best = int(s)
+	return best
+
 func raise_fallen(corpse, monk: Node = null) -> Unit:
 	tm_ability("resurrect", int((monk as Unit).faction) if monk != null and is_instance_valid(monk) and monk is Unit else -1)
 	if corpse == null or main == null or corpses == null:
@@ -8078,13 +8924,20 @@ func raise_fallen(corpse, monk: Node = null) -> Unit:
 	var uid: String = String(corpse.get("unit_id"))
 	if not Building.PRELOAD_SCENES.has(uid):
 		return null
-	# Полный отряд павшего не растёт сверх штата — тело остаётся лежать
+	# Полный отряд павшего не растёт сверх штата — тело остаётся лежать;
+	# распущенный — павший уходит в ближайший живой отряд своего рода
 	var sid0: int = int(corpse.get("squad_id"))
-	if sid0 > 0 and not squad_has_room(sid0):
-		raise_refused_full += 1
+	var sid: int = raise_squad_for(corpse)
+	if sid < 0:
+		if sid0 > 0 and squads.has(sid0):
+			raise_refused_full += 1
+		else:
+			raise_refused_nowhere += 1
 		return null
+	if sid > 0 and sid != sid0:
+		raise_adopted += 1
 	var fac: int = int(corpse.get("faction"))
-	var at: Vector3 = land_target(raise_spot(corpse))
+	var at: Vector3 = land_target(raise_spot(corpse, sid))
 	var u: Unit = Building.PRELOAD_SCENES[uid].instantiate()
 	u.faction = fac
 	main.world_add(u)
@@ -8099,17 +8952,24 @@ func raise_fallen(corpse, monk: Node = null) -> Unit:
 	else:
 		u.current_health = minf(_UCfg.MONK_RES_HP, u.max_health)
 	u._soa_push_stats()
-	var sid: int = int(corpse.get("squad_id"))
 	if sid > 0 and squads.has(sid) and int(squads[sid].get("faction", -1)) == fac:
 		add_to_squad(sid, u)
 		apply_squad_bonuses_to(sid, u)
+		# Стойка — как у живых товарищей: поднятый в «Защиту» не должен один
+		# стоять в «Атаке» (и наоборот)
+		for m in (squads[sid]["members"] as Array):
+			if m != null and is_instance_valid(m) and m != u and not (m as Unit).is_dead():
+				if (m as Unit).stance != u.stance:
+					u.set_stance((m as Unit).stance)
+				break
 	else:
 		var nsid: int = new_squad(fac, uid)
 		add_to_squad(nsid, u)
 	corpses.remove_now(corpse)
 	resurrected_total += 1
 	if monk != null and is_instance_valid(monk) and monk.has_method("_res_flash"):
-		monk.call("_res_flash", u.global_position)
+		# Облачко возрождения и материализация поднятого (ТЗ 05.11.2026, п. 9)
+		monk.call("_res_flash", u.global_position, u)
 	return u
 
 ## ── АВТО-ЗАЩИТА БАЗЫ АРТЕЛЬЮ (спринт 19, письмо 12) ────────────────────────
@@ -8310,6 +9170,11 @@ func _grant_auto_veterancy(sid: int, from_lvl: int, to_lvl: int) -> void:
 	# быть ненулевым — там игрок доберёт награды прежним путём
 	refresh_squad_banner(sid)
 	vet_auto_grants += 1
+	# Экспериментальные маркеры: «+XP Level» со знаменем, «дзынь» и клич
+	if _GSm.float_markers():
+		var fm := float_markers()
+		if fm != null:
+			fm.squad_level_up(sid, to_lvl)
 
 ## Сколько раз ветеранство выдавалось автоматически — стендам
 var vet_auto_grants: int = 0
@@ -8703,6 +9568,10 @@ func refresh_squad_banner(squad_id: int) -> void:
 		elite = true
 		elite_lvl = maxi(elite_lvl, relic_lvl)
 		goblin = false
+	# Знамя полководца — ВСЕГДА зелёный штандарт орды (ТЗ 02.11.2026): реликвия
+	# снимала признак орды, и цвет стороны (0 — синий игрока) красил его синим
+	if boss and _Opt.boss_rag_banner:
+		goblin = true
 	if banner != null and is_instance_valid(banner):
 		# Уже висит. Но отряд мог подрасти в звании (тогда картинку надо
 		# ПЕРЕСТРОИТЬ, иначе на пятом уровне так и висел бы вымпел первого),
@@ -9110,7 +9979,10 @@ func squad_panicked(sid: int) -> bool:
 ## которое меняется раз в четверть секунды. Центры уже посчитаны коридором
 ## (см. _squad_centre)
 func _legend_morale_mult(sid: int) -> float:
-	var sq: Dictionary = squads[sid]
+	var raw: Variant = squads.get(sid)
+	if raw == null:
+		return 1.0
+	var sq: Dictionary = raw
 	var c: Vector2 = squad_centre_xz(sid)
 	if c == Vector2.INF:
 		return 1.0
@@ -9210,28 +10082,326 @@ func _sweep_mass(delta: float) -> void:
 		xs.append(cv.x)
 		zs.append(cv.y)
 		fs.append(f)
-		ws.append(float(n) / float(full))
+		# ── ВЕС ОТРЯДА — ГОЛОВЫ × ВЕС РОДА (ТЗ 10.11.2026, Mass-Push) ──────
+		# Прежняя мера «живые/штат» (31.10) равняла сотню гоблинов с
+		# шестьюдесятью копейщиками; владелец попросил явный коэффициент
+		# давления масс: «каждый отряд обладает своим весом». Таблица —
+		# unit_stats_config.PUSH_WEIGHT. Ручка mass_weight_heads — для A/B
+		if _Opt.mass_weight_heads:
+			ws.append(float(n) * _UCfg.push_weight(String(sq.get("type", ""))))
+		else:
+			ws.append(float(n) / float(full))
 	var fresh: Dictionary = {}
 	var r2: float = MASS_R * MASS_R
+	var drift_now: Dictionary = {}
+	# ── СТОЯЩАЯ «ЗАЩИТА» НЕ ДАВИТ (ТЗ 11.11.2026, письмо 6) ────────────────
+	# Снос — это напор наступающего. Строй в «Защите» стоит на месте, а его
+	# вес сносил подошедших: те отъезжали, за ними никто не шёл, и
+	# «сносимый не шагает навстречу» оставлял их стоять в 4-6 м от копий
+	# («красные приходят и стоят», зонд qa_ai_march_answer). В перевес для
+	# сноса такой отряд не входит (свою сторону весом по-прежнему держит).
+	# 0 — не спрошен, 1 — давит, 2 — стоит. Ручка mass_standing_no_push
+	var hs := PackedByteArray()
+	hs.resize(ids.size())
 	for i in range(ids.size()):
 		var sid_i: int = ids[i]
 		if not squad_in_combat(sid_i):
 			continue
 		var acc := PackedFloat32Array()
 		acc.resize(Constants.FACTION_COUNT + 1)
+		# Центр чужой массы (взвешенный) — откуда давят
+		var fx: float = 0.0
+		var fz: float = 0.0
+		var fw: float = 0.0
+		var best_j: int = -1        # самый тяжёлый теснящий — голос пуша
+		var best_w: float = 0.0
 		for j in range(ids.size()):
 			var dx: float = xs[j] - xs[i]
 			var dz: float = zs[j] - zs[i]
 			if dx * dx + dz * dz <= r2:
 				acc[fs[j]] += ws[j]
+				if fs[j] != fs[i]:
+					if _Opt.mass_standing_no_push:
+						if hs[j] == 0:
+							hs[j] = 2 if squad_holds_ground(ids[j]) else 1
+						if hs[j] == 2:
+							continue
+					fx += xs[j] * ws[j]
+					fz += zs[j] * ws[j]
+					fw += ws[j]
+					if ws[j] > best_w:
+						best_w = ws[j]
+						best_j = j
 		acc[Constants.FACTION_COUNT] = float(fs[i])
 		fresh[sid_i] = acc
 		if not _mass_contact.has(sid_i):
 			_mass_contact[sid_i] = now
+		# ── СНОС ФРОНТА (ручка mass_drift) ─────────────────────────────────
+		# Чужой массы в MASS_R больше своей в MASS_DRIFT_FROM раз — отряд
+		# едет прочь от центра чужой массы со скоростью до MASS_DRIFT_SPEED
+		# (полная при перевесе MASS_MAX); разметка и коробка едут вместе с
+		# ним, иначе смыкание рядов тянуло бы бойцов обратно в чужой строй
+		# ТОЛЬКО У УПЁРШЕГОСЯ В ЧУЖИЕ ТЕЛА (_squad_pressed): «в бою» отряд
+		# и под обстрелом, и на подходе по авто-агро — стрелков в 15 м от
+		# трёх туш сносило назад сквозь пустоту (qa_tz1021c A4), а
+		# сближающийся строй держало на месте до первого удара (qa_wall).
+		# Масса давит телами, и без тел давить нечем
+		if _Opt.mass_drift and fw > 0.0:
+			var own: float = acc[fs[i]]
+			var foe: float = fw
+			if own > 0.0 and foe / own >= MASS_DRIFT_FROM and not _shock_squad(sid_i) and _squad_pressed(sid_i):
+				var ratio: float = minf(foe / own, MASS_MAX)
+				var sp: float = MASS_DRIFT_SPEED * clampf((ratio - 1.0) / (MASS_MAX - 1.0), 0.0, 1.0)
+				var ddx: float = xs[i] - fx / fw
+				var ddz: float = zs[i] - fz / fw
+				var dl: float = sqrt(ddx * ddx + ddz * ddz)
+				if dl > 0.5 and sp > 0.0:
+					drift_now[sid_i] = Vector2(ddx / dl * sp, ddz / dl * sp)
+					# ТЗ 13.11.2026, п. 1: снос озвучен — сносимый и теснящий
+					if _Opt.push_voice:
+						_push_voice_squad(sid_i, Vector2(xs[i], zs[i]))
+						if best_j >= 0:
+							_push_voice_squad(ids[best_j], Vector2(xs[best_j], zs[best_j]))
 	for k in _mass_contact.keys():
 		if not fresh.has(k):
 			_mass_contact.erase(k)
 	_mass = fresh
+	# Снос: раздать членам новые скорости, снять у выбывших из перевеса
+	for k2 in _mass_drift.keys():
+		if not drift_now.has(k2):
+			_mass_drift_apply(int(k2), Vector2.ZERO, 0.0)
+	for k3 in drift_now:
+		_mass_drift_apply(int(k3), drift_now[k3], MASS_SEC)
+	_mass_drift = drift_now
+	mass_drift_squads = drift_now.size()
+
+## ── ГОЛОС ПУША ОТРЯДОМ (ТЗ 13.11.2026, п. 1) ──────────────────────────────
+## angry2-4 вперемешку у отряда людей, участвующего в сносе массой; окно и
+## шанс на отряд — AudioManager.PUSH_DRIFT_*, слот общий с толчком удара
+func _push_voice_squad(sid: int, c: Vector2) -> void:
+	var sqv: Variant = squads.get(sid)
+	if sqv == null:
+		return
+	var sq: Dictionary = sqv
+	if int(sq.get("faction", -1)) == Constants.FACTION_GOBLIN \
+			or Unit.NO_PUSH_VOICE_IDS.has(String(sq.get("type", ""))):
+		return
+	AudioManager.squad_voice("push_angry", sid, Vector3(c.x, get_terrain_height(c.x, c.y), c.y),
+		AudioManager.PUSH_DRIFT_CHANCE, AudioManager.PUSH_DRIFT_GAP, AudioManager.SLOT_PUSH)
+
+## ── СТОЛКНОВЕНИЕ «СТЕНКА НА СТЕНКУ» (ТЗ 13.11.2026, пп. 2 и 8) ────────────
+## Раз в CLASH_SEC по дерущимся отрядам: CLASH_PROBES бойцов выборкой (шаг
+## по составу, сдвиг каждый такт) — кто упёрся в чужое тело (_enemy_contact)
+## или бьёт рукопашную цель на длине руки. Нашёлся — отряд в контакте, точка
+## контакта — середина «боец — цель». Первый контакт после CLASH_REARM_MS
+## тишины — СТОЛКНОВЕНИЕ: сгусток пыли (GroundFX.clash_burst) и «Attack!»
+## у мечников/двуручников людей; дальше, пока рубка идёт, — редкие клубы.
+## Сканов сетки нет, только поля бойцов
+const CLASH_SEC := 0.25
+const CLASH_REARM_MS := 4000
+const CLASH_PROBES := 8
+const CLASH_REACH_PAD := 0.5
+const SPEECH_ATTACK_TYPES := {"warrior": true, "swordsman": true}
+var _clash_t: float = 0.0
+var _clash_n: int = 0
+## sid → игровые мс последнего замеченного контакта
+var _clash_last: Dictionary = {}
+var clash_onsets: int = 0
+
+func _sweep_clash(delta: float) -> void:
+	_clash_t -= delta
+	if _clash_t > 0.0:
+		return
+	_clash_t = CLASH_SEC
+	_clash_n += 1
+	var now: int = Unit.game_ms()
+	var fx: Node = ground_fx() if _Opt.clash_fx else null
+	for sid in squads:
+		if not squad_in_combat(int(sid)):
+			continue
+		var sq: Dictionary = squads[sid]
+		var mem: Array = sq["members"]
+		var n: int = mem.size()
+		if n == 0:
+			continue
+		var step: int = maxi(1, n / CLASH_PROBES)
+		var hit := false
+		var cp := Vector3.ZERO
+		var cdir := Vector3.ZERO
+		for k in range(mini(n, CLASH_PROBES)):
+			var m = mem[(_clash_n + k * step) % n]
+			if m == null or not is_instance_valid(m):
+				continue
+			var u := m as Unit
+			if u.is_dead() or u.attack_range > MASS_PRESS_REACH:
+				continue
+			var up: Vector3 = u.position if u._local_xform else u.global_position
+			var tg = u.attack_target
+			var tgv: bool = tg != null and is_instance_valid(tg) and tg is Unit
+			if tgv:
+				var tp: Vector3 = (tg as Node3D).global_position
+				var lim: float = u.reach() + CLASH_REACH_PAD
+				if u._enemy_contact or up.distance_squared_to(tp) <= lim * lim:
+					hit = true
+					cp = (up + tp) * 0.5
+					cdir = tp - up
+					break
+			elif u._enemy_contact:
+				hit = true
+				cdir = u._facing
+				cp = up + cdir * 0.4
+				break
+		if not hit:
+			continue
+		var last: Variant = _clash_last.get(sid)
+		_clash_last[sid] = now
+		var onset: bool = last == null or now - int(last) > CLASH_REARM_MS
+		var fac: int = int(sq.get("faction", 0))
+		if fx != null:
+			fx.call("clash_burst", cp, cdir, fac, onset)
+		if onset:
+			clash_onsets += 1
+			# Конница: удар массы копыт и клич (ТЗ 13.11.2026)
+			AudioManager.cav_clash(int(sid), String(sq.get("type", "")), fac, cp)
+			if _Opt.speech_voice and fac != Constants.FACTION_GOBLIN \
+					and SPEECH_ATTACK_TYPES.has(String(sq.get("type", ""))):
+				AudioManager.squad_voice("speech_attack", int(sid), cp,
+					AudioManager.SPEECH_ATTACK_CHANCE, AudioManager.SPEECH_GAP, AudioManager.SLOT_SPEECH)
+	# Выбывшие отряды — раз в 40 тактов (10 с), не каждый проход
+	if _clash_n % 40 == 0:
+		for k2 in _clash_last.keys():
+			if not squads.has(k2) or now - int(_clash_last[k2]) > CLASH_REARM_MS * 4:
+				_clash_last.erase(k2)
+
+## Ударная конница (род с разгоном) массой не сносится (ТЗ 11.11.2026): первый
+## же доскакавший «упирался», и весь отряд на разгоне вставал в 3-4 м от
+## пехоты — «сносимый не шагает навстречу» (зонд qa_cav_charge: 27 кабанов из
+## 30 четыре секунды стоят в разгоне). Конь давит строй, а не строй — коня
+func _shock_squad(sid: int) -> bool:
+	if not _Opt.cav_breakthrough:
+		return false
+	var sq: Variant = squads.get(sid)
+	if sq == null:
+		return false
+	return float(_UCfg.stat(String((sq as Dictionary).get("type", "")), "charge_range", 0.0)) > 0.0
+
+## Отряд физически упёрся в чужие тела: не меньше MASS_PRESS_MIN членов
+## заблокированы чужим телом на шаге (_enemy_contact) или бьют рукопашную
+## цель на длине руки (оружие не дальше MASS_PRESS_REACH — стрелок и орудие
+## не в счёт). Раз в MASS_SEC по дерущимся отрядам, сканов сетки нет
+const MASS_PRESS_REACH := 4.0
+const MASS_PRESS_MIN := 1
+func _squad_pressed(sid: int) -> bool:
+	var sq: Variant = squads.get(sid)
+	if sq == null:
+		return false
+	# ── УПЁРСЯ ОТРЯД, А НЕ ОДИН БОЕЦ (ТЗ 11.11.2026, «красные стоят и не бьют») ──
+	# Порог был «хоть один»: первый дотянувшийся включал снос всему отряду, а
+	# сносимый с целью за досягаемостью не шагает (Unit._mass_hold_until) —
+	# 29 из 30 мечников вставали в 4-6 м от строя копий и стояли (зонд
+	# qa_ai_march_answer: 268 из 293 стоящих бойцо-секунд — под удержанием).
+	# Фронт — это доля отряда (perf_config.mass_press_frac), не меньше прежнего
+	var n := 0
+	var alive := 0
+	var frac: float = _Opt.mass_press_frac
+	for m in (sq as Dictionary)["members"]:
+		if m == null or not is_instance_valid(m):
+			continue
+		var u := m as Unit
+		if u.is_dead():
+			continue
+		alive += 1
+		var pressed: bool = u._enemy_contact
+		if not pressed and u.attack_range <= MASS_PRESS_REACH:
+			var tg: Variant = u.attack_target
+			if tg != null and is_instance_valid(tg):
+				var lim: float = u.reach() + 1.0
+				if u.global_position.distance_squared_to((tg as Node3D).global_position) <= lim * lim:
+					pressed = true
+		if pressed:
+			n += 1
+			if frac <= 0.0 and n >= MASS_PRESS_MIN:
+				return true
+	return n >= maxi(MASS_PRESS_MIN, int(ceil(float(alive) * frac))) and n > 0
+
+## sid → Vector2 скорость сноса (м/с); стендам — mass_drift_squads
+var _mass_drift: Dictionary = {}
+var mass_drift_squads: int = 0
+## Порог перевеса чужой массы, с которого фронт сносит, и скорость сноса при MASS_MAX
+const MASS_DRIFT_FROM := 1.3
+const MASS_DRIFT_SPEED := 0.45
+const MASS_HOLD_SLACK_MS := 300
+const MASS_HOLD_FRONT_M := 1.5
+
+## Скорость сноса — в строки ядра членов отряда; разметка, коробка и посты
+## сдвигаются на путь за такт (sec × v)
+func _mass_drift_apply(sid: int, v: Vector2, sec: float) -> void:
+	var sq: Variant = squads.get(sid)
+	if sq == null:
+		return
+	var mem: Array = (sq as Dictionary)["members"]
+	var drifting: bool = sec > 0.0 and (v.x != 0.0 or v.y != 0.0)
+	# Сносимый не шагает навстречу (Unit._mass_hold_until): срок — такт сноса
+	# с запасом, снимается нулём при выходе из перевеса
+	var hold_until: int = Unit.game_ms() + int(sec * 1000.0) + MASS_HOLD_SLACK_MS if drifting else 0
+	# КОРОБКУ СНОСИТ САМА КОРОБКА (SquadBox._advance, ключ "drift"): грань F
+	# она каждый такт подаёт вперёд до standoff и цели ВСЕХ рядов пишет от
+	# неё — сдвиг F и разметки отсюда она отменяла тем же тактом, а снос
+	# ядром по строкам рвал ряды (передний прижат к F, задние уезжали:
+	# qa_box_front B4 1.3 → 2.4). Коробочному отряду ядро сноса не даёт
+	var b: Dictionary = box.box_of(sid)
+	var boxed: bool = not b.is_empty()
+	for m in mem:
+		if m == null or not is_instance_valid(m):
+			continue
+		var u := m as Unit
+		if u._soa >= 0:
+			if boxed:
+				army.mass_drift_set(u._soa, 0.0, 0.0)
+			else:
+				army.mass_drift_set(u._soa, v.x, v.y)
+		# ── ДЕРЖИТ МЕСТО ТОЛЬКО ЛИНИЯ КОНТАКТА (ТЗ 11.11.2026) ──────────────
+		# Удержание ставилось всему отряду: бойцы в 4-6 м от врага (фланг,
+		# хвост, подошедшие позже) стояли с целью и не шли — «красные стоят и
+		# не бьют» (зонд qa_ai_march_answer: 233 из 237 стоящих бойцо-секунд).
+		# Шаг навстречу отменяет снос только у тех, кто у чужих тел: упёрся
+		# или цель не дальше длины оружия + MASS_HOLD_FRONT_M, или ЛЮБОЙ чужой
+		# в том же радиусе (ядро, enemy_near). Цель отряду раздаётся НЕ
+		# ближайшая: по одной дистанции до цели копейщик у чужого строя считался
+		# «далеко», шёл навстречу сносу и съедал его (qa_mass_push B3: 6.5 → 1.6 м)
+		var hu: int = hold_until
+		if hu > 0 and _Opt.mass_hold_front and not u.is_dead() and not u._enemy_contact:
+			var tg: Variant = u.attack_target
+			var lim: float = u.reach() + MASS_HOLD_FRONT_M
+			if tg == null or not is_instance_valid(tg) 					or u.global_position.distance_squared_to((tg as Node3D).global_position) > lim * lim:
+				var up: Vector3 = u.global_position
+				if not army.enemy_near(up.x, up.z, u.faction, lim):
+					hu = 0
+		u._mass_hold_until = hu
+	if boxed:
+		if drifting:
+			b["drift"] = v
+		else:
+			b.erase("drift")
+	if not drifting:
+		return
+	var mv := Vector3(v.x * sec, 0.0, v.y * sec)
+	if boxed:
+		mass_drift_shift += mv.length()
+		return
+	var sl: Variant = (sq as Dictionary).get("slots")
+	if sl != null:
+		var slots: Array = sl
+		for i in range(slots.size()):
+			slots[i] = (slots[i] as Vector3) + mv
+	for m2 in mem:
+		if m2 != null and is_instance_valid(m2):
+			var u2 := m2 as Unit
+			# Пост — только настоящий (рядом с бойцом; ZERO у безпостового)
+			if u2.post_pos.is_finite() and (u2.post_pos - u2.global_position).length_squared() < 900.0:
+				u2.post_pos += mv
+	mass_drift_shift += mv.length()
+var mass_drift_shift: float = 0.0
 
 ## Множитель толчка по отряду t_sid от стороны att_fac (атакующий отряд att_sid)
 func mass_push_mult(t_sid: int, att_fac: int, att_sid: int) -> float:
@@ -9329,9 +10499,15 @@ func is_starving(faction: int) -> bool:
 	return bool(food_starving.get(faction, false))
 
 func _sweep_morale(delta: float) -> void:
+	# Часы по веткам такта (perf_config.sys_meter, аудит 6000): пик t_morale
+	# 27-39 мс не читался по общему ведру
+	var _sm: bool = _Opt.sys_meter
+	var _s0: int = Time.get_ticks_usec() if _sm else 0
 	_drain_panic_queue()
+	if _sm: _s0 = _sys_lap("m_panic_q", _s0)
 	if not _shove.is_empty():
 		_tick_shoves()
+		if _sm: _s0 = _sys_lap("m_shove", _s0)
 	# Часы идут КАЖДЫЙ кадр, а не только при пустой очереди: иначе период
 	# удлинялся бы на время разбора (до целого такта), и голод тянул мораль
 	# вдвое медленнее (qa_food_economy C3)
@@ -9357,21 +10533,28 @@ func _sweep_morale(delta: float) -> void:
 		var sq: Dictionary = sqv
 		if (sq["members"] as Array).is_empty():
 			continue
+		# 0. ОТРЯД СВИНОБОССА НЕ ЛОМАЕТСЯ (ТЗ 02.11.2026, ручка boss_iron_morale):
+		# мораль не тает, паники нет ни у босса, ни у его свиты — стоят до конца
+		if _Opt.boss_iron_morale and bool(sq.get("boss", false)):
+			continue
 		# 1. СРОК СТУПОРА ВЫШЕЛ — ОТРЯД СНОВА СЛУШАЕТ ПРИКАЗЫ
 		var until: int = int(sq.get("panic_until", 0))
 		if until > 0:
 			if now >= until:
 				_end_panic(sid)
+				if _sm: _s0 = _sys_lap("m_end_panic", _s0)
 			else:
 				# Связность отряда держится тактом морали, а не одной раздачей
 				# точек в момент срыва (см. _panic_regroup)
 				_panic_regroup(sid)
+				if _sm: _s0 = _sys_lap("m_regroup", _s0)
 			continue                     # паникующему остальное не считаем
 		# 1б. ОЧЕРЕДЬ НА ЛЕЧЕНИЕ (ТЗ 19.09.2026): отбежавший идёт в замок или
 		# ждёт у него места — мораль и пороги ему не считаются, второй паники
 		# не бывает
 		if bool(sq.get("heal_queue", false)):
 			_tick_heal_queue(sid, sq, now)
+			if _sm: _s0 = _sys_lap("m_heal_q", _s0)
 			continue
 		# 1в. ИДЁТ В ЗАМОК ПО ЗАЯВКЕ (ТЗ 29.09.2026, блок 5): паника по дороге
 		# снимала отход, и сторож замка отменял поход — раненые «не доходили»
@@ -9419,8 +10602,13 @@ func _sweep_morale(delta: float) -> void:
 			continue
 		# Легенда при половине состава уходит в крепость восстановиться
 		if _Opt.legend_retreat and _legend_retreat(sid, sq, alive_n, full_n):
+			if _sm: _s0 = _sys_lap("m_legend", _s0)
 			continue
 		if float(alive_n) > float(full_n) * _UCfg.PANIC_ALIVE_FRAC:
+			continue
+		# Потолок по роду (конница, ТЗ 11.11.2026): паникуют только последние 1-3 всадника
+		var p_cap: int = _UCfg.panic_alive_cap(String(sq.get("type", "")))
+		if p_cap > 0 and alive_n > p_cap:
 			continue
 		# ── ЖРЕБИЙ, А НЕ ГАРАНТИЯ: одна попытка на каждую НОВУЮ потерю ─────
 		# ниже порога (по числу живых), а не на каждый такт — иначе шанс за
@@ -9459,6 +10647,7 @@ func _sweep_morale(delta: float) -> void:
 			tm_event("panic", {"sid": sid, "type": String(sq.get("type", "")), "fac": int(sq.get("faction", -1)),
 				"alive": alive_n, "full": full_n})
 			_start_panic(sid)
+			if _sm: _s0 = _sys_lap("m_start_panic", _s0)
 
 ## ── ОЧЕРЕДЬ НА ЛЕЧЕНИЕ ПОСЛЕ ПАНИКИ (ТЗ 19.09.2026, «Queued Heal») ─────────
 ## Отбежавший отряд идёт к БЛИЖАЙШЕЙ своей крепости: место есть — гарнизон
@@ -9469,11 +10658,21 @@ func _sweep_morale(delta: float) -> void:
 ## два хозяина одного отряда спорили бы приказами. Снимает: приказ игрока
 ## (squad_forget_combat), вход в гарнизон, гибель отряда
 func _enter_heal_queue(sid: int) -> void:
-	var sq: Dictionary = squads[sid]
+	# ── ВЫЛЕТ .EXE 13.11.2026 (дамп 45364, 0xc0000005 в Dictionary::getptr) ──
+	# _end_panic зовёт сюда ПОСЛЕ squad_members(), а тот распускает опустевший
+	# отряд прямо в геттере: squads[sid] уже нет. В отладке это лишь SCRIPT
+	# ERROR, в релизном шаблоне проверка ключа и типа вырезана — Nil ложится в
+	# типизированный Dictionary, и sq["faction"] читает по адресу 0x38
+	var raw: Variant = squads.get(sid)
+	if raw == null:
+		return
+	var sq: Dictionary = raw
 	if int(sq["faction"]) != Constants.FACTION_PLAYER:
 		return
 	sq["heal_queue"] = true
 	sq["heal_next_ms"] = 0
+	if not sq.has("heal_since_ms"):
+		sq["heal_since_ms"] = Unit.game_ms()
 	heal_queue_entries += 1
 
 ## Кнопка «в замок» (ТЗ 29.09.2026, блок 5): отряд, которого замок не принял
@@ -9519,6 +10718,7 @@ func _legend_retreat(sid: int, sq: Dictionary, alive_n: int, full_n: int) -> boo
 	if not squad_to_castle(sid):
 		return false
 	sq["legend_retreat_ms"] = now
+	squad_note_alert(sid)            # «!» над отходящей легендой (ТЗ 05.11.2026)
 	legend_retreats += 1
 	tm_event("legend_retreat", {"sid": sid, "fac": int(sq["faction"]), "alive": alive_n, "full": full_n})
 	return true
@@ -9545,11 +10745,34 @@ func squad_to_castle(sid: int) -> bool:
 	if near == null:
 		return false
 	_enter_heal_queue(sid)
-	var sq: Dictionary = squads[sid]
+	var raw_q: Variant = squads.get(sid)
+	if raw_q == null:
+		return false
+	var sq: Dictionary = raw_q
 	sq["heal_run"] = true
 	squad_mark_to_castle(sid, true)
 	squad_clear_formation(sid)
 	_heal_wait_move(sid, sq, near as Castle, centre, true)
+	return true
+
+## ── ПКМ ПО ПОЛНОЙ КРЕПОСТИ (ТЗ 12.11.2026, ручка castle_click_queue) ──────
+## То же, что кнопка «в замок» без мест: очередь лечения у ЭТОЙ крепости, бегом
+## к кольцу, садится сам по освобождении. false — не крепость/мёртвая/не своя
+func squad_queue_at_castle(sid: int, cs: Castle) -> bool:
+	if sid <= 0 or not squads.has(sid) or cs == null or not is_instance_valid(cs) \
+			or cs.is_dead() or not cs.is_stronghold():
+		return false
+	var sq: Dictionary = squads[sid]
+	if int(sq["faction"]) != cs.faction:
+		return false
+	var c2: Vector2 = squad_centre_xz(sid)
+	if c2.x == INF:
+		return false
+	_enter_heal_queue(sid)
+	sq["heal_run"] = true
+	squad_mark_to_castle(sid, true)
+	squad_clear_formation(sid)
+	_heal_wait_move(sid, sq, cs, Vector3(c2.x, 0.0, c2.y), true)
 	return true
 
 ## Отряд идёт в замок по заявке (Castle.request_garrison) — мораль его не судит
@@ -9623,7 +10846,10 @@ func _tick_shoves() -> void:
 			st["until"] = maxi(int(st["until"]), now + int(SHOVE_PERIOD_SEC * 3000.0))
 
 func _shove_pulse(sid: int) -> bool:
-	var sq: Dictionary = squads[sid]
+	var raw: Variant = squads.get(sid)
+	if raw == null:
+		return false
+	var sq: Dictionary = raw
 	var fac: int = int(sq["faction"])
 	var mine: Array = []
 	var mc := Vector3.ZERO
@@ -9710,6 +10936,7 @@ func squad_cancel_heal_queue(sid: int) -> void:
 	if raw != null:
 		(raw as Dictionary).erase("heal_queue")
 		(raw as Dictionary).erase("heal_run")
+		(raw as Dictionary).erase("heal_since_ms")
 
 ## Вылеченный и выпущенный из замка отряд — свежий: паника ему снова положена
 func squad_note_healed(sid: int) -> void:
@@ -9723,6 +10950,12 @@ func squad_note_healed(sid: int) -> void:
 var heal_queue_entries: int = 0      # стендам и телеметрии
 var heal_queue_garrisoned: int = 0
 var heal_queue_waits: int = 0
+## Отрядов, которым очередь в полный замок вернула управление (heal_queue_control)
+var heal_queue_control_back: int = 0
+## Сколько ждать у полного замка без управления, с
+const HEAL_QUEUE_CONTROL_SEC := 12.0
+## Переспросов очереди, пропущенных из-за боя у отряда (heal_wait_fight)
+var heal_wait_fights: int = 0
 
 ## room — только крепости, где есть место ещё одному отряду
 func _nearest_heal_castle(fac: int, from: Vector3, room: bool = false) -> Node:
@@ -9767,11 +11000,39 @@ func _tick_heal_queue(sid: int, sq: Dictionary, now: int) -> void:
 		# Дальше — штатный лазарет; выход из него сбросит счёт паник
 		sq.erase("heal_queue")
 		sq.erase("heal_run")
+		sq.erase("heal_since_ms")
 		heal_queue_garrisoned += 1
+		return
+	# ── ЗАМОК ПОЛОН — УПРАВЛЕНИЕ ВОЗВРАЩАЕТСЯ (письмо 12.11.2026, 14:40/14:55) ──
+	# «Неуправляем после паники» (ТЗ 29.10, п. 3) держался до входа в лазарет,
+	# а при полном замке (8 отрядов) — бесконечно: к 46-й минуте 11-12 отрядов
+	# стояли у ворот посреди штурма, не выделялись и не слушали кликов. Бьют
+	# отряд или ждёт он дольше HEAL_QUEUE_CONTROL_SEC — снова выделяется
+	# (в очереди остаётся: место освободится — сядет сам; приказ игрока очередь снимает)
+	if _Opt.heal_queue_control and bool(sq.get("no_control", false)):
+		var since: int = int(sq.get("heal_since_ms", now))
+		if squad_hit_recently(sid) or now - since >= int(HEAL_QUEUE_CONTROL_SEC * 1000.0):
+			sq.erase("no_control")
+			heal_queue_control_back += 1
+	# ── У ВОРОТ ИДЁТ БОЙ — ОЧЕРЕДЬ ЖДЁТ (письмо 12.11.2026, 14:40) ──────────
+	# Партия 12.11: к 46-й минуте 11-12 отрядов после паники стояли у полного
+	# замка, а штурм красных шёл у ворот. Переспрос места раз в 10 с переводил
+	# их к точке ожидания: дерущийся бросал цель и шёл сквозь чужие тела
+	# (марш игрока на удар в спину не отвечает) — «стоят и не дерутся, пока их
+	# режут». Отряд, который бьют или который в бою, очередь не двигает;
+	# посланный игроком «в замок» (heal_run) — по-прежнему уходит
+	if _Opt.heal_wait_fight and not bool(sq.get("heal_run", false)) 			and (squad_hit_recently(sid) or squad_in_combat(sid)):
+		heal_wait_fights += 1
 		return
 	_heal_wait_move(sid, sq, cs, centre, bool(sq.get("heal_run", false)))
 
 const HEAL_RUN_RETRY_SEC := 2.0
+## Идущему/стоящему ближе этого от своей точки ожидания у замка приказ не переиздаётся, м
+const HEAL_WAIT_REISSUE_M := 3.0
+## Командир [A]: новая цель обязана выигрывать у текущей (та же оценка «дистанция + толпа») хотя бы на столько, м
+const SQUAD_ATK_SWITCH_GAIN := 1.5
+## Сборка паники (_panic_regroup) — не чаще раза в столько мс на отряд
+const PANIC_REGROUP_MS := 1000
 
 ## Встать у кольца замка и ждать места. run — отряд послан игроком: идёт
 ## бегом в режиме отхода; дошёл — отход снимается, у ворот он снова
@@ -9798,10 +11059,29 @@ func _heal_wait_move(sid: int, sq: Dictionary, cs: Castle, centre: Vector3, run:
 		var u := m as Unit
 		if u == null or not is_instance_valid(u) or u.is_dead() or u.garrisoned:
 			continue
+		# Дерущегося с живой целью очередь не трогает (см. _tick_heal_queue):
+		# встанет — догонит свой отряд следующим переспросом
+		if _Opt.heal_wait_fight and not run and u.state == Unit.State.ATTACKING:
+			var tg0: Variant = u.attack_target
+			if tg0 != null and is_instance_valid(tg0) and not (tg0 as Node).call("is_dead"):
+				continue
 		var rel: Vector3 = u.global_position - centre
 		rel.y = 0.0
 		if rel.length() > 4.0:
 			rel = rel.normalized() * 4.0
+		# ── ТОТ ЖЕ ПРИКАЗ ИДУЩЕМУ НЕ ПЕРЕИЗДАЁТСЯ (живая партия 10.11.2026,
+		# ручка reissue_guard). Переспрос места раз в 2 с (heal_run) раздавал
+		# отход и маршрут всем 19 отрядам у полного замка — 9 тыс. приказов в
+		# минуту. Кто уже идёт к своей точке ожидания (или стоит у неё) —
+		# пропускается; приказ нужен вставшему не на месте и тому, чья точка уехала
+		if _Opt.reissue_guard:
+			var wp: Vector3 = wait + rel
+			var ref_p: Vector3 = u._march_target if (u.state == Unit.State.MOVING and u._march_pending) \
+				else u.global_position
+			if Vector2(ref_p.x - wp.x, ref_p.z - wp.z).length() <= HEAL_WAIT_REISSUE_M \
+					and (u.state == Unit.State.MOVING or u.state == Unit.State.IDLE) \
+					and (not run or u.retreating):
+				continue
 		if run:
 			if not u.retreating:
 				u.drop_abilities()
@@ -9838,7 +11118,10 @@ func _start_panic(sid: int) -> void:
 	# однажды обойдёт
 	if squad_has_perk(sid, "legend_steadfast"):
 		return
-	var sq: Dictionary = squads[sid]
+	var raw: Variant = squads.get(sid)
+	if raw == null:
+		return
+	var sq: Dictionary = raw
 	sq["panic_until"] = Unit.game_ms() + int(_UCfg.PANIC_STUN_SEC * 1000.0)
 	sq["panic_runs"] = int(sq.get("panic_runs", 0)) + 1
 	var c: Vector2 = squad_centre_xz(sid)
@@ -9996,6 +11279,85 @@ func squad_inside(p: Vector3, half_w: float, half_d: float = -1.0) -> Vector3:
 		q = Vector3(clampf(f.x, -lx, lx), q.y, clampf(f.y, -lz, lz))
 	return q
 
+## ── СТРОЙ ЦЕЛИКОМ НА ОТКРЫТОМ МЕСТЕ (ТЗ 03.11.2026, пятое письмо) ──────────
+## Разбор партии 03.11: волна красных у лесного языка на подступе к базе
+## игрока — 113 вызволений «cliff» за 4 минуты в одном месте. Центр отряда
+## squad_inside выносит из леса, но места бойцов расходятся от него на
+## полширины и всю глубину, и крайние шеренги ложились В ЛЕС: вызволение →
+## сдача → ИИ видит «строй развален» → новый приказ туда же — «дёргаются с
+## места на место». Здесь прямоугольник строя (half_w поперёк курса, depth
+## НАЗАД от фронта) проверяется пробами по кромке и центру; задел лес —
+## ищется ближайший сдвиг вбок/назад, при котором проб в лесу нет (или меньше
+## всего). Ответ детерминирован: одинаковый вход — одинаковая точка, и
+## проверка «строй цел» ИИ не уплывает от такта к такту.
+## Цена: 13 проб на отряд в чистом поле, до ~40 сдвигов × 13 у кромки леса;
+## зовётся в такт размышления ИИ (раз в 2 с), не в покадровом пути
+const FIT_STEP := 2.0
+const FIT_MAX := 16.0
+var fit_open_shifts: int = 0      # стендам: сколько раз центр сдвинут
+
+func _fit_blocked(c: Vector3, right: Vector3, back: Vector3, half_w: float, depth: float) -> int:
+	var n := 0
+	for i in range(13):
+		var fx: float
+		var fz: float
+		if i < 12:
+			# 4 угла, 4 середины сторон, 4 точки на четверти ширины спереди/сзади
+			fx = [-1.0, 1.0, -1.0, 1.0, 0.0, 0.0, -1.0, 1.0, -0.5, 0.5, -0.5, 0.5][i]
+			fz = [0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.5, 0.5, 0.0, 0.0, 1.0, 1.0][i]
+		else:
+			fx = 0.0
+			fz = 0.5
+		var q: Vector3 = c + right * (fx * half_w) + back * (fz * depth)
+		if not is_passable(q.x, q.z):
+			n += 1
+	return n
+
+func squad_fit_open(center: Vector3, course: Vector3, half_w: float, depth: float) -> Vector3:
+	if main == null or not world_bounds_enabled:
+		return center
+	var crs := Vector3(course.x, 0.0, course.z)
+	if crs.length_squared() < 1e-6:
+		crs = Vector3.FORWARD
+	crs = crs.normalized()
+	var right := Vector3(-crs.z, 0.0, crs.x)
+	var back := -crs
+	var b0: int = _fit_blocked(center, right, back, half_w, depth)
+	if b0 == 0:
+		return center
+	var best: Vector3 = center
+	var best_n: int = b0
+	var best_d: float = INF
+	var k: float = FIT_STEP
+	while k <= FIT_MAX + 0.01:
+		# Вбок в обе стороны, назад, по диагонали назад; вперёд — последним:
+		# фронт строя не уходит дальше точки приказа
+		for v in [right * k, -right * k, back * k, (right + back).normalized() * k,
+				(-right + back).normalized() * k, crs * k]:
+			var c: Vector3 = center + v
+			var n: int = _fit_blocked(c, right, back, half_w, depth)
+			var d: float = (v as Vector3).length()
+			if n < best_n or (n == best_n and n < b0 and d < best_d):
+				best = c
+				best_n = n
+				best_d = d
+		if best_n == 0:
+			break
+		k += FIT_STEP
+	if best != center:
+		fit_open_shifts += 1
+	return best
+
+## Место бойца, легшее в лес/воду, — на ближайшую сушу (страховка после
+## squad_fit_open: узкий проход может не вместить строй целиком)
+func slot_open(p: Vector3) -> Vector3:
+	if main == null or not world_bounds_enabled or is_passable(p.x, p.z):
+		return p
+	var q: Vector2 = nearest_passable(p.x, p.z, INF, INF, NP_WHO_SQUAD)
+	if not q.is_finite():
+		return p
+	return Vector3(q.x, p.y, q.y)
+
 ## ── ТОЧКА БЕГСТВА ДЕРЖИТСЯ ПОДАЛЬШЕ ОТ КРОМКИ МИРА ─────────────────────────
 ## `land_target` зажимает приказ границей карты, и отряд, бегущий наружу,
 ## получал точку РОВНО НА КРОМКЕ — все до одного. Здесь запас берётся ДО
@@ -10042,12 +11404,27 @@ func _panic_slide_from_edge(base: Vector3, away: Vector3) -> Vector3:
 ## (гейт в Unit.command_move), и panic_flee — единственная дверь, которая для
 ## него открыта (см. разбор порядка в Unit.panic_flee)
 func _panic_regroup(sid: int) -> void:
+	# ── РАЗ В СЕКУНДУ, А НЕ КАЖДЫЙ ТАКТ МОРАЛИ (живая партия 10.11.2026,
+	# ручка reissue_guard): такт 0.25 с раздавал бегство всем оторвавшимся
+	# снова и снова (5.5 тыс. command_move в минуту на сотню паникующих) — и
+	# у каждого сброс цели, маршрут, билет бега. Бегущему к точке у центра
+	# тоже не нужен новый приказ, пока точка не уехала
+	var raw: Variant = squads.get(sid)
+	if raw == null:
+		return
+	var sq: Dictionary = raw
+	var guard: bool = _Opt.reissue_guard
+	if guard:
+		var now_r: int = Unit.game_ms()
+		if now_r - int(sq.get("regroup_ms", -100000)) < PANIC_REGROUP_MS:
+			return
+		sq["regroup_ms"] = now_r
 	var c: Vector2 = squad_centre_xz(sid)
 	if c == Vector2.INF:
 		return
 	var centre := Vector3(c.x, 0.0, c.y)
 	var limit: float = _UCfg.PANIC_SPREAD * _UCfg.PANIC_REGROUP_MULT
-	for m in (squads[sid]["members"] as Array):
+	for m in (sq["members"] as Array):
 		var u := m as Unit
 		if u == null or not is_instance_valid(u) or u.is_dead():
 			continue
@@ -10059,20 +11436,33 @@ func _panic_regroup(sid: int) -> void:
 		# в центр сошлись бы все разом, и паника читалась бы как построение
 		var back: Vector3 = centre + Vector3(d.x, 0.0, d.y).normalized() \
 			* (_UCfg.PANIC_SPREAD * 0.8)
+		if guard and u.state == Unit.State.MOVING and u._march_pending \
+				and Vector2(u._march_target.x - back.x, u._march_target.z - back.z).length() <= HEAL_WAIT_REISSUE_M:
+			continue
 		u.panic_flee(land_target(back))
 
 ## ── ПОРЯДОК ВОССТАНОВЛЕН ───────────────────────────────────────────────────
 ## Мораль возвращается НЕ в ноль и НЕ в максимум: с нулём отряд сорвался бы
 ## повторно в ту же секунду, с максимумом он выходил бы из разгрома свежим
 func _end_panic(sid: int) -> void:
-	var sq: Dictionary = squads[sid]
+	var raw: Variant = squads.get(sid)
+	if raw == null:
+		return
+	var sq: Dictionary = raw
 	sq["panic_until"] = 0
 	sq["morale"] = _UCfg.MORALE_MAX * _UCfg.PANIC_RECOVER_MORALE
 	for m in squad_members(sid):
 		var u := m as Unit
 		if u != null and is_instance_valid(u):
 			u.set_panicked(false)
+	# squad_members() распускает отряд без живых (вылет .exe 13.11.2026: такт
+	# морали видел в "members" павших, срок паники истёк — отряд 750 исчез
+	# здесь, и _enter_heal_queue ниже читал отсутствующий ключ)
+	if not squads.has(sid):
+		return
 	_show_panic_flag(sid, false)
+	# Жёлтый «!» над отрядом, пока идёт в замок (ТЗ 05.11.2026, п. 4)
+	squad_note_alert(sid)
 	# Отбежал — в замок лечиться (ТЗ 19.09.2026), второй паники не будет
 	_enter_heal_queue(sid)
 	# ── ОТСТУПИВШИЙ НЕУПРАВЛЯЕМ (ТЗ 29.10.2026, п. 3) ─────────────────────
@@ -10188,6 +11578,10 @@ var _bit_pierce: int = -1
 
 ## Доля чужой брони, которую игнорирует этот НАПАДАЮЩИЙ. Спрашивается из
 ## take_damage жертвы, поэтому принимает узел, а не номер отряда
+## Пробитие брони по роду войск из Dev Sandbox (эквалайзер, «Атака»): род -> доля.
+## Пусто в обычной партии; песочница чистит его на выходе
+var sandbox_pen: Dictionary = {}
+
 func squad_armor_pierce(attacker: Node) -> float:
 	if attacker == null or not is_instance_valid(attacker) or not (attacker is Unit):
 		return 0.0
@@ -10202,6 +11596,10 @@ func squad_armor_pierce(attacker: Node) -> float:
 			_bit_pierce = _UCfg.perk_bit("legend_pierce")
 		if squad_has_perk_bit(sid, _bit_pierce):
 			pen = maxf(pen, _UCfg.LEGEND_PIERCE_FRAC)
+	if not sandbox_pen.is_empty():
+		var sp: Variant = sandbox_pen.get(au.stat_id)
+		if sp != null:
+			pen = maxf(pen, float(sp))
 	return minf(pen, _UCfg.ARMOR_PEN_MAX)
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -10257,7 +11655,10 @@ func _update_squad_banners() -> void:
 	# кадров у каждого отряда свой кадр
 	var phase_keep: bool = _Opt.phase_keep
 	var pframe: int = Engine.get_process_frames()
-	for key in squads.keys():
+	# `in squads`, а не `squads.keys()` — копия ключей каждый кадр (правило 4;
+	# FPS-аудит 05.11.2026, draw_banners 0.48 мс). _assign_bearer отряды не
+	# заводит и не распускает, обход по живому словарю безопасен
+	for key in squads:
 		var sid: int = int(key)
 		var sq: Dictionary = squads[key]
 		var banner = sq.get("banner", null)
@@ -10654,6 +12055,9 @@ func pop_allows(p_faction: int, unit_name: String) -> bool:
 	# МОНАХ — ОДИН НА ИГРОКА (unit_stats_config.MONK_LIMIT), и это правило
 	# бойца, а не партии: действует и в стендах, в отличие от лимита домов
 	if unit_name == "monk":
+		# Игра без монаха (ТЗ 09.11.2026) — кнопка красная, заказ не проходит
+		if _GS.no_monk():
+			return false
 		if monks_used(p_faction) >= _UCfg.MONK_LIMIT:
 			return false
 		if not pop_limit_enabled:
@@ -12198,6 +13602,35 @@ var front_pairs_made: int = 0
 ## EASE_ENGAGE_CD_MS; при ease_rush всем — окно рывка перед столкновением
 const EASE_ENGAGE_CD_MS := 3000
 var ease_engages: int = 0
+## Отказов расширенного поиска «вольно» отряду, ещё идущему по приказу
+var ease_seek_held: int = 0
+
+## Идёт ли отряд по приказу: хоть один живой боец в MOVING с незавершённым
+## маршем (_march_pending). Зовёт расширенный поиск «вольно» (ТЗ 03.11.2026),
+## когда цель найдена дальше прежнего радиуса; ответ кэшируется на физкадр —
+## отряд на марше у чужих спрашивает каждый свой стоящий боец
+func squad_on_march(sid: int) -> bool:
+	var sqv: Variant = squads.get(sid)
+	if sqv == null:
+		return false
+	var sq: Dictionary = sqv
+	var fr: int = Engine.get_physics_frames()
+	var cf: Variant = sq.get("march_q_frame")
+	if cf != null and int(cf) == fr:
+		return bool(sq.get("march_q"))
+	var on := false
+	for m in (sq["members"] as Array):
+		if m == null or not is_instance_valid(m):
+			continue
+		var u := m as Unit
+		if u != null and not u.is_dead() and u.state == Unit.State.MOVING and u._march_pending:
+			on = true
+			break
+	sq["march_q_frame"] = fr
+	sq["march_q"] = on
+	if on:
+		ease_seek_held += 1
+	return on
 
 func squad_ease_engage(sid: int, foe: Unit) -> bool:
 	var sqv: Variant = squads.get(sid)
@@ -12205,7 +13638,7 @@ func squad_ease_engage(sid: int, foe: Unit) -> bool:
 		return false
 	var sq: Dictionary = sqv
 	var ty: String = String(sq.get("type", ""))
-	if ty != "spearman" and ty != "warrior":
+	if not Unit.EASE_RUSH_KINDS.has(ty):
 		return false
 	var now: int = Unit.game_ms()
 	var nx: Variant = sq.get("ease_engage_ms")
@@ -12234,6 +13667,15 @@ func squad_attack_squad(sid: int, foe_sid: int, forced: bool = false, sink: Vari
 	if foes.is_empty():
 		return 0
 	var n := 0
+	# ── ЛИПКАЯ ЦЕЛЬ (живая партия 10.11.2026, ручка squad_atk_sticky) ──────
+	# Командир [A] зовёт сюда каждый такт (0.3 с) и раздавал стрелку цель за
+	# дальностью, которую тот тем же тиком бросал (_process_attack «гнаться не
+	# буду») — 35 тыс. сбросов и 16 тыс. подмен за партию; паникующий за
+	# досягаемостью тоже раздавался и тут же бросался (22 тыс.). Радиус
+	# «держим свою» НЕ расширен: «attack_range + 1» для пехоты — это и есть
+	# разбор толпы по CROWD_PENALTY на каждом такте (с AGGRO_RADIUS линия
+	# в qa_am_front_guard A4 выбивалась вдвое медленнее — 14 живых против 7)
+	var sticky: bool = _Opt.squad_atk_sticky
 	for m in (sq as Dictionary)["members"]:
 		if m == null or not is_instance_valid(m):
 			continue
@@ -12243,19 +13685,55 @@ func squad_attack_squad(sid: int, foe_sid: int, forced: bool = false, sink: Vari
 		# Уже рубится со своим — не дёргать: переиздание будит бойца, сбивает
 		# замах и сцепку (та же «цена костыля», что у марша)
 		var cur = u.attack_target
+		var urng: float = u.attack_range
+		var up: Vector3 = u.global_position
+		var cu: Unit = null
+		var cd: float = INF
 		if cur != null and is_instance_valid(cur) and cur is Unit and not (cur as Unit).is_dead():
-			var cu := cur as Unit
-			if cu.squad_id == foe_sid or u.global_position.distance_to(cu.global_position) <= u.attack_range + 1.0:
+			cu = cur as Unit
+			cd = up.distance_to(cu.global_position)
+			if cu.squad_id == foe_sid or cd <= urng + 1.0:
 				continue
 		var best: Unit = null
 		var bs := INF
-		var up: Vector3 = u.global_position
+		# ── СТРЕЛКУ — ДОСТИЖИМУЮ ЦЕЛЬ (ТЗ 03.11.2026, п. 2) ────────────────
+		# Штраф за толпу уводил лучника на дальнюю модель, а нефорсированную
+		# цель за дальностью он бросал и шёл маршем во врага. Цель в дальности
+		# всегда предпочтительнее любой за ней
+		var ranged_pick: bool = _Opt.am_archer_hold_fire and not u.pursues_target()
+		# Паникующего дальше этого боец бросает сам (_process_attack, am_cone_memory)
+		var panic_r: float = maxf(urng + 1.0, Unit.AGGRO_RADIUS)
 		for f2 in foes:
 			var fu := f2 as Unit
-			var sc: float = up.distance_to(fu.global_position) + float(fu.attackers) * Unit.CROWD_PENALTY
+			var fd: float = up.distance_to(fu.global_position)
+			if sticky and fu._panicked and fd > panic_r:
+				continue
+			var sc: float = fd + float(fu.attackers) * Unit.CROWD_PENALTY
+			if ranged_pick and fd > urng:
+				sc += 1000.0
 			if sc < bs:
 				bs = sc
 				best = fu
+		if best == null:
+			continue
+		# Стрелку без принуждения цель за дальностью не раздаётся: он её не
+		# преследует и бросит тем же тиком; подводит его _archers_close_in
+		if sticky and ranged_pick and not forced and bs >= 1000.0:
+			continue
+		# ── СМЕНА ЦЕЛИ — ТОЛЬКО НА ЗАМЕТНО ЛУЧШУЮ (гистерезис по той же оценке) ──
+		# Текущая живая цель из чужого отряда за attack_range + 1 (идём к ней)
+		# оценивается тем же «дистанция + толпа × CROWD_PENALTY», без себя в
+		# толпе; кандидат должен выигрывать не меньше SQUAD_ATK_SWITCH_GAIN —
+		# иначе смена пары фронта (раскладка каждый такт) гоняла идущего между
+		# двумя соседними чужими отрядами: 7 тыс. «качелей» < 3 с за 14 минут.
+		# Разбор толпы при этом жив: цель, на которой уже висят трое, проигрывает
+		# свободной соседке ровно на штраф за толпу
+		if sticky and cu != null and not (cu._panicked and cd > panic_r):
+			var cs: float = cd + float(maxi(cu.attackers - 1, 0)) * Unit.CROWD_PENALTY
+			if ranged_pick and cd > urng:
+				cs += 1000.0
+			if bs >= cs - SQUAD_ATK_SWITCH_GAIN:
+				continue
 		if sink != null:
 			(sink as Array).append(u)
 			(sink as Array).append(best)
@@ -12423,6 +13901,7 @@ func refresh_map_bounds() -> void:
 			float(main.FORD_HALF), float(main.RIVER_DEPTH), float(main.FORD_DEPTH),
 			float(main.RIVER_BANK), float(main.LAKE_MARGIN), float(main.MAP_HALF_Z),
 			float(main.wet_depth()))
+		army.set_river_shape2(float(main.RIVER_MEANDER2), float(main.RIVER_MEANDER2_K))
 		# Плато — теми же числами (10.09.2026)
 		army.set_plateaus(main.plateau_params(), float(main.PLATEAU_RAMP_GENTLE),
 			float(main.PLATEAU_RAMP_STEEP), float(main.PLATEAU_RAMP_CONE))
@@ -12445,6 +13924,7 @@ func refresh_map_bounds() -> void:
 			# и NavArcCorner его не трогает вовсе — то есть на равнине проход по
 			# всем её веткам был бы чистым расходом на каждом A*
 			army.set_nav_arc(_Opt.nav_cliff_arc and bool(main.HIGHLANDS_ENABLED))
+			army.set_nav_pinch(_Opt.nav_pinch)
 			NAV_WALL_MARGIN = army.nav_wall_margin()
 			_nav_cache.clear()
 			_squad_route_cache.clear()
@@ -12573,6 +14053,13 @@ func _nav_reusable(a: Vector3, b: Vector3, res: Array, clear: float) -> bool:
 	var pts: PackedVector3Array = res[2]
 	if pts.is_empty():
 		return not army.nav_line_blocked(a.x, a.z, b.x, b.z, clear)
+	# Чужой путь с первым углом ПОЗАДИ меня (по ходу к цели) не годится:
+	# видимость концов его пропускала, и боец шёл назад к углу, который сам
+	# уже миновал (ТЗ 03.11.2026, п. 4). Точный запрос по своим ячейкам
+	if _Opt.nav_no_backstep:
+		var p0: Vector3 = pts[0]
+		if (p0.x - a.x) * (b.x - a.x) + (p0.z - a.z) * (b.z - a.z) < 0.0:
+			return false
 	return army.nav_reusable(a.x, a.z, b.x, b.z, pts[0], pts[pts.size() - 1], clear)
 
 ## Ответ ядра (кэш на NAV_CACHE_FRAMES физкадров): [найден ли путь, длина нити, точки]
@@ -12636,6 +14123,17 @@ func nav_route(a: Vector3, b: Vector3, clear: float = 1.5, half_w: float = 0.0) 
 	nav_last_ok = bool(q[0])
 	return q[2]
 
+## Глухой лес между a и b (ТЗ 03.11.2026, письмо 4, п. 5): инициатива цели
+## за ним не видит. Счётчик — стендам
+var forest_los_blocked: int = 0
+func forest_between(a: Vector3, b: Vector3) -> bool:
+	if not _Opt.aggro_forest_los or army == null:
+		return false
+	if army.forest_line_blocked(a.x, a.z, b.x, b.z, _Opt.aggro_forest_run):
+		forest_los_blocked += 1
+		return true
+	return false
+
 ## Цель за обрывом/рекой недостижима для инициативы: прямой нет, а обход
 ## либо не найден, либо длиннее прямой больше чем на leash
 func nav_unreachable(a: Vector3, b: Vector3, leash: float, clear: float = 1.5) -> bool:
@@ -12670,17 +14168,18 @@ func build_route(from_p: Vector3, goal: Vector3, lane_dz: float, lat: Vector2, c
 	if _Opt.sys_meter:
 		var _b1: int = Time.get_ticks_usec(); _Opt.sys_add("br_ford", _b1 - _bt); _bt = _b1
 	route_ford_entry = -1
+	var hw: float = squad_half_w(sid)
 	if ford.size() == 2:
-		out.append_array(_nav_spread(from_p, squad_leg(sid, from_p, ford[0], lat, clear, false), lat, clear))
+		out.append_array(_nav_spread(from_p, squad_leg(sid, from_p, ford[0], lat, clear, false), lat, clear, hw))
 		route_ford_entry = out.size()
 		out.append(ford[0])
 		out.append(ford[1])
-		out.append_array(_nav_spread(ford[1], squad_leg(sid, ford[1], goal, lat, clear, false), lat, clear))
+		out.append_array(_nav_spread(ford[1], squad_leg(sid, ford[1], goal, lat, clear, false), lat, clear, hw))
 	else:
 		var r0: PackedVector3Array = squad_leg(sid, from_p, goal, lat, clear, false)
 		if _Opt.sys_meter:
 			var _b2: int = Time.get_ticks_usec(); _Opt.sys_add("br_nav", _b2 - _bt); _bt = _b2
-		out.append_array(_nav_spread(from_p, r0, lat, clear))
+		out.append_array(_nav_spread(from_p, r0, lat, clear, hw))
 		if _Opt.sys_meter:
 			_Opt.sys_add("br_spread", Time.get_ticks_usec() - _bt)
 	return out
@@ -12702,6 +14201,9 @@ var _squad_route_cache: Dictionary = {}
 ## проход, а не фланги в разные (ручка am_group_route)
 var am_group_of: Dictionary = {}
 var am_group_centre: Dictionary = {}
+var am_group_legs_skipped: int = 0
+## Срезанных углов нити «за спиной» (Unit.command_move, ТЗ 03.11.2026)
+var nav_backsteps_cut: int = 0
 var am_group_legs: int = 0
 var _squad_route_frame: int = -1
 const SQUAD_ROUTE_FRAMES := 120
@@ -12762,8 +14264,25 @@ func squad_leg(sid: int, from_p: Vector3, goal: Vector3, lat: Vector2, clear: fl
 		# отрядов выбирает один проход; цель у каждого своя (последняя точка)
 		var gc: Variant = am_group_centre.get(int(am_group_of.get(sid, 0)))
 		if gc != null:
-			from_c = gc as Vector3
-			am_group_legs += 1
+			# ── ЦЕНТР ГРУППЫ — ТОЛЬКО РЯДОМ И НЕ ПОЗАДИ (ТЗ 03.11.2026, п. 4)
+			# Повторный [A] строит марш ДО перерегистрации группы, и отряд,
+			# ушедший вперёд, получал нить от медианы прежней группы — позади
+			# себя: первый угол за спиной, «шаг назад перед маршем». Дальний
+			# или отставший центр группы дорогу не задаёт
+			var gcv: Vector3 = gc as Vector3
+			var ok_gc := true
+			if _Opt.nav_no_backstep:
+				var gdx: float = gcv.x - from_c.x
+				var gdz: float = gcv.z - from_c.z
+				if gdx * gdx + gdz * gdz > SQUAD_LEG_FAR * SQUAD_LEG_FAR:
+					ok_gc = false
+				elif gdx * (goal_c.x - from_c.x) + gdz * (goal_c.z - from_c.z) < 0.0:
+					ok_gc = false
+			if ok_gc:
+				from_c = gcv
+				am_group_legs += 1
+			else:
+				am_group_legs_skipped += 1
 	# ── ПОЛОСА ОТРЯДА ШИРИНОЙ В СМЕЩЕНИЕ БОЙЦА (ТЗ 19.09.2026, единство строя)
 	# Дорога центра считалась свободной, пока свободна ПРЯМАЯ центра; фланг,
 	# упиравшийся в башню, строил свою дорогу — и обходил её с другой стороны
@@ -12819,7 +14338,44 @@ func squad_leg(sid: int, from_p: Vector3, goal: Vector3, lat: Vector2, clear: fl
 ## РАЗНОС — ОДНИМ ВЫЗОВОМ ЯДРА (аудит 19.09.2026): прежний обход делал по два
 ## перехода границы на каждую точку маршрута каждого бойца (90-155 мкс на
 ## command_move в раздаче орды). Формула — ArmyCore.NavSpread, та же
-func _nav_spread(from_p: Vector3, pts: PackedVector3Array, lat: Vector2, clear: float = 1.5) -> PackedVector3Array:
+## ── ПОЛУШИРИНА СТРОЯ ДЛЯ УЖИМА В КОРИДОРЕ (ТЗ 05.11.2026, nav_pinch) ──────
+## NavSpread ужимает смещения по ширине коридора относительно maxOff; с общим
+## NAV_LAT_MAX строй в 10 колонн (5.5 м) в проходе 6 м сжимался вдвое, не
+## влезая и так: медиана отряда уходила вперёд, среднее отставало, и смыкание
+## «по месту» ставило разметку в 12 м от точки (qa_tz1103 C4). Полуширина —
+## радиус разметки от её центра (чуть больше поперечной, курс не нужен), кэш
+## по отряду на срок отрядной дороги. Без отряда — NAV_LAT_MAX, как было
+var _squad_hw_cache: Dictionary = {}
+var _squad_hw_frame: int = -1
+func squad_half_w(sid: int) -> float:
+	if sid <= 0:
+		return NAV_LAT_MAX
+	var f: int = Engine.get_physics_frames()
+	if f - _squad_hw_frame >= SQUAD_ROUTE_FRAMES:
+		_squad_hw_cache.clear()
+		_squad_hw_frame = f
+	var got: Variant = _squad_hw_cache.get(sid)
+	if got != null:
+		return float(got)
+	var hw: float = NAV_LAT_MAX
+	var sq: Variant = squads.get(sid)
+	if sq != null:
+		var sl: Variant = (sq as Dictionary).get("slots")
+		if sl != null and not (sl as Array).is_empty():
+			var c := Vector3.ZERO
+			for p0 in (sl as Array):
+				c += p0 as Vector3
+			c /= float((sl as Array).size())
+			var r2 := 0.0
+			for p1 in (sl as Array):
+				var dx: float = (p1 as Vector3).x - c.x
+				var dz: float = (p1 as Vector3).z - c.z
+				r2 = maxf(r2, dx * dx + dz * dz)
+			hw = clampf(sqrt(r2) + 0.5, 1.0, NAV_LAT_MAX)
+	_squad_hw_cache[sid] = hw
+	return hw
+
+func _nav_spread(from_p: Vector3, pts: PackedVector3Array, lat: Vector2, clear: float = 1.5, max_off: float = NAV_LAT_MAX) -> PackedVector3Array:
 	if pts.is_empty() or (absf(lat.x) < 0.05 and absf(lat.y) < 0.05):
 		return pts
 	if not nav_on():
@@ -12830,7 +14386,7 @@ func _nav_spread(from_p: Vector3, pts: PackedVector3Array, lat: Vector2, clear: 
 	for i in range(n):
 		flat[i * 2] = pts[i].x
 		flat[i * 2 + 1] = pts[i].z
-	var sp: PackedFloat32Array = army.nav_spread(flat, from_p.x, from_p.z, lat.x, lat.y, NAV_LAT_MAX, clear)
+	var sp: PackedFloat32Array = army.nav_spread(flat, from_p.x, from_p.z, lat.x, lat.y, max_off, clear)
 	var out := PackedVector3Array()
 	out.resize(n)
 	for i in range(n):
@@ -13010,8 +14566,21 @@ func clamp_to_map(x: float, z: float) -> Vector2:
 # ═════════════════════════════════════════════════════════════════════════════
 const RAGE_ABILITY_COOLDOWN_SEC := 30.0
 const RAGE_NODE := "warrior_1d"
+## ТЗ 09.11.2026 (третье письмо): приём есть и у двуручника — узел кузницы
+## свой у каждого рода, поведение — у подкласса (Warrior / Swordsman
+## .start_rage_dash). Тип отряда → узел; один писатель для HUD, [R], двойного
+## ПКМ и самозапуска
+const RAGE_NODES := {"warrior": RAGE_NODE, "swordsman": "swordsman_1d"}
 var rage_auto_starts: int = 0
 var rage_hand_starts: int = 0
+
+## Узел «Яростной атаки» этого рода войск ("" — приёма у рода нет)
+static func rage_node_of(utype: String) -> String:
+	var v: Variant = RAGE_NODES.get(utype)
+	return String(v) if v != null else ""
+
+static func is_rage_node(nid: String) -> bool:
+	return RAGE_NODES.values().has(nid)
 
 ## 0 — готово, 1 — только что сработал
 func squad_rage_cd_frac(sid: int) -> float:
@@ -13028,9 +14597,10 @@ func squad_start_rage(sid: int, auto: bool) -> bool:
 	if sqv == null:
 		return false
 	var sq: Dictionary = sqv
-	if String(sq.get("type", "")) != "warrior":
+	var rnode: String = rage_node_of(String(sq.get("type", "")))
+	if rnode.is_empty():
 		return false
-	if not squad_has_ability(sid, RAGE_NODE) or not squad_ability_on(sid, RAGE_NODE):
+	if not squad_has_ability(sid, rnode) or not squad_ability_on(sid, rnode):
 		return false
 	var now: int = Unit.game_ms()
 	if _Opt.rage_cooldown and now < int(sq.get("rage_ready_ms", 0)):

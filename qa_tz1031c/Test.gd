@@ -58,6 +58,8 @@ func _finish() -> void:
 	get_tree().quit()
 
 func _run() -> void:
+	# Блок D мерит подачу дозами (WaveFeed) — при штабе армии (ТЗ 02.11.2026) её заменяет ArmyHQ
+	_Opt.army_hq = false
 	main = load("res://scenes/Main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	await pframes(30)

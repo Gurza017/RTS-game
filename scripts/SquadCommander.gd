@@ -1,5 +1,6 @@
 extends Node
 class_name SquadCommander
+const _SysM := preload("res://scripts/perf_config.gd")
 ## ═══════════════════════════════════════════════════════════════════════════
 ## КОМАНДЫ ОТРЯДУ: ДЕРЖАТЬ ПОЗИЦИЮ [S] · ВОЛЬНО [C] · АТАКА ПО ПУТИ [A]
 ## ═══════════════════════════════════════════════════════════════════════════
@@ -473,6 +474,14 @@ func _register_am(sids: Dictionary, dest: Vector3, run: bool, own_dest: bool = f
 			# Случайная фаза: первый скан где-то внутри интервала марша
 			"next_scan": Unit.game_ms() + _rng.randi_range(0, SCAN_MARCH_MS),
 		}
+		# Курс приказа — от центра отряда в миг клика к его точке. Не
+		# переписывается по дороге (в отличие от "mdir"): по нему судится,
+		# впереди ли точка у отряда, которого бой унёс назад (_short_of_dest)
+		var c0: Vector2 = GameManager.squad_centre_xz(int(sid2))
+		if c0 != Vector2.INF:
+			var cv := Vector2(d.x - c0.x, d.z - c0.y)
+			if cv.length() > 1.0:
+				(_am[int(sid2)] as Dictionary)["course0"] = cv.normalized()
 		GameManager.squad_note_order(int(sid2), GameManager.ORDER_MOVE, d)
 		GameManager.am_group_of[int(sid2)] = _group_seq
 		GameManager.am_marching[int(sid2)] = d
@@ -579,7 +588,16 @@ func attack_move_dest(sid: int) -> Vector3:
 # ТИК: ОДИН СКАН НА ОТРЯД, ОЧЕРЕДЬЮ ПО КАДРАМ
 # ═════════════════════════════════════════════════════════════════════════════
 
+## Замер подсистемы (perf_config.sys_meter, зонд qa_log_1103): одна проверка bool
 func _physics_process(delta: float) -> void:
+	if not _SysM.sys_meter:
+		_physics_process_sysm(delta)
+		return
+	var _t0: int = Time.get_ticks_usec()
+	_physics_process_sysm(delta)
+	_SysM.sys_add("squad_cmd", Time.get_ticks_usec() - _t0)
+
+func _physics_process_sysm(delta: float) -> void:
 	if _am.is_empty() and _oq_ids.is_empty():
 		if not _queue.is_empty():
 			_queue.clear()
@@ -741,7 +759,7 @@ func _tick_squad(sid: int, _delta: float) -> void:
 		else:
 			# 2в. Угроза группы рядом — разворачиваемся на неё всей армией
 			foe = _group_threat_foe(grp, cpos)
-			if foe != null and not _in_march_cone(st, cpos, foe) and not _group_fight_near(foe, cpos):
+			if foe != null and not _in_march_cone(st, cpos, foe) and not _group_fight_near(foe, cpos) and not _rear_fight(st, grp, cpos, foe):
 				foe = null
 			# ── ЛИНИЯ ДЕРЖИТ ФРОНТ (ТЗ 23.10.2026, п. 3) ─────────────────
 			# Группа со схемой Ctrl+N: центр упёрся в противника — остальные
@@ -770,6 +788,31 @@ func _tick_squad(sid: int, _delta: float) -> void:
 				far_threat = true
 				if not bool(st["fighting"]):
 					assists += 1
+	# ── 2г. ЧАСТЬ ОТРЯДА УЖЕ РУБИТСЯ — В БОЙ ИДЁТ ВЕСЬ ОТРЯД (письмо 12.11.2026,
+	# ручка am_squad_engage) ─────────────────────────────────────────────────
+	# Скан идёт от МЕДИАНЫ на ~5 м; голова колонны, схватившаяся сама (личное
+	# агро, ответ на удар вне сектора), центру не видна, а ветка «кто-то ещё
+	# рубится» ниже работает только у отряда, уже признанного дерущимся. Итог —
+	# раскол: голова дерётся, хвост маршем дошёл до точки, «отметился» и только
+	# потом развернулся назад. Цель рубящегося бойца — угроза всего отряда:
+	# подход строем к ней, рубку даёт обычный скан на подходе
+	if foe == null and _OptSC.am_squad_engage and lead.is_combatant():
+		var cf: Unit = _contact_foe(alive)
+		if cf != null:
+			if cf.squad_id > 0:
+				st["csid"] = cf.squad_id
+			if not bool(st["fighting"]):
+				engage_joins += 1
+		else:
+			# Сцепка оборвалась (голова прошла мимо или враг отшагнул), а чужой
+			# отряд жив и рядом — отряд ДОБИВАЕТ его, а не возвращается к маршу
+			cf = _squad_foe_near(int(st.get("csid", 0)), cpos, ENGAGE_KEEP_R)
+			if cf == null:
+				st.erase("csid")
+		if cf != null:
+			foe = cf
+			far_threat = true
+			_grp_threat[grp] = {"foe": cf, "t": Unit.game_ms()}
 	if foe != null and far_threat:
 		st["leash"] = AM_ASSIST_LEASH
 		# ДАЛЬНЯЯ УГРОЗА — ПОДХОД СТРОЕМ, А НЕ ПРИКАЗ АТАКИ. Несфорсированный
@@ -848,8 +891,25 @@ func _tick_squad(sid: int, _delta: float) -> void:
 			else:
 				GameManager.squad_attack_squad(sid, fsid, dforced)
 		else:
+			# Враг без отряда (туша, тролль, босс): тот же порядок, что у
+			# squad_attack_squad, — кто уже бьёт его или кого-то в досягаемости,
+			# приказа не получает; стрелку за дальностью не раздаётся вовсе
+			# (живая партия 10.11.2026, ручка squad_atk_sticky)
+			var fpos_s: Vector3 = foe.global_position
 			for u in alive:
-				_enqueue(u as Unit, sid, OQ_ATTACK, foe, dforced, null)
+				var us := u as Unit
+				if _OptSC.squad_atk_sticky and us != null:
+					var ct = us.attack_target
+					var ur: float = us.attack_range
+					if ct != null and is_instance_valid(ct) and not (ct is Unit and (ct as Unit).is_dead()):
+						if ct == foe:
+							continue
+						if us.global_position.distance_to((ct as Node3D).global_position) <= ur + 1.0:
+							continue
+					if not dforced and not us.pursues_target() \
+							and us.global_position.distance_to(fpos_s) > ur:
+						continue
+				_enqueue(us, sid, OQ_ATTACK, foe, dforced, null)
 		GameManager.squad_note_order(sid, GameManager.ORDER_ATTACK,
 			foe.global_position, foe)
 		# ── СТРЕЛКИ ВНЕ ДАЛЬНОСТИ ПОДТЯГИВАЮТСЯ ПОШТУЧНО (ТЗ 28.10.2026) ────
@@ -908,6 +968,16 @@ func _tick_squad(sid: int, _delta: float) -> void:
 	if bool(st["fighting"]) and _any_engaged(alive):
 		st["clear"] = 0
 		st["wait"] = AM_RESUME_GAP
+		# ── РАЗОРВАННЫЙ ОТРЯД СТРЕЛКОВ ПОДТЯГИВАЕТСЯ (ТЗ 05.11.2026, п. 2б) ──
+		# Скан идёт от МЕДИАНЫ отряда на 1.15 дальности + 2 м: у отряда,
+		# разорванного маршем/обходом, медиана лежит между кучами, врага скан
+		# не видит, а ветка «кто-то ещё рубится» возвращала такт — стрелки
+		# второй кучи стояли IDLE вне дальности весь бой (лог партии: отряд 171,
+		# 10 IDLE в 39 м от 9 стреляющих). Цель отряда берётся у стреляющего
+		if _OptSC.am_archer_regroup and lead.is_combatant() and not lead.pursues_target():
+			var ef: Unit = _engaged_foe(alive)
+			if ef != null:
+				_archers_close_in(sid, st, alive, ef.squad_id, ef)
 		return
 	# Врага в досягаемости нет — место стычки больше ничего не держит
 	st["hold"] = Vector3.INF
@@ -947,6 +1017,20 @@ func _tick_squad(sid: int, _delta: float) -> void:
 			passed = (dest.x - cpos.x) * (md0 as Vector2).x + (dest.z - cpos.z) * (md0 as Vector2).y <= 0.0
 	if _OptSC.am_own_dest and (bool(st.get("arrived", false)) or cpos.distance_to(dest) <= AM_ARRIVE or passed):
 		st["fighting"] = false
+		# ── ПОСЛЕ БОЯ — К ИСХОДНОЙ ТОЧКЕ, ЕСЛИ ОНА ВПЕРЕДИ (ТЗ 05.11.2026, п. 2а) ──
+		# Дошедший и ждущий группу отряд разворачивался на угрозу соседям
+		# (сектор/помощь/бой позади) и после победы оставался там, где кончился
+		# бой, — в 12-14 м НЕ ДОХОДЯ до своей точки (qa_am_resume near=1). Правило
+		# 29.10/31.10 «строимся по месту боя» писано против марша НАЗАД; точка
+		# впереди по курсу приказа — это марш вперёд, и отряд возвращается к ней
+		if fought and _OptSC.am_return_forward and bool(st.get("arrived", false)) \
+				and _short_of_dest(st, cpos, dest):
+			st["arrived"] = false
+			GameManager.am_marching[sid] = dest
+			returns_fwd += 1
+			resumes += 1
+			_resume_march(sid, alive, dest, bool(st["run"]))
+			return
 		if not bool(st.get("arrived", false)):
 			st["arrived"] = true
 			GameManager.am_marching.erase(sid)
@@ -987,6 +1071,16 @@ func _tick_squad(sid: int, _delta: float) -> void:
 	st["fighting"] = false
 	resumes += 1
 	_resume_march(sid, alive, dest, bool(st["run"]))
+
+## Точка впереди отряда по курсу приказа дальше AM_RETURN_AHEAD (и сам отряд не
+## у неё) — бой унёс отряд назад, к точке надо вернуться (ручка am_return_forward)
+const AM_RETURN_AHEAD := 6.0
+var returns_fwd: int = 0
+func _short_of_dest(st: Dictionary, cpos: Vector3, dest: Vector3) -> bool:
+	var c0: Variant = st.get("course0")
+	if c0 == null or cpos.distance_to(dest) <= AM_ARRIVE * 2.0:
+		return false
+	return (dest.x - cpos.x) * (c0 as Vector2).x + (dest.z - cpos.z) * (c0 as Vector2).y > AM_RETURN_AHEAD
 
 ## ── СЕКТОР МАРША (ТЗ 22.10.2026, скриншот 15:54) ──────────────────────────
 ## Армия в [A] на юг раскалывалась: правое крыло сворачивало на 90° за
@@ -1054,12 +1148,12 @@ func _in_march_cone(st: Dictionary, cpos: Vector3, foe: Node3D, cos_min: float =
 ## боя). Одиночку и мелочь на фланге сектор по-прежнему отсекает
 const GROUP_FIGHT_MIN := 6
 const GROUP_FIGHT_R := 30.0
-func _group_fight_near(foe: Node3D, cpos: Vector3) -> bool:
+func _group_fight_near(foe: Node3D, cpos: Vector3, r: float = GROUP_FIGHT_R) -> bool:
 	var fu := foe as Unit
 	if fu == null or fu.squad_id <= 0:
 		return false
 	var fp: Vector3 = fu.global_position
-	if Vector2(fp.x - cpos.x, fp.z - cpos.z).length() > GROUP_FIGHT_R:
+	if Vector2(fp.x - cpos.x, fp.z - cpos.z).length() > r:
 		return false
 	var sq: Variant = GameManager.squads.get(fu.squad_id)
 	if sq == null:
@@ -1071,6 +1165,30 @@ func _group_fight_near(foe: Node3D, cpos: Vector3) -> bool:
 			if n >= GROUP_FIGHT_MIN:
 				return true
 	return false
+
+## ── АРМИЯ НЕ УБЕГАЕТ ОТ СВОЕЙ СВАЛКИ (ТЗ 04.11.2026, ручка am_rear_assist) ──
+## Стенд qa_am_army: 20 отрядов одним [A], заслон орды уже фронта армии —
+## три фланговых отряда прошли мимо, дошли до своих точек в 55 м за боем и
+## простояли там всю рубку (сектор марша смотрит вперёд, а бой своих — за
+## спиной дальше GROUP_FIGHT_R). Жалоба ТЗ: «армия идёт единой массой».
+## Бой группы ПОЗАДИ по ходу марша (не сбоку — сбоку это волна мимо, 30.10)
+## в пределах габарита группы — отряд разворачивается к своим
+const REAR_FIGHT_COS := -0.2
+func _rear_fight(st: Dictionary, grp: int, cpos: Vector3, foe: Node3D) -> bool:
+	if not _OptSC.am_rear_assist or not _group_fight_near(foe, cpos, maxf(GROUP_FIGHT_R, _group_span(grp) * 2.0 + 20.0)):
+		return false
+	var md: Variant = st.get("mdir")
+	if md == null:
+		return false
+	var fp: Vector3 = foe.global_position
+	var f2 := Vector2(fp.x - cpos.x, fp.z - cpos.z)
+	if f2.length() < 0.5:
+		return true
+	if f2.normalized().dot(md as Vector2) > REAR_FIGHT_COS:
+		return false
+	rear_assists += 1
+	return true
+var rear_assists: int = 0
 
 ## ── ПОСТРОЙКИ ПО ХОДУ ─────────────────────────────────────────────────────
 ## Радиус от центра отряда до СТЕНЫ постройки, в котором [A] её сносит
@@ -1168,6 +1286,40 @@ func _support_tick(sid: int, st: Dictionary, alive: Array, cpos: Vector3) -> voi
 		return
 	_keep_column(sid, alive, cpos, dest, bool(st["run"]))
 
+## ── МАРШ [A] НЕ ЗАМИРАЕТ НА ПОЛПУТИ (ТЗ 05.11.2026, п. 2а, ручка am_stall_resume) ──
+## Марш заново командир раздавал только «потерянным» (пост дальше разброса +
+## LOST_SLACK от точки) и оторванным от центра. Боец, кончивший СВОЙ бой
+## (перехват радаром/заслоном, подтягивание к схватке squad_join_fight —
+## приказ forced снимает _march_pending), встаёт «где стоит» (_hold_loose:
+## пост = здесь). Встал так весь отряд ближе 18 м от точки — не потерян, не
+## оторван, командир «не дрался» — и [A] висел у недошедшего отряда вечно.
+## Сторож: центр за AM_STALL_MS не приблизился к точке на AM_STALL_GAIN, а
+## половина отряда стоит — марш заново тем же _resume_march (точка позади —
+## отряд строится на месте и считается дошедшим)
+const AM_STALL_MS := 4000
+const AM_STALL_GAIN := 1.0
+var stall_resumes: int = 0
+
+func _stall_check(sid: int, e: Dictionary, alive: Array, dist: float) -> bool:
+	var now: int = Unit.game_ms()
+	var best: Variant = e.get("prog_d")
+	if best == null or dist < float(best) - AM_STALL_GAIN:
+		e["prog_d"] = dist
+		e["prog_t"] = now
+		return false
+	if now - int(e.get("prog_t", now)) < AM_STALL_MS or _has_pending(sid):
+		return false
+	var idle := 0
+	for u in alive:
+		if (u as Unit).state == Unit.State.IDLE:
+			idle += 1
+	e["prog_d"] = dist
+	e["prog_t"] = now
+	if idle * 2 < alive.size():
+		return false
+	stall_resumes += 1
+	return true
+
 ## Колонна на марше: «потерянным» — марш заново (одним разбором мест на весь
 ## отряд), растянутой — темп. O(n) на такт отряда, без сканов
 func _keep_column(sid: int, alive: Array, cpos: Vector3, dest: Vector3, run: bool) -> void:
@@ -1188,6 +1340,20 @@ func _keep_column(sid: int, alive: Array, cpos: Vector3, dest: Vector3, run: boo
 			mv.y = 0.0
 			if mv.length() > 0.2:
 				course = mv.normalized()
+	if _OptSC.am_stall_resume and e0 != null and _stall_check(sid, e0 as Dictionary, alive, dist):
+		_pace_reset(sid)
+		# Точка позади по курсу приказа — отряд её прошёл: строится на месте
+		# (правило 31.10.2026 «армия только вперёд»), а не марширует назад
+		var c0s: Variant = (e0 as Dictionary).get("course0")
+		if c0s != null and (dest.x - cpos.x) * (c0s as Vector2).x \
+				+ (dest.z - cpos.z) * (c0s as Vector2).y <= AM_REGROUP_AHEAD:
+			(e0 as Dictionary)["arrived"] = true
+			GameManager.am_marching.erase(sid)
+			passed_dest += 1
+			GameManager.squad_close_ranks(sid, true)
+			return
+		_resume_march(sid, alive, dest, run)
+		return
 	var spread: float = sqrt(float(alive.size())) * 0.8
 	var lost := false
 	var behind := false
@@ -1347,6 +1513,12 @@ func _front_target(sid: int, st: Dictionary, cpos: Vector3, foe: Node3D) -> int:
 		return fallback
 	front_assigns += 1
 	return int(got)
+	# ЛИПКОЙ ПАРЫ ЗДЕСЬ НЕТ, И ЭТО ЗАМЕРЕНО (живая партия 10.11.2026): прежняя
+	# пара, удерживаемая, пока она рядом (_pair_near), оставляла отряд на
+	# почти выбитом чужом вместо перехода к соседу — qa_am_front_guard A4
+	# «линия жива 14 из 36» против 7 без неё. Смена пары — это и есть
+	# переток армии по чужому фронту; цена переназначения снята ниже, в
+	# squad_attack_squad (кто в досягаемости — не трогается)
 
 ## ── ПАРА ФРОНТА НЕ УВОДИТ В СТОРОНУ (ТЗ 30.10.2026, скриншот 01:29) ──────
 ## front_pairs раскладывает по оси фронта ВСЕ чужие отряды в радиусе «габарит
@@ -1404,6 +1576,9 @@ func _resume_march(sid: int, alive: Array, dest: Vector3, run: bool) -> void:
 	# марш к ней — марш НАЗАД. Отряд считается дошедшим и строится там, где
 	# стоит (смыкание с перецентровкой), режим ждёт группу как у дошедших
 	var e_r: Variant = _am.get(sid)
+	# Сторож застоя (_stall_check) меряет прогресс от нового марша
+	if e_r != null:
+		(e_r as Dictionary).erase("prog_d")
 	if _OptSC.am_no_reform and e_r != null:
 		var md_r: Variant = (e_r as Dictionary).get("mdir")
 		# «Позади» — и «почти здесь»: точка ближе AM_REGROUP_AHEAD по ходу
@@ -1595,14 +1770,35 @@ func _assist_move(sid: int, alive: Array, cpos: Vector3, fpos: Vector3, stand_of
 		return
 	var goal: Vector3 = cpos + dir / dist * maxf(dist - stand_off, 0.0)
 	var shift: Vector3 = goal - cpos
+	# ── ПЕРЕИЗДАНИЕ ТОЛЬКО ПО ДЕЛУ (живая партия 10.11.2026, am_assist_quiet) ──
+	# Подход переиздавался всему отряду каждые 2 с: 17 тыс. command_move в
+	# минуту на армию из 26 отрядов, у каждого — скан билета прохода, дорога
+	# заново и сброс цели дерущемуся (DROP через command_move 29 тыс. за
+	# партию). Идущему примерно туда же и бьющему цель в досягаемости приказ
+	# не нужен; получает его вставший и тот, чья точка уехала
+	var quiet: bool = _OptSC.am_assist_quiet
 	for u in alive:
 		var un := u as Unit
 		if un == null or not un.has_method("command_move"):
 			continue
 		var p: Vector3 = un.global_position + shift
 		p.y = 0.0
+		if quiet:
+			if un.state == Unit.State.ATTACKING:
+				var at = un.attack_target
+				if at != null and is_instance_valid(at) \
+						and un.global_position.distance_to((at as Node3D).global_position) \
+							<= un.attack_range + Unit.INTERCEPT_MARGIN:
+					continue
+			elif un.state == Unit.State.MOVING and un._march_pending:
+				var mt: Vector3 = un._march_target
+				if Vector2(mt.x - p.x, mt.z - p.z).length() <= AM_ASSIST_REISSUE_M:
+					continue
 		_enqueue(un, sid, OQ_MOVE, p, dir / dist, false)
 	GameManager.squad_note_order(sid, GameManager.ORDER_MOVE, goal)
+
+## Идущему к точке ближе этого от новой переиздание подхода не нужно, м
+const AM_ASSIST_REISSUE_M := 4.0
 
 ## Стрелки отряда, не достающие до цели, идут к ней на 0.8 своей дальности
 ## (ручка am_archer_standoff). Точка цели — центр чужого отряда-цели (fsid) или
@@ -1612,18 +1808,51 @@ func _archers_close_in(sid: int, st: Dictionary, alive: Array, fsid: int, foe: N
 	if now_a - int(st.get("adv_t", -100000)) < 2000:
 		return
 	var fpos: Vector3 = foe.global_position
-	if fsid > 0:
+	fpos.y = 0.0
+	# Живой состав чужого отряда — один раз: каждому стрелку подход меряется
+	# до БЛИЖАЙШЕЙ к нему модели, а не до центра чужого отряда (ТЗ 03.11.2026,
+	# п. 2: передние тролли оказывались заметно ближе центра — стрелок
+	# «подходил на 0.8 дальности» вплотную к ним)
+	var fmem: Array = []
+	if fsid > 0 and _OptSC.am_archer_hold_fire:
+		var fsq: Variant = GameManager.squads.get(fsid)
+		if fsq != null:
+			for f0 in ((fsq as Dictionary)["members"] as Array):
+				if f0 != null and is_instance_valid(f0) and not (f0 as Unit).is_dead():
+					fmem.append(f0)
+	elif fsid > 0:
 		var fc: Vector2 = GameManager.squad_centre_xz(fsid)
 		if fc != Vector2.INF:
 			fpos = Vector3(fc.x, 0.0, fc.y)
-	fpos.y = 0.0
 	var sent := 0
 	for u in alive:
 		var un := u as Unit
-		if un.state == Unit.State.ATTACKING or un.retreating or un._panicked:
+		if un.retreating or un._panicked:
 			continue
 		var mp: Vector3 = un.global_position
 		mp.y = 0.0
+		# ── «АТАКУЕТ» ЦЕЛЬ ЗА ДАЛЬНОСТЬЮ — ТОЖЕ ПОДХОДИТ (ТЗ 04.11.2026) ──────
+		# Стенд qa_am_army: 210 лучников в ATTACKING держали цели в 16-21 м
+		# при дальности 15 и не стреляли (100 стрел за 10 с вместо ~700):
+		# стрелок не преследует, а этот проход ATTACKING пропускал целиком.
+		# Пропускаем только того, кто цель ДОСТАЁТ
+		if un.state == Unit.State.ATTACKING:
+			if not _OptSC.am_archer_reach_fix:
+				continue
+			var at = un.attack_target
+			if at == null or not is_instance_valid(at):
+				continue
+			var ap: Vector3 = (at as Node3D).global_position
+			if Vector2(ap.x - mp.x, ap.z - mp.z).length() <= un.attack_range:
+				continue
+		if not fmem.is_empty():
+			var bd := INF
+			for f1 in fmem:
+				var fp1: Vector3 = (f1 as Node3D).global_position
+				var dd: float = Vector2(fp1.x - mp.x, fp1.z - mp.z).length()
+				if dd < bd:
+					bd = dd
+					fpos = Vector3(fp1.x, 0.0, fp1.z)
 		var d: float = mp.distance_to(fpos)
 		var rng: float = un.attack_range
 		if d <= rng * 0.95 or d < 0.1:
@@ -1650,6 +1879,70 @@ func _any_engaged(alive: Array) -> bool:
 		if t != null and is_instance_valid(t) and not t.is_dead():
 			return true
 	return false
+
+## Цель бойца, который РЕАЛЬНО рубится: ATTACKING, цель — живой чужой боец в
+## досягаемости его оружия (+ CONTACT_SLACK_M). Устаревшая цель за спиной и
+## погоня в счёт не идут. Паникующий/отходящий — не бой (ручка am_squad_engage)
+const CONTACT_SLACK_M := 1.5
+## Ввязавшийся отряд держит чужой отряд целью, пока тот жив и ближе этого к центру
+const ENGAGE_KEEP_R := 20.0
+var engage_joins: int = 0
+
+## Ближайший к точке живой боец отряда fsid не дальше r; null — нет такого
+func _squad_foe_near(fsid: int, at: Vector3, r: float) -> Unit:
+	if fsid <= 0:
+		return null
+	var sq: Variant = GameManager.squads.get(fsid)
+	if sq == null:
+		return null
+	var best: Unit = null
+	var bd: float = r * r
+	for m in ((sq as Dictionary)["members"] as Array):
+		if m == null or not is_instance_valid(m):
+			continue
+		var u := m as Unit
+		if u == null or u.is_dead() or u.garrisoned:
+			continue
+		var dx: float = u.global_position.x - at.x
+		var dz: float = u.global_position.z - at.z
+		var d2: float = dx * dx + dz * dz
+		if d2 < bd:
+			bd = d2
+			best = u
+	return best
+func _contact_foe(alive: Array) -> Unit:
+	for u in alive:
+		var un := u as Unit
+		if un == null or un.state != Unit.State.ATTACKING or un.retreating or un.is_panicked():
+			continue
+		var t = un.attack_target
+		# Правило 5: проверка на СЫРОЙ ссылке до приведения
+		if t == null or not is_instance_valid(t) or not (t is Unit):
+			continue
+		var tu := t as Unit
+		if tu.is_dead() or tu.faction == un.faction or tu.garrisoned:
+			continue
+		var r: float = un.attack_range + CONTACT_SLACK_M
+		var dx: float = tu.global_position.x - un.global_position.x
+		var dz: float = tu.global_position.z - un.global_position.z
+		if dx * dx + dz * dz <= r * r:
+			return tu
+	return null
+
+## Живая цель-боец первого из отряда, кто в бою (для подтягивания стрелков)
+var archer_regroups: int = 0
+func _engaged_foe(alive: Array) -> Unit:
+	for u in alive:
+		var un := u as Unit
+		if un == null or un.state != Unit.State.ATTACKING:
+			continue
+		var t = un.attack_target
+		# Правило 5: проверка на СЫРОЙ ссылке до приведения
+		if t == null or not is_instance_valid(t) or not (t is Unit) or (t as Unit).is_dead():
+			continue
+		archer_regroups += 1
+		return t as Unit
+	return null
 
 func _scan_radius(lead: Unit) -> float:
 	var r: float = lead.attack_range * AM_SCAN_MULT + AM_ENGAGE_MARGIN

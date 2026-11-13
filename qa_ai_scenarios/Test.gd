@@ -70,6 +70,11 @@ func _xz(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
 func _run() -> void:
+	# Стенд меряет РАСКЛАДКУ строя через несколько кадров после приказа, а не
+	# темп доставки: раздача красного по бюджету времени (ТЗ 03.11.2026,
+	# ai_order_time_budget) режет план отряда на кадры, и 60 бойцов на
+	# загруженной машине не успевают получить приказ за frames(3)
+	load("res://scripts/perf_config.gd").ai_order_time_budget = false
 	Engine.max_fps = 0
 	main = load("res://scenes/Main.tscn").instantiate()
 	get_tree().root.add_child(main)

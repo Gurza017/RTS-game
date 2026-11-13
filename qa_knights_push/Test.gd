@@ -251,10 +251,12 @@ func _b_dash() -> void:
 	verdict("B1 в набеге боец идёт быстрее обычного",
 		dash_speed > base_speed * 1.2,
 		"×%.2f" % (dash_speed / maxf(base_speed, 0.01)))
+	# ТЗ 13.11.2026 (вечер): ярость на ~10 % быстрее простого рывка —
+	# заказ = большее из RAGE_SPEED_MULT и rush_mult() под яростью
+	var want: float = maxf(Warrior.RAGE_SPEED_MULT, w.rush_mult())
 	verdict("B2 и ровно во столько, во сколько заказано",
-		absf(dash_speed / maxf(base_speed, 0.01) - Warrior.RAGE_SPEED_MULT) < 0.05,
-		"×%.2f при заказанных ×%.2f" % [dash_speed / maxf(base_speed, 0.01),
-			Warrior.RAGE_SPEED_MULT])
+		absf(dash_speed / maxf(base_speed, 0.01) - want) < 0.05,
+		"×%.2f при заказанных ×%.2f" % [dash_speed / maxf(base_speed, 0.01), want])
 	# Щит поднимается БЕЗУСЛОВНО: режим включил сам игрок, и настройка
 	# «закрываться самому» тут ни при чём
 	# Разворот ТЗ 31.10.2026 (щит мечника по делу, warrior_shield_dynamic):

@@ -1,4 +1,5 @@
 extends Node
+const _SysM := preload("res://scripts/perf_config.gd")
 
 ## ═══════════════════════════════════════════════════════════════════════════
 ## КОМАНДИР КОННИЦЫ ОРДЫ (ТЗ 29.09.2026, третье письмо, блок 6)
@@ -95,46 +96,91 @@ func state_of(sid: int) -> String:
 ## при просадке FPS мир замедляется, и сроки этого узла вместе с ним
 var _gclk = preload("res://scripts/GameClockStep.gd").new()
 
+## Замер подсистемы (perf_config.sys_meter, зонд qa_log_1103): одна проверка bool
 func _process(delta: float) -> void:
+	if not _SysM.sys_meter:
+		_process_sysm(delta)
+		return
+	var _t0: int = Time.get_ticks_usec()
+	_process_sysm(delta)
+	_SysM.sys_add("cav_cmd", Time.get_ticks_usec() - _t0)
+
+func _process_sysm(delta: float) -> void:
 	delta = _gclk.step()   # игровое время вместо delta отрисовки (GameClockStep)
 	if not _Opt.cav_commander:
 		return
 	_t += delta
-	if _t < TICK_SEC:
-		return
-	var dt: float = _t
-	_t = 0.0
-	_tick_n += 1
 	var t0: int = Time.get_ticks_usec()
-	var now: float = float(Unit.game_ms()) * 0.001
-	# Рабочие не-орды — один обход группы на такт (их десятки, а не тысячи)
-	_workers.clear()
-	for w in get_tree().get_nodes_in_group("workers"):
-		if w != null and is_instance_valid(w) and not (w as Unit).is_dead() \
-				and int((w as Unit).faction) != Constants.FACTION_GOBLIN and not (w as Unit).garrisoned:
-			_workers.append(w)
-	var alive: Dictionary = {}
-	# Отряды на особых ролях вожака (охрана рудников, гарнизон, резерв,
-	# разведка, месть) командиру не подчиняются: конная охрана рудника с
-	# SEEK_R 34 м уходила от рудника на линию красного ИИ (qa_tz0928 B1)
-	var gai = GameManager.main.get("goblin_ai") if GameManager.main != null else null
-	var gai_ok: bool = gai != null and is_instance_valid(gai) and gai.has_method("is_special_squad")
-	for sid in GameManager.squads.keys():
-		var sq: Dictionary = GameManager.squads[sid]
-		if String(sq.get("type", "")) != "goblin_rider":
-			continue
-		if gai_ok and bool(gai.is_special_squad(int(sid))):
-			continue
-		var men: Array = sq["members"]
-		if men.is_empty():
-			continue
-		alive[sid] = true
-		_tick_squad(int(sid), men, now, dt)
-	for k in _sq.keys():
-		if not alive.has(k):
-			_sq.erase(k)
-	ticks += 1
+	if _t >= TICK_SEC:
+		# ── ТАКТ: СПИСОК ОТРЯДОВ СНИМАЕТСЯ В ОЧЕРЕДЬ, РАЗБОР — ПО КАДРАМ ──────
+		# (аудит 6000, ТЗ 09.11.2026, третье письмо). Прежде все отряды
+		# конницы решались ОДНИМ кадром раз в TICK_SEC: заход/отход — это
+		# command_move каждому из 50 всадников с маршрутом (cm_route ~50 мкс),
+		# и при 11 отрядах кадр такта стоил 19-34 мс (cav_cmd худший, Six).
+		# Теперь каждый отряд по-прежнему судится раз в такт, но очередь
+		# разбирается долей на кадр — тот же приём, что у такта морали
+		_queue_dt = _t
+		_t = 0.0
+		_tick_n += 1
+		# Рабочие не-орды — один обход группы на такт (их десятки, а не тысячи)
+		_workers.clear()
+		for w in get_tree().get_nodes_in_group("workers"):
+			if w != null and is_instance_valid(w) and not (w as Unit).is_dead() \
+					and int((w as Unit).faction) != Constants.FACTION_GOBLIN and not (w as Unit).garrisoned:
+				_workers.append(w)
+		# Не разобранный остаток прошлого такта дорабатывается в этом же кадре
+		var rest: Array = _queue
+		_queue = []
+		var alive: Dictionary = {}
+		# Отряды на особых ролях вожака (охрана рудников, гарнизон, резерв,
+		# разведка, месть) командиру не подчиняются: конная охрана рудника с
+		# SEEK_R 34 м уходила от рудника на линию красного ИИ (qa_tz0928 B1)
+		var gai = GameManager.main.get("goblin_ai") if GameManager.main != null else null
+		var gai_ok: bool = gai != null and is_instance_valid(gai) and gai.has_method("is_special_squad")
+		for sid in GameManager.squads.keys():
+			var sq: Dictionary = GameManager.squads[sid]
+			if String(sq.get("type", "")) != "goblin_rider":
+				continue
+			if gai_ok and bool(gai.is_special_squad(int(sid))):
+				continue
+			# Конницу в обходе ведёт штаб орды, пока не дошла (ТЗ 02.11.2026)
+			if gai_ok and gai.has_method("hq_owns") and bool(gai.hq_owns(int(sid))):
+				continue
+			if (sq["members"] as Array).is_empty():
+				continue
+			alive[sid] = true
+			_queue.append(int(sid))
+		for k in _sq.keys():
+			if not alive.has(k):
+				_sq.erase(k)
+		_queue_n0 = _queue.size()
+		ticks += 1
+		for sid_r in rest:
+			_tick_one(int(sid_r), _queue_dt)
+	if _queue.is_empty():
+		if _t == 0.0:
+			usec_total += Time.get_ticks_usec() - t0
+		return
+	# Доля очереди на кадр: вся очередь укладывается в период такта
+	var per: int = maxi(int(ceil(float(_queue_n0) * delta / TICK_SEC)), 1)
+	while per > 0 and not _queue.is_empty():
+		per -= 1
+		_tick_one(int(_queue.pop_back()), _queue_dt)
 	usec_total += Time.get_ticks_usec() - t0
+
+## Очередь отрядов конницы на текущий такт и её исходный размер
+var _queue: Array = []
+var _queue_n0: int = 0
+var _queue_dt: float = TICK_SEC
+
+func _tick_one(sid: int, dt: float) -> void:
+	var sqv: Variant = GameManager.squads.get(sid)
+	if sqv == null:
+		return
+	var men: Array = (sqv as Dictionary)["members"]
+	if men.is_empty():
+		return
+	_tick_squad(sid, men, float(Unit.game_ms()) * 0.001, dt)
 
 func _rec(sid: int) -> Dictionary:
 	var raw: Variant = _sq.get(sid)

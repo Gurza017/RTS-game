@@ -480,8 +480,8 @@ func _i_cards() -> void:
 		for p in info:
 			info_keys.append(String((p as Array)[0]))
 		var want_stats: bool = uid == "worker" or ("Здоровье" in labels and "Атака" in labels and "Скорость" in labels)
-		verdict("I-%s столбик статов, Тип/Умения/Особое, без мусора" % uid,
-			want_stats and stats.size() >= 3 and info_keys == ["Тип", "Умения", "Особое умение"] and not junk,
+		verdict("I-%s столбик статов, Умения/Особое (без «Тип» — ТЗ 04.11), без мусора" % uid,
+			want_stats and stats.size() >= 3 and info_keys == ["Умения", "Особое умение"] and not junk,
 			"статы %s; инфо %s" % [str(labels), str(info_keys)])
 	var wc: Dictionary = hud._unit_card("warrior", F, {}, 30)
 	var special := ""
@@ -491,8 +491,8 @@ func _i_cards() -> void:
 	verdict("I-мечник: «Стена щитов» и «Яростная атака»",
 		"Стена щитов" in str(wc["info"]) and "Яростная атака" in special)
 	var bc: Dictionary = hud._building_card("tower")
-	verdict("I-здание: столбик и «Тип»", (bc.get("stats", []) as Array).size() >= 2
-		and str(bc.get("info", [])).contains("Тип"))
+	verdict("I-здание: столбик, «Назначение», без «Тип» (ТЗ 04.11)", (bc.get("stats", []) as Array).size() >= 2
+		and str(bc.get("info", [])).contains("Назначение") and not str(bc.get("info", [])).contains("Тип"))
 	# Карточка найма крепости — без «ветераном» и «Содержание»
 	var src: String = FileAccess.get_file_as_string("res://scripts/HUD.gd")
 	verdict("I-найм: строк «Выходит готовым ветераном»/«Содержание: еды» в коде нет",

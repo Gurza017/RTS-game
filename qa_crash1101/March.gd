@@ -151,5 +151,14 @@ func _run() -> void:
 		var ty: String = String((sq as Dictionary).get("type", "?")) if sq != null else "(распущен)"
 		var n: int = ((sq as Dictionary)["members"] as Array).size() if sq != null else 0
 		_note("    %-20s отряд %5d %-16s бойцов %3d: %6d приказов (%.1f/с, %.2f на бойца в секунду)" % [r[0], int(r[1]), ty, n, int(r[2]), float(r[2]) / secs, float(r[2]) / secs / maxf(float(n), 1.0)])
+	var ea = main.get("enemy_ai")
+	if ea != null and int(ea.plan_idle_n) > 0:
+		_note("ПЕРЕПРИКАЗЫ ИИ стоящим: %d бойцов, в среднем до места %.2f м, дальше 2 м — %d" % [int(ea.plan_idle_n), float(ea.plan_idle_m) / float(ea.plan_idle_n), int(ea.plan_idle_far)])
+	if ea != null and int(ea.plan_issues) > 0:
+		_note("ПЛАНЫ ИИ: переизданий %d, возвратов A→B→A %d" % [int(ea.plan_issues), int(ea.plan_flips)])
+		var ks: Array = (ea.plan_why as Dictionary).keys()
+		ks.sort_custom(func(a, b): return int(ea.plan_why[a]) > int(ea.plan_why[b]))
+		for k in ks.slice(0, 30):
+			_note("   %4d  %s" % [int(ea.plan_why[k]), String(k)])
 	_note("=== ГОТОВО ===")
 	get_tree().quit()

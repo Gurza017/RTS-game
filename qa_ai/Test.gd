@@ -257,6 +257,13 @@ func _enemy_barracks() -> Building:
 ## Стрелковая ИИ (09.09.2026): лучники нанимаются в ней, и её очередь стенд
 ## обязан проматывать наравне с бараком и замком — иначе лучники честно
 ## строятся тридцать секунд каждый, и «найм до лимитов» их не дожидается
+## Конюшня и осадная мастерская (ТЗ 09.11.2026) — та же причина, что у стрелковой
+func _enemy_bld(id: String) -> Building:
+	for b in get_tree().get_nodes_in_group("enemy_buildings"):
+		if is_instance_valid(b) and b is Building and (b as Building).building_id == id:
+			return b as Building
+	return null
+
 func _enemy_archery() -> Building:
 	for b in get_tree().get_nodes_in_group("enemy_buildings"):
 		if is_instance_valid(b) and b is Building and (b as Building).building_id == "archery":
@@ -346,6 +353,8 @@ func _test_training_to_limits() -> void:
 		await flush(barracks, 80)
 		await flush(castle, 80)
 		await flush(_enemy_archery(), 80)
+		await flush(_enemy_bld("stable"), 80)
+		await flush(_enemy_bld("siege_workshop"), 80)
 		_snap_surplus()
 		# С 27.10.2026 army_ready() — доля ASSAULT_READY_FRACTION лимита (штурм
 		# раньше полного набора); проверка 4 ниже — про ПОЛНЫЙ лимит, поэтому
@@ -361,6 +370,8 @@ func _test_training_to_limits() -> void:
 	await flush(barracks, 400)
 	await flush(castle, 400)
 	await flush(_enemy_archery(), 400)
+	await flush(_enemy_bld("stable"), 400)
+	await flush(_enemy_bld("siege_workshop"), 400)
 	await ai_tick()
 	print("  ИТОГ: %s" % ai.report())
 	print("  максимум заказов в одной очереди: %d (лимит MAX_QUEUED_ORDERS=%d)" % [
@@ -418,7 +429,7 @@ func _test_training_to_limits() -> void:
 ## правильном коде, что и происходило (guard=18 при «ожидалось 21», по типам
 ## мечники 6 из 6 и лучники 5 из 5, то есть ровно потолок)
 func _guard_want(uid: String) -> int:
-	return mini(_AICfg.HOME_GUARD_PER_TYPE, _AICfg.squad_limit(uid))
+	return mini(_AICfg.home_guard(uid), _AICfg.squad_limit(uid))
 
 func _guard_want_total() -> int:
 	var n := 0
@@ -806,8 +817,11 @@ func _test_assault_and_tactics() -> void:
 	for s in ai.squads:
 		var sq2: Dictionary = s
 		for m in (sq2["members"] as Array):
+			# Правило 5: валидность — на СЫРОЙ ссылке, до приведения типа
+			if m == null or not is_instance_valid(m):
+				continue
 			var u := m as Unit
-			if u != null and is_instance_valid(u):
+			if u != null:
 				u.global_position = rally + Vector3(randf() * 4.0 - 2.0, 0.0,
 					randf() * 4.0 - 2.0)
 				u.sync_row()
@@ -890,6 +904,8 @@ func _test_recovery() -> void:
 		await flush(_enemy_barracks(), 60)
 		await flush(castle, 60)
 		await flush(_enemy_archery(), 60)
+		await flush(_enemy_bld("stable"), 60)
+		await flush(_enemy_bld("siege_workshop"), 60)
 		if ai.army_size() > 0:
 			break
 	print("  ИИ снова набирает: %s" % ai.report())

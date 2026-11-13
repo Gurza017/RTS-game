@@ -2,7 +2,9 @@ extends Node
 ## ═══════════════════════════════════════════════════════════════════════════
 ## СТЕНД ТЗ 30.10.2026 (интерфейс, логика разблокировки, золото и тени)
 ## ═══════════════════════════════════════════════════════════════════════════
-## A — ступени разблокировки построек рабочего (build_unlock)
+## A — ступени разблокировки построек рабочего (build_unlock). РАЗВОРОТ ТЗ 05.11.2026
+##     (второе письмо, п. 3): после крепости СРАЗУ открыты овцеферма, дома и склады
+##     (ступень 1), после любой из них — всё (ступень 2 = BUILD_UNLOCK_ALL)
 ## B — овцеферма строится рабочими (pen_construct), имя «Овцеферма»
 ## C — ступень в сохранении
 ## D — панель рабочего сеткой 3 + «В замок» (worker_grid_panel), замки
@@ -159,9 +161,26 @@ func _run() -> void:
 			if ch.get_node_or_null("LockIcon") != null:
 				lock_icons += 1
 	var castle_btn: Node = bc.get_node_or_null("Build_castle")
-	verdict("D1 сетка рабочего: 4 колонки, «В замок» четвёртой в верхнем ряду",
-		bc.columns == 4 and door != null and door.get_index() == 3,
+	# ТЗ 04.11.2026 (ручка side_door): «В замок» — справа от портрета в стиле
+	# колокола, портрет рабочего слева сверху; в сетке — только постройки
+	verdict("D1 сетка рабочего: 3 колонки построек, «В замок» у портрета, портрет виден",
+		bc.columns == 3 and door == null and hud.side_door_mode() == "workers"
+		and hud._portrait_wrap.visible and hud._portrait_icon.texture != null
+		and bc.get_node_or_null("WorkerGridPortrait") == null,
+		"колонок %d, дверь в сетке %s, режим «%s»" % [bc.columns, door != null, hud.side_door_mode()])
+	_Opt.side_door = false
+	sm.select_units([])
+	await frames(2)
+	sm.select_units([workers[0]])
+	await frames(6)
+	bc = hud.button_container
+	door = bc.get_node_or_null("WorkerShelterBtn")
+	# Портрет — в правом верхнем углу сетки, дверь под ним (раскладка 03.11)
+	verdict("D1б ручка side_door выключена: 4 колонки, «В замок» в правой колонке под портретом",
+		bc.columns == 4 and door != null and door.get_index() == 7,
 		"колонок %d, дверь %d" % [bc.columns, door.get_index() if door != null else -1])
+	# Панель пересобрана (D1б): прежняя кнопка крепости освобождена — взять из текущей сетки
+	castle_btn = bc.get_node_or_null("Build_castle")
 	verdict("D2 закрытые постройки — с замочком, крепость открыта",
 		locked_n > 0 and lock_icons == locked_n and castle_btn != null
 		and not bool(castle_btn.get_meta("locked", false)),
@@ -177,14 +196,17 @@ func _run() -> void:
 	verdict("D0 ручка worker_grid_panel выключена: прежний ряд, дверь последней",
 		door != null and bc.columns == bc.get_child_count() and door.get_index() == bc.get_child_count() - 1)
 	_Opt.worker_grid_panel = true
+	_Opt.side_door = true
 
 	# ── A. крепость → овцеферма ────────────────────────────────────────────
 	var castle: Building = _place(Castle.new(), base + Vector3(-14, 0, -20))
 	await pframes(3)
 	GameManager.note_building_done(F)
-	verdict("A3 после крепости открыта овцеферма, дома ещё закрыты",
+	verdict("A3 после крепости открыты овцеферма, дома и склад; бараки закрыты",
 		GameManager.build_unlock_stage(F) == 1 and GameManager.build_unlocked(F, "sheep_pen")
-		and not GameManager.build_unlocked(F, "house") and not GameManager.build_unlocked(F, "storehouse"))
+		and GameManager.build_unlocked(F, "house") and GameManager.build_unlocked(F, "storehouse")
+		and not GameManager.build_unlocked(F, "barracks"),
+		"ступень %d" % GameManager.build_unlock_stage(F))
 	verdict("A3б сигнал build_unlock_changed пришёл", unlock_sig[0] >= 1)
 
 	# ── B. овцеферма строится площадкой ────────────────────────────────────
@@ -204,7 +226,8 @@ func _run() -> void:
 		if is_instance_valid(p) and int(p.get("faction")) == F:
 			pen_now += 1
 	verdict("B3 готовой овцефермы до стройки нет", pen_now == 0)
-	verdict("B4 стройка ещё не открыла дома", GameManager.build_unlock_stage(F) == 1)
+	verdict("B4 площадка овцефермы ещё не открыла всё", GameManager.build_unlock_stage(F) == 1
+		and not GameManager.build_unlocked(F, "barracks"))
 	_Opt.pen_construct = false
 	GameManager.try_worker_build(workers[1], "sheep_pen")
 	await frames(1)
@@ -218,24 +241,42 @@ func _run() -> void:
 	verdict("B0 ручка pen_construct выключена: овцеферма встаёт сразу", pen_inst == 1 and _sites_of("sheep_pen") == 1)
 	_Opt.pen_construct = true
 	await pframes(2)
-	verdict("A4 после овцефермы открыты дома и склад, бараки закрыты",
-		GameManager.build_unlock_stage(F) == 2 and GameManager.build_unlocked(F, "house")
-		and GameManager.build_unlocked(F, "storehouse") and not GameManager.build_unlocked(F, "barracks"))
+	verdict("A4 после овцефермы открыто всё (бараки, кузница)",
+		GameManager.build_unlock_stage(F) == GameManager.BUILD_UNLOCK_ALL
+		and GameManager.build_unlocked(F, "barracks") and GameManager.build_unlocked(F, "smithy"))
 
 	# ── C. сохранение ───────────────────────────────────────────────────────
 	var meta: Dictionary = _SLM._capture_meta(main)
-	verdict("C1 ступень пишется в сохранение", int(meta.get("build_unlock", -1)) == 2,
+	verdict("C1 ступень пишется в сохранение", int(meta.get("build_unlock", -1)) == GameManager.BUILD_UNLOCK_ALL,
 		str(meta.get("build_unlock", "нет")))
+	# Старый файл со ступенью 3 (до ТЗ 05.11.2026) зажимается в нынешний предел
+	var keep_u: Dictionary = GameManager.build_unlock.duplicate()
+	var old_meta: Dictionary = meta.duplicate()
+	old_meta["build_unlock"] = 3
+	GameManager.build_unlock = {F: mini(int(old_meta.get("build_unlock", GameManager.BUILD_UNLOCK_ALL)), GameManager.BUILD_UNLOCK_ALL)}
+	verdict("C2 старая ступень 3 читается как предел %d" % GameManager.BUILD_UNLOCK_ALL,
+		GameManager.build_unlock_stage(F) == GameManager.BUILD_UNLOCK_ALL)
+	GameManager.build_unlock = keep_u
 
-	# ── A. дом → всё ────────────────────────────────────────────────────────
+	# ── A. крепость + дом (без овцефермы) → всё ──────────────────────────────
+	# Овцефермы и площадки снести, ступень сбросить: дом один обязан открыть всё
+	for p in get_tree().get_nodes_in_group("sheep_pens"):
+		if is_instance_valid(p) and int(p.get("faction")) == F:
+			(p as Node).remove_from_group("sheep_pens")
+			(p as Node).remove_from_group(Constants.building_group(F))
+			(p as Node).queue_free()
+	await pframes(3)
+	GameManager.build_unlock = {}
+	verdict("A5а без овцефермы ступень снова 1", GameManager.build_unlock_stage(F) == 1,
+		"ступень %d" % GameManager.build_unlock_stage(F))
 	var house: Building = _place(load("res://scripts/House.gd").new(), base + Vector3(6, 0, -24))
 	await pframes(3)
 	GameManager.note_building_done(F)
-	verdict("A5 после дома открыто всё", GameManager.build_unlock_stage(F) == 3
+	verdict("A5 после дома открыто всё", GameManager.build_unlock_stage(F) == GameManager.BUILD_UNLOCK_ALL
 		and GameManager.build_unlocked(F, "barracks") and GameManager.build_unlocked(F, "smithy"))
 	house.queue_free()
 	await pframes(3)
-	verdict("A6 ступень не падает, когда дом снесён", GameManager.build_unlock_stage(F) == 3)
+	verdict("A6 ступень не падает, когда дом снесён", GameManager.build_unlock_stage(F) == GameManager.BUILD_UNLOCK_ALL)
 	var keep: Dictionary = GameManager.build_unlock.duplicate()
 	GameManager.build_unlock = {}
 	_Opt.build_unlock = false
@@ -244,13 +285,17 @@ func _run() -> void:
 	var on_lock: bool = not GameManager.build_unlocked(F, "barracks")
 	verdict("A0 ручка build_unlock выключена: всё открыто с нуля", off_ok and on_lock)
 	GameManager.build_unlock = keep
+	# Конюшню и мастерскую закрывает УЛУЧШЕНИЕ ЗАМКА (ТЗ 09.11.2026), а не
+	# ступень — D4 про ступени, улучшения ставим изученными
+	for tk in _UCfg.CASTLE_TECHS:
+		GameManager.eco_set_level(F, String(tk), 1)
 	sm.select_units([workers[0]])
 	await frames(6)
 	var any_locked := false
 	for ch in hud.button_container.get_children():
 		if bool(ch.get_meta("locked", false)):
 			any_locked = true
-	verdict("D4 на ступени 3 замков на панели нет", not any_locked)
+	verdict("D4 на последней ступени замков на панели нет", not any_locked)
 
 	# ── E. панель армии ─────────────────────────────────────────────────────
 	var s1: int = _squad("spearman", base + Vector3(-8, 0, 6), 20)
@@ -324,7 +369,7 @@ func _run() -> void:
 		if not (u is Worker):
 			only_w = false
 	verdict("F3 клик по рабочим — выделены одни рабочие, их панель построек",
-		only_w and hud._worker_boost and hud.button_container.get_node_or_null("WorkerShelterBtn") != null,
+		only_w and hud._worker_boost and hud.side_door_mode() == "workers",
 		"выделено %d" % sm.selected_units.size())
 	verdict("F4 полоса родов остаётся (рабочие подсвечены)",
 		hud._overbar.visible and hud._expanded_type == "worker")
@@ -359,7 +404,7 @@ func _run() -> void:
 	hud._on_type_filter_pressed("worker")
 	await frames(6)
 	verdict("F0 ручка mixed_worker_group выключена: клик по рабочим — карточки рода, не стройка",
-		hud.button_container.get_node_or_null("WorkerShelterBtn") == null,
+		hud.button_container.get_node_or_null("WorkerShelterBtn") == null and hud.side_door_mode() != "workers",
 		"род «%s», выделено %d" % [hud._expanded_type, sm.selected_units.size()])
 	_Opt.mixed_worker_group = true
 	# Одни рабочие (у каждого свой отряд рода «worker») — артель: панель
@@ -370,7 +415,7 @@ func _run() -> void:
 	await frames(6)
 	verdict("F8 одни рабочие — панель построек, полосы родов нет",
 		hud._worker_boost and not hud._overbar.visible
-		and hud.button_container.get_node_or_null("WorkerShelterBtn") != null)
+		and hud.side_door_mode() == "workers")
 	sm.select_units([])
 
 	# ── G. золото ───────────────────────────────────────────────────────────

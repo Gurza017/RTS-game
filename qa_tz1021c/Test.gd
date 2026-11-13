@@ -253,22 +253,46 @@ func _b_hold_vs_big() -> void:
 		big.command_attack(victim, true)
 		var hp0: float = big.current_health
 		var answer := 0
+		var moved_max := 0.0
+		# Сдвиг меряется от места, где боец СТОЯЛ при подходе туши (после
+		# стычки отряд ещё может достраиваться к постам — это не его инициатива)
+		var start_pos: Dictionary = {}
+		var post_off0 := 0.0
+		for m in _alive(men):
+			var mu0 := m as Unit
+			start_pos[m] = mu0.global_position
+			post_off0 = maxf(post_off0, Vector2(mu0.global_position.x - mu0.post_pos.x, mu0.global_position.z - mu0.post_pos.z).length())
 		t = 0
 		while t < 900 and is_instance_valid(big) and not big.is_dead():
 			await pframes(10)
 			t += 10
 			answer = 0
 			for m in _alive(men):
-				if (m as Unit).attack_target == big:
+				var mu := m as Unit
+				if mu.attack_target == big:
 					answer += 1
+				# Задетого туша ОТТАЛКИВАЕТ ударом (продавливание) — это не его шаг;
+				# уход с места считается у тех, кого не били
+				if mu.current_health >= mu.max_health - 0.01 and start_pos.has(m):
+					var sp: Vector3 = start_pos[m]
+					moved_max = maxf(moved_max, Vector2(mu.global_position.x - sp.x, mu.global_position.z - sp.z).length())
 			if big.current_health < hp0 * 0.9 and answer > 0:
 				break
 		var dealt: float = hp0 - (big.current_health if is_instance_valid(big) else 0.0)
-		print("  %s: в покое перед тушей %d, бьют тушу %d, сняли %.0f из %.0f за %.1f с" % [
-			"[S]" if stance_s else "[C]", idle0, answer, dealt, hp0, float(t) / 60.0])
-		verdict("B%d копейщики %s отвечают туше сами" % [1 if stance_s else 2, "[S]" if stance_s else "[C]"],
-			answer * 3 >= _alive(men).size() and dealt >= hp0 * 0.08,
-			"бьют %d из %d, урон %.0f (порог трети отряда и 8 %% запаса)" % [answer, _alive(men).size(), dealt])
+		print("  %s: в покое перед тушей %d (до постов не дошли на %.2f м), бьют тушу %d, сняли %.0f из %.0f за %.1f с, худший уход с места %.2f м" % [
+			"[S]" if stance_s else "[C]", idle0, post_off0, answer, dealt, hp0, float(t) / 60.0, moved_max])
+		# РАЗВОРОТ (ТЗ 03.11.2026, п. 3, ручка hold_monolith): в «Защите» нет
+		# шага навстречу длинному оружию — отряд монолитен, отвечает тот, кого
+		# туша достаёт, с места никто не сходит. Прежнее «треть отряда бьёт
+		# тушу» (ТЗ 21.10) для [S] снято; для [C] — как было
+		if stance_s and _Opt.hold_monolith:
+			verdict("B1 копейщики [S] под тушей стоят монолитно: с места никто не ушёл дальше 1 м (разворот ТЗ 03.11)",
+				moved_max <= 1.0,
+				"бьют %d из %d, урон %.0f, уход %.2f м" % [answer, _alive(men).size(), dealt, moved_max])
+		else:
+			verdict("B%d копейщики %s отвечают туше сами" % [1 if stance_s else 2, "[S]" if stance_s else "[C]"],
+				answer * 3 >= _alive(men).size() and dealt >= hp0 * 0.08,
+				"бьют %d из %d, урон %.0f (порог трети отряда и 8 %% запаса)" % [answer, _alive(men).size(), dealt])
 		if is_instance_valid(big):
 			big.queue_free()
 		_free(men)
@@ -456,6 +480,21 @@ func _f_axe() -> void:
 	if tex == null:
 		return
 	var img: Image = tex.get_image()
+	# РАЗВОРОТ (ТЗ 03.11.2026, четвёртое письмо, ручка tool_cursors): топор —
+	# ассет Tool_02, а не процедурный рисунок; геометрия «лезвие ниже проуха»
+	# относится к процедурному. Под ассетом стережётся только F3 — точка на рисунке
+	if _Opt.tool_cursors:
+		var hs0: Vector2 = CA.hotspot(CA.AXE)
+		var hit0 := false
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				var px := int(hs0.x) + dx
+				var py := int(hs0.y) + dy
+				if px >= 0 and py >= 0 and px < img.get_width() and py < img.get_height() \
+						and img.get_pixel(px, py).a > 0.5:
+					hit0 = true
+		verdict("F3 горячая точка лежит на рисунке топора (ассет)", hit0, str(hs0))
+		return
 	var head: Vector2 = CA.AXE_HEAD
 	var below := 0
 	var above := 0

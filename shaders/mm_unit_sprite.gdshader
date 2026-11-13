@@ -107,8 +107,26 @@ varying float v_base_vz;
 varying vec3 v_wpos;
 varying float v_ground_y;
 
+// ── ПОВОРОТ КОРПУСА В ПЛОСКОСТИ БИЛБОРДА (катапульта, ТЗ 11.11.2026) ──────
+// Орудие нарисовано одним ракурсом (вид сверху-сбоку), и «смотреть на цель»
+// оно может только поворотом картинки в плоскости квада. Угол едет в БАЗИСЕ
+// экземпляра (ArmyCore.RbWriteTurn: столбец X = (cos, 0, sin)) — масштаб
+// шейдер и так берёт ДЛИНОЙ столбцов, то есть направление их было свободно.
+// Квад по вертикали растянут компенсацией наклона камеры (v_stretch, см.
+// BillboardUtil.V_STRETCH): поворот считается в НЕрастянутых координатах,
+// иначе повёрнутое орудие вытягивалось бы вдоль ПОВЁРНУТОЙ оси
+uniform float v_stretch = 1.0;
+
 void vertex() {
 	v_pulse_phase = MODEL_MATRIX[3].x * 0.7 + MODEL_MATRIX[3].z * 1.3;
+	float turn = atan(MODEL_MATRIX[0].z, MODEL_MATRIX[0].x);
+	if (abs(turn) > 1e-4) {
+		float tc = cos(turn);
+		float ts = sin(turn);
+		float vs = max(v_stretch, 0.05);
+		float vy = VERTEX.y / vs;
+		VERTEX = vec3(VERTEX.x * tc - vy * ts, (VERTEX.x * ts + vy * tc) * vs, VERTEX.z);
+	}
 	// БИЛБОРД С СОХРАНЕНИЕМ МАСШТАБА, ось Y мировая — то же, что
 	// BILLBOARD_FIXED_Y у StandardMaterial3D, которым нарисованы ближние бойцы
 	// сейчас. Собственный код нужен потому, что штатный билборд нельзя
@@ -170,6 +188,14 @@ void vertex() {
 // незаметна; на пёстром грунте овал был бы слегка не в тон.
 const float BAKED_SHADOW_MAX = 0.5;
 uniform vec3 ground_tone : source_color = vec3(0.30, 0.49, 0.24);
+// ── ТЕНЬ ПОД ЦЕНТРОМ КОРПУСА (ТЗ 03.11.2026, четвёртое письмо) ──────────────
+// Художник рисовал овал под ступнями, а фигура в кадре сидит со сдвигом (копьё,
+// замах, щит) — на экране тень выезжала вбок. Впечатанные пиксели тени
+// игнорируются, вместо них — эллипс того же размера и тона, но с центром по
+// корпусу ленты (scripts/units/shadow_table.gd, генерирует tools/shadow_table.py).
+// xy — центр (доли кадра), zw — полуоси; z = 0 — лента без таблицы, прежний путь
+uniform vec4 shadow_ell = vec4(0.0);
+uniform vec4 shadow_tint = vec4(0.059, 0.071, 0.102, 0.31);
 
 // ── УРОН ВИДЕН НА САМОМ СПРАЙТЕ, БЕЗ ЕДИНОГО НОВОГО ЛИСТА ──────────────────
 // Арт у нас один на все состояния бойца: раненого копейщика никто не рисовал и
@@ -256,6 +282,14 @@ void fragment() {
 	float u = (COLOR.g > 0.5) ? (1.0 - UV.x) : UV.x;
 	vec2 uv = vec2((u + fidx) / max(frame_count, 1.0), UV.y);
 	vec4 col = texture(albedo_tex, uv);
+	if (shadow_ell.z > 0.0 && col.a < BAKED_SHADOW_MAX) {
+		// Точка — по центру ТЕКСЕЛЯ кадра: край овала ступенчатый, как в арте
+		vec2 tsz = vec2(textureSize(albedo_tex, 0));
+		vec2 fpx = vec2(tsz.x / max(frame_count, 1.0), tsz.y);
+		vec2 q = (floor(vec2(u, UV.y) * fpx) + 0.5) / fpx;
+		vec2 d = (q - shadow_ell.xy) / shadow_ell.zw;
+		col = (dot(d, d) <= 1.0) ? shadow_tint : vec4(0.0);
+	}
 	// Тень отбирается по альфе. `return` в fragment() язык шейдеров Godot не
 	// принимает, поэтому ветка одна на два исхода
 	if (col.a > 0.001 && col.a < BAKED_SHADOW_MAX) {

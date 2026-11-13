@@ -83,6 +83,14 @@ func _kill_all(men: Array) -> void:
 		if is_instance_valid(u) and not (u as Unit).is_dead():
 			(u as Unit).take_damage(1e12)
 
+## Чужие карты приходят и ПОСЛЕ старта блока (стаи гноллов — логика самого
+## бойца, тролли пня): замораживать периодически, а не раз (10.11.2026)
+func _freeze_aliens() -> void:
+	for n in get_tree().get_nodes_in_group("all_units"):
+		var wu := n as Unit
+		if wu != null and wu.faction != F and not wu.is_dead() and wu.tick_on:
+			wu.set_tick(false)
+
 func _alive(men: Array) -> Array:
 	var out: Array = []
 	for u in men:
@@ -159,10 +167,17 @@ func _run() -> void:
 	main = load("res://scenes/Main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	await frames(6)
-	if main.enemy_ai != null:
-		main.enemy_ai.set_process(false)
-	if main.goblin_ai != null:
-		main.goblin_ai.set_process(false)
+	# process_mode, а не set_process(false): детей (LairDirector, RedMarch…) тот
+	# не останавливает — вылазка пня приводила тролля в блок B (09.11.2026);
+	# lair_director — походы и вылазки пней (ТЗ 31.10), прямой ребёнок Main
+	for nm in ["enemy_ai", "goblin_ai", "gnoll_ai", "goblin_reserve", "enemy_guard", "cav_commander", "pig_boss_cmd", "lair_director"]:
+		var ai = main.get(nm)
+		if ai != null and is_instance_valid(ai) and ai is Node:
+			(ai as Node).process_mode = Node.PROCESS_MODE_DISABLED
+	# Пни рождают троллей сами (TrollLair.frozen — виртуальный счёт вместо тел)
+	for b in get_tree().get_nodes_in_group(Constants.building_group(Constants.FACTION_GOBLIN)):
+		if is_instance_valid(b) and "frozen" in b:
+			b.set("frozen", true)
 	if main.fog != null:
 		main.fog.enabled = false
 	GameManager.pop_limit_enabled = false
@@ -187,6 +202,11 @@ func _a_forge(base: Vector3, attack: bool) -> void:
 	var tag: String = "B" if attack else "A"
 	print("\n═════ %s. ПРОКАЧКИ КУЗНИЦЫ %s ═════" % [tag, "ПОД ПРИКАЗОМ АТАКИ" if attack else "В ПОКОЕ"])
 	GameManager.researched.erase(F)
+	# Чужие карты, появившиеся после старта (дикие пня), — заморозить
+	for n in get_tree().get_nodes_in_group("all_units"):
+		var wu0 := n as Unit
+		if wu0 != null and wu0.faction != F and not wu0.is_dead():
+			wu0.set_tick(false)
 	var s1: Array = _squad("archer", F, base, 24)
 	var s2: Array = _squad("archer", F, base + Vector3(0.0, 0.0, 8.0), 24)
 	# В покое чужие — за дальностью, но внутри обнаружения радара после
@@ -208,6 +228,8 @@ func _a_forge(base: Vector3, attack: bool) -> void:
 		# Снимок — ПОСЛЕ прихода: ждём, пока никто не идёт
 		for _w in range(60 * 15):
 			await get_tree().physics_frame
+			if _w % 30 == 0:
+				_freeze_aliens()
 			var walking := 0
 			for s in [s1, s2]:
 				for u in _alive(s[1]):
@@ -235,6 +257,8 @@ func _a_forge(base: Vector3, attack: bool) -> void:
 		GameManager.finish_research(F, _Forge.node_id("archer", cell))
 		for _f in range(60 * 3):
 			await get_tree().physics_frame
+			if _f % 30 == 0:
+				_freeze_aliens()
 			for s in [s1, s2]:
 				var snap: Dictionary = snap1 if s == s1 else snap2
 				for u in _alive(s[1]):

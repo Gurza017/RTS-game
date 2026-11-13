@@ -50,6 +50,13 @@ static func start_squads() -> Array:
 ## них стерегут спящая охрана HomeGuard и гарнизоны башен); 7 при лимите 10/5/6
 ## оставляли дома 18 из 21 — ТЗ 27.10.2026 (аудит, разд. 2)
 const HOME_GUARD_PER_TYPE := 2
+## Ударные рода (ТЗ 09.11.2026): лимит 1-2 отряда целиком ушёл бы в охрану
+## замка, и в поле они не выходили бы вовсе — дома их не держат
+const FIELD_ONLY_TYPES := ["swordsman", "horseman", "catapult"]
+
+## Сколько отрядов рода стоит дома у замка
+static func home_guard(uid: String) -> int:
+	return 0 if uid in FIELD_ONLY_TYPES else HOME_GUARD_PER_TYPE
 ## С какой доли СУММАРНОГО лимита отрядов идёт штурм (ручка ai_assault_fraction)
 const ASSAULT_READY_FRACTION := 0.8
 ## Отряд волны, ушедший вперёд её центра дальше, м, ждёт остальных (ручка ai_wave_hold)
@@ -141,6 +148,18 @@ const AI_REBUILD_SITES := _Spawn.AI_REBUILD_SITES
 const AI_REBUILD_CREW := _Spawn.AI_REBUILD_CREW
 const AI_REBUILD_CASTLE_FREE := _Spawn.AI_REBUILD_CASTLE_FREE
 const AI_REBUILD_REFUGEE_WAVES := _Spawn.AI_REBUILD_REFUGEE_WAVES
+## Вторая и третья крепости у золотых рудников (ТЗ 05.11.2026, п. 7) — числа в spawn_config
+const AI_CASTLES_MAX := _Spawn.AI_CASTLES_MAX
+const AI_CASTLE2_MINE_MIN := _Spawn.AI_CASTLE2_MINE_MIN
+const AI_CASTLE2_MINE_MAX := _Spawn.AI_CASTLE2_MINE_MAX
+const AI_CASTLE2_HOME_MIN := _Spawn.AI_CASTLE2_HOME_MIN
+const AI_CASTLE2_FOE_MIN := _Spawn.AI_CASTLE2_FOE_MIN
+const AI_CASTLE2_GAP_SEC := _Spawn.AI_CASTLE2_GAP_SEC
+const AI_CASTLE2_HOUSES := _Spawn.AI_CASTLE2_HOUSES
+const AI_CASTLE2_RESERVE_MULT := _Spawn.AI_CASTLE2_RESERVE_MULT
+const AI_CASTLE2_TOWERS := _Spawn.AI_CASTLE2_TOWERS
+const AI_CASTLE2_TOWER_DIST := _Spawn.AI_CASTLE2_TOWER_DIST
+const AI_CASTLE2_FORT_LEVEL := _Spawn.AI_CASTLE2_FORT_LEVEL
 const RETALIATION_LEND_MIN_LEVEL := _Spawn.AI_RETALIATION_LEND_MIN_LEVEL
 ## Точка башни: на этой доле пути от замка к базе игрока, по очереди слева и
 ## справа от оси на TOWER_SIDE, м

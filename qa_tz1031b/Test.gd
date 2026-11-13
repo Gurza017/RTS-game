@@ -143,12 +143,14 @@ func _block_a() -> void:
 	verdict("A6 знамя отряда красного ИИ — сторона красная", b != null and int(b.shown_side) == _BA.SIDE_RED,
 		"side %s" % (str(b.shown_side) if b != null else "нет знамени"))
 	_Opt.faction_banners = false
+	_Opt.boss_rag_banner = false   # ТЗ 02.11.2026: рваный штандарт босса — своей ручкой
 	_BA.clear_cache()
 	var off_side: int = _BA.side_of(Constants.FACTION_ENEMY)
 	var boss_off: Texture2D = _BA.boss_texture(3)
 	verdict("A0 без ручки — красный под синим, босс синий", off_side == 0 and _count(boss_off, _U.BANNER_BLUE) > 100,
 		"side %d, синих у босса %d" % [off_side, _count(boss_off, _U.BANNER_BLUE)])
 	_Opt.faction_banners = true
+	_Opt.boss_rag_banner = true
 	_BA.clear_cache()
 	u.take_damage(1e12)
 	await pframes(4)

@@ -276,7 +276,10 @@ func _release(sid: int) -> void:
 ## Интервал отряда — медиана расстояния до ближайшего соседа по РАЗМЕТКЕ
 ## (у людей Building.squad_spacing, у орды своя толпа); без разметки — 0.6
 func _spacing(sid: int) -> float:
-	var sq: Dictionary = GameManager.squads[sid]
+	var raw: Variant = GameManager.squads.get(sid)
+	if raw == null:
+		return 0.6
+	var sq: Dictionary = raw
 	var sl: Variant = sq.get("slots")
 	if sl == null or (sl as Array).size() < 3:
 		return 0.6
@@ -410,7 +413,17 @@ func _advance(sid: int, b: Dictionary, now: int) -> void:
 		if g.x == INF:
 			continue
 		var p: Vector3 = u.position if u._local_xform else u.global_position
-		lags.append(Vector2(p.x - g.x, p.z - g.z).length())
+		# ВПЕРЕДИ МЕСТА — НЕ ОТСТАВАНИЕ (Mass-Push, 11.11.2026). Чужую толпу
+		# сносит массой, передний ряд доступает за ней по курсу и оказывается
+		# перед своими местами; расстояние «в любую сторону» держало грань на
+		# месте, задние ряды стояли у неё, и коробка вытягивалась вдвое
+		# (qa_box_front B4 2.1-2.5 при 1.3 без сноса). Отставание — только
+		# назад по курсу и вбок; за ушедшим вперёд грань догоняет
+		var lx: float = p.x - g.x
+		var lz: float = p.z - g.z
+		var l_al: float = minf(lx * course.x + lz * course.z, 0.0)
+		var l_sd: float = lx * side.x + lz * side.z
+		lags.append(sqrt(l_al * l_al + l_sd * l_sd))
 	lags.sort()
 	# 80-й перцентиль, а не медиана: передний ряд в контакте прижат к чужим
 	# телам («упёрся — дерись», шагнуть он не может), и по медиане коробка
@@ -467,6 +480,23 @@ func _advance(sid: int, b: Dictionary, now: int) -> void:
 		near_al = lx * course.x + lz * course.z
 		near_sd = lx * side.x + lz * side.z
 		near_d2 = lx * lx + lz * lz
+	# ── СНОС МАССОЙ (Mass-Push, ТЗ 10.11.2026; GameManager._mass_drift_apply
+	# кладёт скорость в b["drift"]). Чужой массы вокруг больше своей — грань
+	# едет ПРОЧЬ на v·dt, вперёд к standoff в этот такт не подаётся, цели
+	# всех рядов идут от уехавшей грани: коробка отступает целиком, тяжёлая
+	# сторона доступает за ней. Якорь и дом едут с гранью (поводок погони
+	# меряется от них — отступление не должно в него упираться)
+	var drift: Variant = b.get("drift")
+	if drift != null:
+		var dv: Vector2 = drift
+		var Fd: Vector3 = F + Vector3(dv.x * dt, 0.0, dv.y * dt)
+		var dmv: Vector3 = Fd - F
+		b["anchor"] = (b["anchor"] as Vector3) + dmv
+		b["home"] = (b["home"] as Vector3) + dmv
+		b["moving"] = dmv.length() > 0.01
+		b["F"] = Fd
+		_write_goals(b)
+		return
 	var adv := 0.0
 	var lat := 0.0
 	# В КОНТАКТЕ КОРОБКА ВБОК НЕ ХОДИТ: её передний ряд уже стоит у чужих тел

@@ -59,11 +59,23 @@ const MAP_HALF_Z := 126.5625     # MAP_HALF_EQUIV / sqrt(MAP_ASPECT) = 168.75 ×
 # ─────────────────────────────────────────────────────────────────────────────
 const RIVER_ENABLED := true
 const RIVER_HALF_W := 9.0          # полуширина русла, м
-const RIVER_MEANDER := 10.0        # амплитуда изгиба русла, м
-const RIVER_MEANDER_K := 0.025     # частота изгиба, 1/м
+## ── РУСЛО ДУГОЙ, А НЕ «РЕМНЁМ» (ТЗ 13.11.2026, вечер, по референсам) ────────
+## Было 10·sin(0.025 z): на поле ±126 м это почти прямая полоса. Теперь —
+## S-изгиб на всё поле (первая гармоника, полупериод ~180 м: вверху русло
+## уходит к правому берегу, внизу — к левому) плюс мелкая излучина второй
+## гармоникой. Наклон оси у брода ~0.27 (гармоники гасят друг друга), в
+## худшей точке ~0.7 — откос и полоса воды меряются по X, как и прежде.
+## ФОРМУЛА ОДНА В ЧЕТЫРЁХ МЕСТАХ: river_x здесь, ArmyCore.RiverX (C#,
+## SetRiverShape2) и шейдеры воды/пены/песка/берега/земли (uniform
+## meander, meander_k, meander2, meander2_k) — менять только вместе
+const RIVER_MEANDER := -28.0       # амплитуда первой гармоники, м (знак — куда изгиб)
+const RIVER_MEANDER_K := 0.0175    # частота первой гармоники, 1/м
+const RIVER_MEANDER2 := 5.0        # амплитуда излучины, м
+const RIVER_MEANDER2_K := 0.045    # частота излучины, 1/м
 ## РЕКА В НИЗИНЕ (заказ 10.09.2026 по референсу): русло просажено на полтора
 ## метра, берег — крутой откос в 3.5 м (уклон 0.43 > HILL_CLIFF_SLOPE, то есть
-## рисуется СТЕНОЙ обрыва), зеркало воды стоит на WATER_DROP глубины ниже
+## рисовался СТЕНОЙ обрыва; с 13.11.2026 — травой: тайл стены по клеткам и
+## давал «лесенку» над урезом), зеркало воды стоит на WATER_DROP глубины ниже
 ## кромки берега (water_surface_y). Брод по-прежнему по щиколотку
 const RIVER_DEPTH := 1.5           # просадка дна глубокой воды, м (было 0.45)
 const RIVER_BANK := 3.5            # полоса откоса берега, м (было 2.0)
@@ -155,7 +167,6 @@ const TILESET_DIR := "res://assets/environment/terrain/Tileset/"
 const TILE_FLAT_PATH := TILESET_DIR + "Tilemap_Flat.png"
 const TILE_ELEV_PATH := TILESET_DIR + "Tilemap_Elevation.png"
 const TILE_WATER_PATH := TILESET_DIR + "Water.png"
-const TILE_FOAM_PATH := TILESET_DIR + "Water Foam.png"
 const TILE_ROCKS_DIR := TILESET_DIR + "Rocks/"
 ## Сетка атласов: Flat 640×256 = 10×4 тайла по 64 px, Elevation 256×512 = 4×8
 const TILE_PX := 64
@@ -180,6 +191,9 @@ const COLOR_ROWS := 6
 const TILE_COLOR_LOW := Vector2i(1, 1)
 const TILE_COLOR_TOP := Vector2i(6, 1)
 const TILE_COLOR_WALL := Vector2i(6, 4)
+## Трава с «кучерявой» кромкой над камнем (средний тайл полосы правого блока) —
+## кромка берега реки (shaders/bank_wall, ТЗ 13.11.2026, вечер)
+const TILE_COLOR_EDGE := Vector2i(6, 3)
 const COLOR_PLATEAU := 3
 const COLOR_BANK := 2
 const COLOR_PATCH_A := 4
@@ -192,8 +206,6 @@ const GRASS_UNIFORM := true
 const GRASS_BASE_SHEET := COLOR_PATCH_B
 ## Сколько метров земли на один тайл воды (Water.png 64×64 тянется повтором)
 const WATER_TILE_M := 2.0
-## Пена вдоль берегов: шаг по Z, м
-const FOAM_STEP := 6.0
 
 ## Полоса у самой границы, в которую юнит уже не заходит (упор в стену)
 const MAP_EDGE_MARGIN := 1.5
@@ -275,6 +287,14 @@ const _Diff := preload("res://scripts/game_difficulty_config.gd")
 ## Сохранение и загрузка партии (см. start_game — применение слепка)
 const _SaveLoad := preload("res://scripts/SaveLoadManager.gd")
 const _Opt       := preload("res://scripts/perf_config.gd")
+const _BlackBoxM := preload("res://scripts/BlackBox.gd")
+const _GSM := preload("res://scripts/game_settings.gd")
+## ── DEV SANDBOX (ТЗ 02.11.2026) ──────────────────────────────────────────────
+## Чистая тестовая карта: без ресурсов, баз, рабочих, орды, ИИ, тумана и
+## условий победы. Включает чекбокс настроек (только настоящая партия — Main
+## текущая сцена) или `-- sandbox=1` в командной строке
+var sandbox: bool = false
+var dev_sandbox: Node = null
 var _victory_timer     := 0.0
 var _phase: int        = Phase.MAIN_MENU
 var _ghost: MeshInstance3D    = null
@@ -555,6 +575,7 @@ func _setup_pause_modes() -> void:
 var telemetry: Node = null
 
 func start_game() -> void:
+	_BlackBoxM.mark("start_game (%s)" % ("загрузка слепка" if not GameManager.pending_load.is_empty() else "новая партия"))
 	# Реестр стволов переживает узлы (он не в дереве сцены), поэтому при новом
 	# бое его надо обнулить руками — иначе на карте останутся невидимые
 	# препятствия от прошлого леса
@@ -574,6 +595,7 @@ func start_game() -> void:
 	GameManager.reset_research()
 	# Новая партия — новый полководец орды (признак «пал» — из прошлой)
 	GameManager.pig_boss_fallen = false
+	GameManager.pig_boss_fallen_at = -1.0
 	GameManager.build_unlock = {}
 	GameManager.reset_squads()
 	_victory_timer       = 0.0
@@ -583,13 +605,19 @@ func start_game() -> void:
 	# Стенды поднимают Main под своим узлом и нанимают как никто не нанимает
 	GameManager.pop_limit_enabled = _UCfg.POP_LIMIT_ENABLED \
 		and get_tree().current_scene == self
+	sandbox = GameManager.pending_load.is_empty() and (OS.get_cmdline_user_args().has("sandbox=1")
+		or Engine.has_meta("sandbox_force")
+		or (_GSM.sandbox() and get_tree().current_scene == self))
+	if sandbox:
+		GameManager.pop_limit_enabled = false
 	_Loading.stage("Закладка баз и ресурсов…", 0.80)
-	_spawn_resource_nodes()
-	# Своя жила и своя каменоломня рядом с каждой базой — на расчищенной
-	# площадке, вне коллизии замка и не пересекаясь друг с другом
-	_add_base_resource_clusters(PLAYER_BASE_ANCHOR)
-	_add_base_resource_clusters(ENEMY_BASE_ANCHOR)
-	_spawn_enemy_base()
+	if not sandbox:
+		_spawn_resource_nodes()
+		# Своя жила и своя каменоломня рядом с каждой базой — на расчищенной
+		# площадке, вне коллизии замка и не пересекаясь друг с другом
+		_add_base_resource_clusters(PLAYER_BASE_ANCHOR)
+		_add_base_resource_clusters(ENEMY_BASE_ANCHOR)
+		_spawn_enemy_base()
 	# ── СТАРТ ВПЛОТНУЮ К ЗЕМЛЕ, В СВОЁМ УГЛУ ────────────────────────────────
 	# Матч открывается на ПРЕДЕЛЕ ПРИБЛИЖЕНИЯ (min_height), в углу игрока.
 	# Это разворот прежнего решения: раньше здесь стоял max_height («общий план
@@ -616,6 +644,10 @@ func start_game() -> void:
 		add_child(telemetry)
 		telemetry.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_phase = Phase.PLAYING
+	# Пыль, огонь и брызги (ТЗ 03.11.2026): общий слой эффектов под миром
+	GameManager.ground_fx()
+	# Индикаторы «!»/«?» над отрядами (ТЗ 05.11.2026, второе письмо, п. 4)
+	GameManager.state_markers()
 	# Лес заводится на весь бой; основная тема будет подмешиваться раз в 10 минут
 	AudioManager.start_game_audio()
 	hud.show_hud()
@@ -626,6 +658,12 @@ func start_game() -> void:
 	# нет тумана (см. can_build_at). Механизм постановки замка фантомом оставлен
 	# и работает для второй и следующих крепостей
 	_Loading.stage("Размещение отрядов…", 0.88)
+	if sandbox:
+		dev_sandbox = load("res://scripts/sandbox/DevSandbox.gd").new()
+		dev_sandbox.name = "DevSandbox"
+		add_child(dev_sandbox)
+		dev_sandbox.setup(self)
+		return
 	_spawn_starting_workers(PLAYER_BASE_ANCHOR)
 	if enemy_ai != null:
 		enemy_ai.setup(self)
@@ -849,6 +887,9 @@ func _prewarm_art() -> void:
 		_BannerArtM.goblin_tongue_texture(lv)
 		_BannerArtM.goblin_tongue_texture(lv, true)
 	_BannerArtM.legend_texture(0)
+	# Без монаха (ТЗ 09.11.2026) его картинки не греются — монаха в партии нет
+	if _GSM.no_monk():
+		return
 	_MonkM._aura_texture()
 	# Лента лечения монаха: первый такт лечения стоил 3.8 мс (monk_build_vfx)
 	# — это НЕ load() (он кэширован), а BillboardUtil._detect_frame_count:
@@ -1041,10 +1082,11 @@ func _input(event: InputEvent) -> void:
 		# для стендов
 		# ── F7 / F8 / F9: ПАЛИТРА, ТЕНЬ И СОЧНОСТЬ КУЧИ ТЕЛ (ТЗ 01.11.2026) ─
 		# Подбор контраста вживую: F7 — следующая палитра, F8 — следующий
-		# уровень тени под телами, F9 — сочность −2…3; Shift — назад.
+		# уровень тени под телами, F9 — сочность −2…3, F10 — тон тени
+		# (чёрная → алая, ТЗ 02.11.2026); Shift — назад.
 		# Перекрашивает и уже лежащих
 		var fk: Key = k.keycode if k.keycode != KEY_NONE else k.physical_keycode
-		if (fk == KEY_F7 or fk == KEY_F8 or fk == KEY_F9) \
+		if (fk == KEY_F7 or fk == KEY_F8 or fk == KEY_F9 or fk == KEY_F10) \
 				and GameManager.corpses != null:
 			var back: int = -1 if k.shift_pressed else 1
 			var cap: String
@@ -1052,6 +1094,8 @@ func _input(event: InputEvent) -> void:
 				cap = GameManager.corpses.cycle_palette(back)
 			elif fk == KEY_F8:
 				cap = GameManager.corpses.cycle_shadow(back)
+			elif fk == KEY_F10:
+				cap = GameManager.corpses.cycle_shadow_red(back)
 			else:
 				cap = GameManager.corpses.cycle_vivid(back)
 			print(cap)
@@ -1310,6 +1354,7 @@ func _try_place_building(screen_pos: Vector2) -> void:
 	_placing_refund = {}
 	placements_done += 1
 	_placing_build_fn.call(world_pos)
+	AudioManager.play_ui("build_door")   # ТЗ 13.11.2026, п. 7: заложили — «дверь»
 	# ── SHIFT: СЛЕДУЮЩИЙ ФАНТОМ ТОГО ЖЕ ЗДАНИЯ (письмо 12) ──────────────────
 	# Зажат Shift — заказ повторяется (новое списание, та же артель), и
 	# площадки встают в очередь строителям (Worker.command_build(queue))
@@ -1567,7 +1612,9 @@ var _glow_pen: Building = null
 
 func _update_pen_glow(mouse: Vector2) -> void:
 	var pen: Building = null
-	if selection_manager.selected_units.is_empty():
+	# Письмо 12.11.2026: рабочим над овцой/овцефермой загон с овцами тоже
+	# светлеет (весь квадрат ограды), не только при пустом выделении
+	if selection_manager.selected_units.is_empty() 			or (_Opt.cleaver_cursor and selection_manager.selection_has_worker()):
 		pen = selection_manager.hover_pen(mouse)
 	if pen == _glow_pen:
 		return
@@ -1616,7 +1663,7 @@ func _update_hover_cursor(delta: float) -> void:
 		match int(hovered.resource_type):
 			Constants.RESOURCE_WOOD: kind = _CursorArt.AXE
 			Constants.RESOURCE_STONE, Constants.RESOURCE_GOLD: kind = _CursorArt.PICKAXE
-			Constants.RESOURCE_FOOD: kind = _CursorArt.KNIFE
+			Constants.RESOURCE_FOOD: kind = _CursorArt.CLEAVER if _Opt.cleaver_cursor else _CursorArt.KNIFE
 			_: kind = _CursorArt.HAND
 	else:
 		kind = selection_manager.hover_cursor_kind(mouse)
@@ -1714,6 +1761,25 @@ func _update_enemy_hover(mouse: Vector2, on_resource: bool) -> bool:
 	# курсором противоречили бы друг другу
 	if on_resource or selection_manager == null:
 		GameManager.sel_decals.clear_hover()
+		return false
+	# ── ВЫДАЧА ЗНАМЕНИ ВЗВЕДЕНА (письмо 12.11.2026, вечер, п. 4): в свалке
+	# ПКМ «выдавал не туда» — обводим ВЕСЬ свой отряд, который получит знамя
+	# этим кликом (тот же разбор, что у ПКМ в SelectionManager._unhandled_input)
+	if _Opt.relic_hover and GameManager.relic_mgr().armed:
+		var rt = selection_manager._pick_at(mouse, Constants.LAYER_UNITS)["target"]
+		var mates: Array = []
+		if rt != null and is_instance_valid(rt) and rt is Unit:
+			var ru := rt as Unit
+			if not ru.is_dead() and ru.faction == Constants.FACTION_PLAYER and ru.squad_id > 0 \
+					and GameManager.squads.has(ru.squad_id):
+				for m in (GameManager.squads[ru.squad_id]["members"] as Array):
+					if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+						mates.append(m)
+		if mates.is_empty():
+			GameManager.sel_decals.clear_hover()
+		else:
+			GameManager.sel_decals.set_hover_units(mates, world_root())
+		_hover_aim = null
 		return false
 	# Своё укрепление со стрелками на крыше — тоже стрелок (ТЗ 25.10.2026,
 	# третье письмо, п. 1): без этого с выделенной башней прицела не было вовсе
@@ -2025,6 +2091,9 @@ func _toggle_fullscreen() -> void:
 ## неё лишь в конце кадра (queue_free отложен), и «группа пуста» на кадр
 ## запаздывает
 func _check_victory() -> void:
+	# Песочница: ни победы, ни поражения — карта для опытов
+	if sandbox:
+		return
 	# ── «КРЕПОСТЬ У ИГРОКА БЫЛА» — ПО ФАКТУ, А НЕ ПО СТАРТОВОМУ ФЛОУ ────────
 	# Флаг гейтит проверку поражения (без него первые секунды партии, когда
 	# крепости ещё нет, читались бы как разгром). Раньше его ставил стартовый
@@ -2210,6 +2279,7 @@ func _faction_beaten(units_group: String, buildings_group: String) -> bool:
 
 ## ЗАНОВО: тот же матч с нуля. Зерно мира пересевается сценой заново
 func restart_game() -> void:
+	_BlackBoxM.mark("restart (Заново)")
 	get_tree().paused = false
 	# Слепок сохранённой партии не должен подхватиться перезапуском: «заново»
 	# означает чистый старт, а не загрузку (см. GameManager.pending_load)
@@ -2219,6 +2289,7 @@ func restart_game() -> void:
 
 ## В ГЛАВНОЕ МЕНЮ. Та же сцена, из которой партия и открывается
 func quit_to_menu() -> void:
+	_BlackBoxM.mark("quit_to_menu")
 	get_tree().paused = false
 	GameManager.pending_load = {}
 	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
@@ -2226,6 +2297,7 @@ func quit_to_menu() -> void:
 ## ЗАКРЫТЬ ИГРУ. Пауза снимается и здесь: под паузой движок не обрабатывает
 ## штатное завершение у узлов, которым выставлен PROCESS_MODE_PAUSABLE
 func quit_game() -> void:
+	_BlackBoxM.mark("quit_game")
 	get_tree().paused = false
 	get_tree().quit()
 
@@ -3000,7 +3072,16 @@ func _physics_process(_delta: float) -> void:
 	if _horde_q.is_empty() or get_tree().paused:
 		return
 	var left: int = _horde_budget_left()
+	# ── БЮДЖЕТ ВРЕМЕНИ (ТЗ 04.11.2026, FPS, ручка horde_spawn_ms) ──────────
+	# Боец орды рождается за 1.5-3.5 мс (узел, спрайт, строка ядра, отряд),
+	# и 40 штук за физкадр давали кадры 90-150 мс на 30-й минуте (зонд
+	# qa_campaign/Long, кадры с +200 узлов). Рожаем, пока не истекло время,
+	# но хотя бы одного — очередь обязана двигаться
+	var t_end: int = Time.get_ticks_usec() + int(_Opt.horde_spawn_ms * 1000.0) if _Opt.horde_spawn_ms > 0.0 else 0
+	var spawned_now: int = 0
 	while left > 0 and not _horde_q.is_empty():
+		if t_end > 0 and spawned_now > 0 and Time.get_ticks_usec() >= t_end:
+			break
 		var e: Dictionary = _horde_q[0]
 		var sid: int = int(e["sid"])
 		var raw: Variant = GameManager.squads.get(sid)
@@ -3018,6 +3099,7 @@ func _physics_process(_delta: float) -> void:
 		e["k"] = k + 1
 		horde_spawn_deferred += 1
 		left -= 1
+		spawned_now += 1
 		_horde_late_join(u, sid, ref, e["base"])
 
 ## ═════════════════════════════════════════════════════════════════════════════
@@ -3234,6 +3316,8 @@ func spawn_goblin_squad(uid: String, n: int, base: Vector3, staggered: bool = fa
 	if staggered and _Opt.horde_spawn_stagger:
 		# Хотя бы четверо — сразу: отряд обязан существовать для набега
 		now_n = clampi(_horde_budget_left(), mini(4, n), n)
+		if _Opt.horde_spawn_ms > 0.0:
+			now_n = mini(4, n)   # остальное — очередью по времени (см. _physics_process)
 		if not _horde_q.is_empty():
 			now_n = mini(n, 4)   # очередь уже есть — встать в её конец
 	for k in range(now_n):
@@ -4559,8 +4643,9 @@ const CORNER_CENTERS := [
 const FOREST_WALL_ENABLED := true
 ## ЖИВУЧЕСТЬ ДЕРЕВА (ТЗ 12.10.2026): запас древесины ×10 — лесорубы не
 ## прорубают стену за минуту, пень появляется намного позже. Множитель к
-## прежнему жребию, число вызовов RNG не меняется (зерно карты то же)
-const TREE_WOOD_MULT := 10.0
+## прежнему жребию, число вызовов RNG не меняется (зерно карты то же).
+## ТЗ 09.11.2026 (второе письмо): ×10 → ×20 — дерево рубится вдвое дольше
+const TREE_WOOD_MULT := 20.0
 const DECOR_GROVES_PER_UNIT := 34.0
 ## Граница зоны игрока относительно его якоря: правая стена и нижняя стена
 const WALL_RIGHT_DX := 64.0
@@ -4616,11 +4701,19 @@ func _in_wall_zone(x: float, z: float, margin: float) -> bool:
 ## и вверх (к игроку). Орда — угол (+X, −Z): стены слева и снизу, проходы
 ## влево (к броду) и вниз. ph — свой узор изгибов у каждой базы
 const BASE_WALLS_ALL := true
+## ── ЗОНА ОРДЫ ОТКРЫТА (ТЗ 13.11.2026, вечер) ──────────────────────────────
+## Сплошная стена леса вокруг деревни орды снята: правый берег — открытое поле
+## для манёвра и разгона конницы. Стена базы красного (первая запись
+## _wall_specs) НЕ тронута — его половина остаётся как была (оговорка владельца)
+const GOBLIN_VILLAGE_WALL := false
+## Угловые массивы правого берега — редкая ПРОХОДИМАЯ роща (FOREST_DECOR) с
+## долей прежнего числа стволов; левые углы (игрок, красный) — лес-стена, как был
+const EAST_CORNER_DENSITY := 0.22
 func _wall_specs() -> Array:
 	if not BASE_WALLS_ALL:
 		return []
 	var out: Array = [{"a": ENEMY_BASE_ANCHOR, "sx": 1.0, "sz": -1.0, "ph": 1.7}]
-	if _Opt.goblin_village:
+	if _Opt.goblin_village and GOBLIN_VILLAGE_WALL:
 		var vc: Vector3 = goblin_village_center()
 		out.append({"a": Vector3(vc.x, 0.0, vc.z), "sx": -1.0, "sz": 1.0, "ph": 3.1})
 	return out
@@ -4747,6 +4840,11 @@ func _add_corner_forests() -> void:
 			var jitter := Vector3(randf_range(-7.0, 7.0), 0.0, randf_range(-7.0, 7.0))
 			var radius: float = randf_range(5.0, 8.0) * radius_mult
 			var count:  int   = int(randf_range(7.0, 11.0) * count_mult)
+			# Правый берег — зона орды: редкая проходимая роща вместо стены
+			if c.x > 0.0 and RIVER_ENABLED:
+				_spawn_tree_cluster(center + jitter, maxi(int(float(count) * EAST_CORNER_DENSITY), 3),
+					radius, 2.6, ResourceNode.FOREST_DECOR)
+				continue
 			# Угловые массивы — лес-стена (естественная граница карты)
 			_spawn_tree_cluster(center + jitter, count, radius, 1.6,
 				ResourceNode.FOREST_WALL if FOREST_WALL_ENABLED else ResourceNode.FOREST_NORMAL)
@@ -4978,7 +5076,49 @@ func hill_height(x: float, z: float) -> float:
 
 ## Ось русла: x середины реки на данной широте z
 func river_x(z: float) -> float:
-	return RIVER_MEANDER * sin(z * RIVER_MEANDER_K)
+	return RIVER_MEANDER * sin(z * RIVER_MEANDER_K) + RIVER_MEANDER2 * sin(z * RIVER_MEANDER2_K)
+
+## Наклон оси русла dx/dz (производная river_x)
+func river_dx(z: float) -> float:
+	return RIVER_MEANDER * RIVER_MEANDER_K * cos(z * RIVER_MEANDER_K) \
+		+ RIVER_MEANDER2 * RIVER_MEANDER2_K * cos(z * RIVER_MEANDER2_K)
+
+## Все параметры оси русла в материал (шейдеры воды, пены, песка, берега, земли)
+func river_shader_params(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("meander", RIVER_MEANDER)
+	m.set_shader_parameter("meander_k", RIVER_MEANDER_K)
+	m.set_shader_parameter("meander2", RIVER_MEANDER2)
+	m.set_shader_parameter("meander2_k", RIVER_MEANDER2_K)
+
+## ── БИОМ ПРАВОГО БЕРЕГА — ЗОНА ОРДЫ (ТЗ 13.11.2026, вечер) ─────────────────
+## Земля правее оси русла перекрашивается из травы в палитру выжженной земли
+## (референс владельца — рыжая почва и скалы); узор тайла тот же. Только
+## картинка: проходимость, лес и ресурсы от биома не зависят. Ту же палитру
+## берут скалы и кромка травы правого берега (bank_wall) и мини-карта
+const ORC_BIOME := true
+const ORC_DARK := Color(0.33, 0.17, 0.10)
+const ORC_MID := Color(0.62, 0.36, 0.20)
+const ORC_LIGHT := Color(0.84, 0.58, 0.33)
+## Скалы берега: левый (люди) — серо-бирюзовый камень тайлсета, правый — рыжий
+const ROCK_W_DARK := Color(0.25, 0.36, 0.38)
+const ROCK_W_MID := Color(0.40, 0.57, 0.58)
+const ROCK_W_LIGHT := Color(0.60, 0.78, 0.76)
+const ROCK_E_DARK := Color(0.30, 0.16, 0.11)
+const ROCK_E_MID := Color(0.52, 0.31, 0.20)
+const ROCK_E_LIGHT := Color(0.76, 0.52, 0.34)
+
+## Вес биома орды в точке: 0 — левый берег, 1 — правый (шов под руслом)
+func orc_biome(x: float, z: float) -> float:
+	if not ORC_BIOME or not RIVER_ENABLED:
+		return 0.0
+	return smoothstep(-4.0, 4.0, x - river_x(z))
+
+func biome_shader_params(m: ShaderMaterial) -> void:
+	river_shader_params(m)
+	m.set_shader_parameter("biome_on", 1.0 if ORC_BIOME else 0.0)
+	m.set_shader_parameter("orc_dark", ORC_DARK)
+	m.set_shader_parameter("orc_mid", ORC_MID)
+	m.set_shader_parameter("orc_light", ORC_LIGHT)
 
 ## В полосе брода (по Z)? Брод — мелководье, по нему ходят
 func in_ford(z: float) -> bool:
@@ -5061,6 +5201,22 @@ func veg_river_blocked(x: float, z: float) -> bool:
 		return true
 	return absf(z - FORD_Z) < FORD_HALF + 4.0 and near_river(x, z, RIVER_BANK + FORD_BANK_CLEAR)
 
+## ── КЛЕТКА ЗЕМЛИ ЦЕЛИКОМ ПОД ВОДОЙ (ТЗ 13.11.2026, урез без лесенки) ──────
+## Прежде меш земли вырезал клетку по is_water ЦЕНТРА, и край выреза — ступени
+## по 2.5 м — и был урезом: над вырезом виднелось зеркало, даже где откос уже
+## выше воды. Теперь режется только клетка, у которой ВСЕ углы глубже зеркала
+## на GROUND_DROWN_PAD (просадка вогнута по x — минимум на углах), а линию
+## «земля/вода» рисует буфер глубины: зеркало ровное, откос наклонный, их
+## пересечение — гладкий урез. Только картинка: is_water не тронут
+const GROUND_DROWN_PAD := 0.25
+func _ground_drowned(x0: float, z0: float, x1: float, z1: float) -> bool:
+	var need: float = RIVER_DEPTH * WATER_DROP + GROUND_DROWN_PAD
+	for p in [Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z1)]:
+		var q: Vector2 = p
+		if not is_water(q.x, q.y) or river_depth(q.x, q.y) < need:
+			return false
+	return true
+
 ## Точка под зеркалом воды (там, где его рисует _spawn_river)
 func in_water_mesh(x: float, z: float) -> bool:
 	return RIVER_ENABLED and river_in_field(z) and near_river(x, z, RIVER_BANK)
@@ -5072,6 +5228,15 @@ func ford_sand(x: float, z: float) -> bool:
 	var wob: float = 1.6 * sin(z * 0.37) + 1.1 * sin(z * 0.91 + 1.3)
 	var edge_fade: float = clampf((FORD_HALF + 3.0 - absf(z - FORD_Z)) / 5.0, 0.0, 1.0)
 	return near_river(x, z, RIVER_BANK + (3.0 + FORD_BANK_CLEAR * 0.6 + wob) * edge_fade)
+
+## Клетка рельефа, которую может задеть коса ford_sand() (волна ≤ 2.7 м) —
+## с запасом в клетку: кромку внутри режет ford_sand.gdshader (ТЗ 13.11.2026)
+const SAND_LIFT := 0.02          # накладка песка над травой, м
+func _ford_sand_cell(cx: float, cz: float) -> bool:
+	var pad: float = RELIEF_STEP * 1.5
+	if absf(cz - FORD_Z) > FORD_HALF + 3.0 + pad:
+		return false
+	return near_river(cx, cz, RIVER_BANK + 3.0 + FORD_BANK_CLEAR * 0.6 + 2.7 + pad)
 
 func near_river(x: float, z: float, margin: float = 0.0) -> bool:
 	if not RIVER_ENABLED or not river_in_field(z):
@@ -5172,8 +5337,10 @@ func _build_flat_terrain() -> void:
 			var z1: float = z0 + dz
 			var cx: float = (x0 + x1) * 0.5
 			var cz: float = (z0 + z1) * 0.5
-			# Вода — своим мешем (см. _spawn_river): дно здесь не рисуем
-			if RIVER_ENABLED and is_water(cx, cz):
+			# Вода — своим мешем (см. _spawn_river): дно здесь не рисуем.
+			# Только клетку, ЦЕЛИКОМ ушедшую под зеркало (ТЗ 13.11.2026): вырез
+			# по центру клетки давал урез лесенкой в 2.5 м — см. _ground_drowned
+			if RIVER_ENABLED and _ground_drowned(x0, z0, x1, z1):
 				continue
 			var a := Vector3(x0, get_terrain_height(x0, z0), z0)
 			var b := Vector3(x1, get_terrain_height(x1, z0), z0)
@@ -5204,17 +5371,14 @@ func _build_flat_terrain() -> void:
 				rows = COLOR_ROWS
 				tile = TILE_COLOR_WALL if slope > PLATEAU_WALL_SLOPE else TILE_COLOR_TOP
 			elif color_st.has(COLOR_BANK) and bank_here:
-				# Откос берега: крутой — стена обрыва, пологий — трава берегового листа
+				# Откос берега — трава берегового листа. Тайл стены обрыва по
+				# клетке снят (ТЗ 13.11.2026): с землёй под урезом он выглядывал
+				# над водой полосами — «лесенка». Стена берега теперь — лента по
+				# урезу поверх травы (_spawn_bank_walls, второй заход 13.11)
 				target = color_st[COLOR_BANK]
 				cols = COLOR_COLS
 				rows = COLOR_ROWS
-				tile = TILE_COLOR_WALL if slope > HILL_CLIFF_SLOPE else TILE_COLOR_LOW
-			elif ford_sand(cx, cz):
-				# Песчаная коса у брода (ТЗ 24.09.2026, п. 10): шире прежних 3 м
-				# и с неровной кромкой — берег, а не лес в воду
-				tile = TILE_SAND
-				target = st_sand
-				sand_quads += 1
+				tile = TILE_COLOR_LOW
 			elif GRASS_UNIFORM and color_st.has(GRASS_BASE_SHEET):
 				# ОДНА ТРАВА НА ВСЮ КАРТУ (ТЗ 11.10.2026, ч. 1 п. 3): основной —
 				# зелёный лист середины карты, салатовый Tilemap_Flat по краям
@@ -5245,7 +5409,7 @@ func _build_flat_terrain() -> void:
 			# тайл: рисунок травы становится вдвое мельче, а сетка рельефа и
 			# выбор тайла остаются те же. Гора и песок брода не дробятся
 			var sub: int = 1
-			if target != st_hill and target != st_sand:
+			if target != st_hill:
 				sub = GRASS_SUBDIV
 			for sz2 in range(sub):
 				for sx2 in range(sub):
@@ -5274,6 +5438,37 @@ func _build_flat_terrain() -> void:
 						target.set_normal(terrain_normal(p.x, p.z))
 						target.set_uv(uvs[k])
 						target.add_vertex(p)
+			# ── ПЕСЧАНАЯ КОСА БРОДА — НАКЛАДКОЙ ПОВЕРХ ТРАВЫ (ТЗ 13.11.2026) ──
+			# (ТЗ 24.09.2026, п. 10: коса шире прежних 3 м, кромка неровная.)
+			# Был тайл клетки вместо травы — кромка лесенкой по 2.5 м. Теперь
+			# трава под косой есть всегда, а песок ложится отдельным мешем на
+			# SAND_LIFT выше, клетками с запасом; кромку режет ford_sand.gdshader
+			# по формуле ford_sand() — гладко
+			if RIVER_ENABLED and _ford_sand_cell(cx, cz):
+				var su0: float = (float(TILE_SAND.x) + 0.5 / float(TILE_PX)) / float(FLAT_COLS)
+				var su1: float = (float(TILE_SAND.x) + 1.0 - 0.5 / float(TILE_PX)) / float(FLAT_COLS)
+				var sv0: float = (float(TILE_SAND.y) + 0.5 / float(TILE_PX)) / float(FLAT_ROWS)
+				var sv1: float = (float(TILE_SAND.y) + 1.0 - 0.5 / float(TILE_PX)) / float(FLAT_ROWS)
+				# Дробится как трава (GRASS_SUBDIV), иначе выпуклость рельефа
+				# между вершинами клетки протыкала накладку травой; тайл песка —
+				# один на клетку, как прежде (UV делится вместе с подквадами)
+				var corners2: Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1),
+					Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]
+				for sz3 in range(GRASS_SUBDIV):
+					for sx3 in range(GRASS_SUBDIV):
+						for k in range(6):
+							var c2: Vector2 = corners2[k]
+							var fx: float = (float(sx3) + c2.x) / float(GRASS_SUBDIV)
+							var fz: float = (float(sz3) + c2.y) / float(GRASS_SUBDIV)
+							var qx: float = x0 + dx * fx
+							var qz: float = z0 + dz * fz
+							var sp := Vector3(qx, get_terrain_height(qx, qz) + SAND_LIFT, qz)
+							var stint: float = 0.94 + 0.06 * sin(sp.x * 0.21 + sp.z * 0.33)
+							st_sand.set_color(Color(stint, stint, stint))
+							st_sand.set_normal(terrain_normal(sp.x, sp.z))
+							st_sand.set_uv(Vector2(lerpf(su0, su1, fx), lerpf(sv0, sv1, fz)))
+							st_sand.add_vertex(sp)
+				sand_quads += 1
 	if grass_tex != null:
 		mat.albedo_color = GRASS_TINT
 		mat.albedo_texture = grass_tex
@@ -5295,24 +5490,37 @@ func _build_flat_terrain() -> void:
 			continue
 		var cmi := MeshInstance3D.new()
 		cmi.name = "TerrainColor%d" % int(k)
-		var cmat := StandardMaterial3D.new()
-		cmat.albedo_color = GRASS_TINT
-		cmat.albedo_texture = color_tex[k]
-		cmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		cmat.roughness = 0.90
-		cmat.vertex_color_use_as_albedo = true
 		cmi.mesh = cmesh
-		cmi.material_override = cmat
+		if ORC_BIOME and RIVER_ENABLED:
+			# Правый берег — палитра выжженной земли (shaders/ground_biome)
+			var bmat := ShaderMaterial.new()
+			bmat.shader = load("res://shaders/ground_biome.gdshader") as Shader
+			bmat.set_shader_parameter("tex", color_tex[k])
+			bmat.set_shader_parameter("tint", GRASS_TINT)
+			biome_shader_params(bmat)
+			cmi.material_override = bmat
+		else:
+			var cmat := StandardMaterial3D.new()
+			cmat.albedo_color = GRASS_TINT
+			cmat.albedo_texture = color_tex[k]
+			cmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			cmat.roughness = 0.90
+			cmat.vertex_color_use_as_albedo = true
+			cmi.material_override = cmat
 		add_child(cmi)
 	if sand_quads > 0 and grass_tex != null:
 		var smi := MeshInstance3D.new()
 		smi.name = "FordSand"
-		var smat := StandardMaterial3D.new()
-		smat.albedo_texture = grass_tex
-		smat.albedo_color = SAND_TINT
-		smat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		smat.roughness = 0.95
-		smat.vertex_color_use_as_albedo = true
+		# Кромка косы — в шейдере по формуле ford_sand() (ТЗ 13.11.2026)
+		var smat := ShaderMaterial.new()
+		smat.shader = load("res://shaders/ford_sand.gdshader") as Shader
+		smat.set_shader_parameter("sand_tex", grass_tex)
+		smat.set_shader_parameter("tint", SAND_TINT)
+		river_shader_params(smat)
+		smat.set_shader_parameter("ford_z", FORD_Z)
+		smat.set_shader_parameter("ford_half", FORD_HALF)
+		smat.set_shader_parameter("base_w", RIVER_HALF_W + RIVER_BANK)
+		smat.set_shader_parameter("spread", 3.0 + FORD_BANK_CLEAR * 0.6)
 		smi.mesh = st_sand.commit()
 		smi.material_override = smat
 		add_child(smi)
@@ -5614,7 +5822,8 @@ func nearest_land(x: float, z: float) -> Vector2:
 ## ═════════════════════════════════════════════════════════════════════════════
 ## Вода — те же клетки сетки, что у земли (просаженное дно), с Water.png
 ## повтором; в броде вода тоже рисуется (это мелководье), но по нему ходят.
-## Пена — статичные лоскуты первого кадра Water Foam вдоль обеих кромок;
+## Пена — слитная лента вдоль уреза (river_foam.gdshader), стена берега —
+## лента камня (bank_wall.gdshader), см. _spawn_bank_walls;
 ## камни в броде — анимированные листы Rocks_0N (8 кадров), стоят в воде и
 ## показывают, где переходить
 func _spawn_river() -> void:
@@ -5644,22 +5853,30 @@ func _spawn_river() -> void:
 			# ЗЕРКАЛО ВОДЫ НАКРЫВАЕТ И ОТКОС: где грунт выше зеркала, он его
 			# и перекроет (оба непрозрачные, решает буфер глубины); где ниже —
 			# видна вода. Оттенок — по глубине: у берега и в броду светлее
-			if not near_river(cx, cz, RIVER_BANK):
+			# Полоса шире откоса на WATER_MESH_PAD: клетка с центром за откосом
+			# ещё задевает урез краем (ТЗ 13.11.2026). Лишнее над сушей прячет
+			# буфер глубины (глубокая вода) или альфа кромки (брод)
+			if not near_river(cx, cz, RIVER_BANK + WATER_MESH_PAD):
 				continue
 			var a := Vector3(x0, water_surface_y(x0, z0), z0)
 			var b := Vector3(x1, water_surface_y(x1, z0), z0)
 			var c := Vector3(x1, water_surface_y(x1, z1), z1)
 			var d := Vector3(x0, water_surface_y(x0, z1), z1)
-			# Мелководье брода — своим мешем и своим цветом (см. _ford_water_mat)
-			var tgt: SurfaceTool = st_ford if in_ford(cz) else st
-			if tgt == st_ford:
+			# Мелководье брода — своим мешем и своим цветом (см. _ford_water_mat).
+			# За концы брода мель заходит на FORD_BLEND_M над глубокой водой и
+			# тает в шейдере волнистой линией: граница клеток in_ford давала
+			# прямой шов по линейке (второй заход 13.11.2026). Высота мели —
+			# по формуле брода и там: над глубоким зеркалом, под ней не тонет
+			var ford_cell: bool = in_ford(cz)
+			if ford_cell or absf(cz - FORD_Z) < FORD_HALF + FORD_BLEND_M:
 				ford_quads += 1
 				for vf in [a, b, c, a, c, d]:
 					var pf: Vector3 = vf
-					tgt.set_normal(Vector3.UP)
-					tgt.set_uv(Vector2(pf.x / WATER_TILE_M, pf.z / WATER_TILE_M))
-					tgt.add_vertex(pf + Vector3(0.0, 0.01, 0.0))
-				continue
+					st_ford.set_normal(Vector3.UP)
+					st_ford.set_uv(Vector2(pf.x / WATER_TILE_M, pf.z / WATER_TILE_M))
+					st_ford.add_vertex(Vector3(pf.x, _ford_overlay_y(pf.x, pf.z), pf.z))
+				if ford_cell:
+					continue
 			for v in [a, b, c, a, c, d]:
 				var p: Vector3 = v
 				var full: float = FORD_DEPTH if in_ford(p.z) else RIVER_DEPTH
@@ -5673,20 +5890,10 @@ func _spawn_river() -> void:
 				st.add_vertex(p)
 			quads += 1
 	if quads > 0:
-		var wmat := StandardMaterial3D.new()
-		wmat.albedo_color = Color(0.30, 0.62, 0.86)
-		if water_tex != null:
-			wmat.albedo_texture = water_tex
-			wmat.albedo_color = Color.WHITE
-			wmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			wmat.texture_repeat = true
-		wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		wmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		wmat.vertex_color_use_as_albedo = true
 		var river := MeshInstance3D.new()
 		river.name = "River"
 		river.mesh = st.commit()
-		river.material_override = wmat
+		river.material_override = _river_water_mat(water_tex)
 		_world.add_child(river)
 	if ford_quads > 0:
 		var ford := MeshInstance3D.new()
@@ -5695,6 +5902,8 @@ func _spawn_river() -> void:
 		ford.material_override = _ford_water_mat(water_tex)
 		_world.add_child(ford)
 	_spawn_river_foam()
+	_spawn_bank_walls()
+	_spawn_bank_boulders()
 	_spawn_ford_rocks()
 
 ## ── МЕЛКОВОДЬЕ БРОДА (ТЗ 24.09.2026, п. 10) ───────────────────────────────
@@ -5707,90 +5916,258 @@ func _spawn_river() -> void:
 const SHALLOW_COLOR := Color(0.62, 0.90, 0.82)
 const SHALLOW_MIX := 0.62
 const SHALLOW_SAND := Color(0.92, 0.88, 0.68)
+## ТЗ 13.11.2026: мель ПОЛУПРОЗРАЧНА (песок дна сквозь воду), кромка у берега
+## и течение — в shaders/ford_water.gdshader, по мировой точке, без клеток
+const WATER_MESH_PAD := 1.5       # запас полосы меша воды за откосом, м
+const FORD_EDGE_IN := 1.6         # кромка мели брода внутрь от края откоса, м
 func _ford_water_mat(tex: Texture2D) -> Material:
-	var sh := Shader.new()
-	sh.code = """shader_type spatial;
-render_mode unshaded, cull_disabled;
-uniform sampler2D water_tex : source_color, filter_nearest, repeat_enable;
-uniform vec4 shallow : source_color;
-uniform vec4 sand : source_color;
-uniform float mix_k = 0.55;
-uniform float has_tex = 1.0;
-void fragment() {
-	vec3 w = has_tex > 0.5 ? texture(water_tex, UV).rgb : vec3(0.30, 0.62, 0.86);
-	// Мель: светлый тон с песком, волны — только светотенью рисунка
-	float lum = dot(w, vec3(0.299, 0.587, 0.114));
-	vec3 shallow_col = mix(sand.rgb, shallow.rgb, 0.72) * (0.84 + 0.36 * lum);
-	ALBEDO = mix(w, shallow_col, mix_k);
-}
-"""
 	var m := ShaderMaterial.new()
-	m.shader = sh
+	m.shader = load("res://shaders/ford_water.gdshader") as Shader
+	m.render_priority = -1
 	m.set_shader_parameter("shallow", SHALLOW_COLOR)
 	m.set_shader_parameter("sand", SHALLOW_SAND)
 	m.set_shader_parameter("mix_k", SHALLOW_MIX)
 	m.set_shader_parameter("has_tex", 1.0 if tex != null else 0.0)
 	if tex != null:
 		m.set_shader_parameter("water_tex", tex)
+	_water_common_params(m)
+	m.set_shader_parameter("edge", RIVER_HALF_W + RIVER_BANK - FORD_EDGE_IN)
+	m.set_shader_parameter("deep_edge", shore_waterline() + 0.5)
 	return m
 
-## Лоскуты пены у кромок воды (первый кадр Water Foam, плашмя)
-func _spawn_river_foam() -> void:
-	if not ResourceLoader.exists(TILE_FOAM_PATH):
-		return
-	var sheet := load(TILE_FOAM_PATH) as Texture2D
-	if sheet == null:
-		return
-	var img: Image = sheet.get_image()
-	if img == null:
-		return
-	var side: int = mini(img.get_height(), img.get_width())
-	var frame := ImageTexture.create_from_image(img.get_region(Rect2i(0, 0, side, side)))
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = frame
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	mat.alpha_scissor_threshold = 0.4
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	# ── ОДИН МЕШ НА ВСЮ ПЕНУ (09.09.2026) ──────────────────────────────────
-	# Лоскут на узел = вызов отрисовки на лоскут: вдоль русла в 253 м их
-	# выходило около семидесяти. Материал у всех один, лоскуты неподвижны —
-	# значит, это один ArrayMesh: те же квады, те же повороты (Rx −90°, затем
-	# Ry на k·37°, порядок Эйлера YXZ, как у rotation_degrees), тот же UV
+## ── ГЛУБОКАЯ ВОДА (ТЗ 13.11.2026): течение, светлый урез, подход к броду ──
+## shaders/river_water.gdshader; оттенок глубины — вершинный цвет, как был
+func _river_water_mat(tex: Texture2D) -> Material:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/river_water.gdshader") as Shader
+	m.set_shader_parameter("has_tex", 1.0 if tex != null else 0.0)
+	if tex != null:
+		m.set_shader_parameter("water_tex", tex)
+	_water_common_params(m)
+	# Урез — где откос выходит из-под зеркала (как у пены и стены)
+	m.set_shader_parameter("waterline", shore_waterline())
+	m.set_shader_parameter("shallow", SHALLOW_COLOR)
+	return m
+
+## Общее обоим материалам воды: ось русла, полоса брода, ручка течения
+func _water_common_params(m: ShaderMaterial) -> void:
+	river_shader_params(m)
+	m.set_shader_parameter("ford_z", FORD_Z)
+	m.set_shader_parameter("ford_half", FORD_HALF)
+	m.set_shader_parameter("flow_on", 1.0 if _Opt.river_flow_fx else 0.0)
+
+## ── ПЕНА И КАМЕННАЯ СТЕНА У УРЕЗА (ТЗ 13.11.2026, второй заход по реке) ───
+## Пена была лоскутами первого кадра Water Foam плашмя через 6 м. Середина того
+## кадра — сплошной светлый квадрат (кадр 192 px — кольцо пены вокруг тайла
+## 64 px: ассет рассчитан лечь ПОД тайл острова), и владелец видел «туман
+## квадратиками». Теперь пена — слитная лента вдоль уреза, рисунок и анимацию
+## считает shaders/river_foam.gdshader по мировой точке (полоса «дышит»,
+## кольца отходят от берега). Лента лежит на зеркале, а над сушей — на рельефе,
+## и заходит на кромку земли. Один меш, как и прежде (qa_map E5)
+const FORD_BLEND_M := 7.0          # заход мели брода над глубокой водой, м
+const SHORE_RIBBON_STEP := 0.625   # шаг ленты пены/стены вдоль русла, м
+const BANK_WALL_H := 1.45          # средняя высота обрыва до кромки травы, м (гуляет ×0.65…1.35)
+const BANK_WALL_LIFT := 0.012      # над травой, но ПОД песком брода (SAND_LIFT 0.02); точка ленты на изломе откоса
+
+## Урез глубокой воды: |x − ось| там, где откос выходит из-под зеркала
+func shore_waterline() -> float:
+	return RIVER_HALF_W + RIVER_BANK * (1.0 - WATER_DROP)
+
+## Высота мели брода — по формуле брода и за его концами (см. _spawn_river)
+func _ford_overlay_y(x: float, z: float) -> float:
+	return get_terrain_height(x, z) + river_depth(x, z) - FORD_DEPTH * WATER_DROP + 0.03
+
+## Лента вдоль уреза вне брода: поперечные отступы qs от уреза (+ к суше),
+## высота — max(зеркало, рельеф) + lift. Одна поверхность на оба берега
+func _shore_ribbon(qs: Array, lift: float, on_water: bool, z_pad: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half := 1.5
-	var corners: Array = [Vector3(-half, half, 0.0), Vector3(half, half, 0.0),
-		Vector3(half, -half, 0.0), Vector3(-half, -half, 0.0)]
-	var uvs: Array = [Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)]
-	var order: Array = [0, 1, 2, 0, 2, 3]
-	var z: float = -MAP_HALF_Z + 3.0
-	var k := 0
-	while z < MAP_HALF_Z - 3.0:
-		if not in_ford(z):
-			for side_s in [-1.0, 1.0]:
-				# Пена — на УРЕЗЕ ВОДЫ: там, где откос выходит из-под зеркала
-				# (грунт = зеркало при t = WATER_DROP от кромки берега)
-				var x: float = river_x(z) + float(side_s) * (RIVER_HALF_W + RIVER_BANK * (1.0 - WATER_DROP) - 0.6)
-				var at := Vector3(x, water_surface_y(x, z) + 0.03, z)
-				var basis := Basis.from_euler(Vector3(deg_to_rad(-90.0),
-					deg_to_rad(float(k * 37 % 360)), 0.0))
-				for idx in order:
-					st.set_normal(Vector3.UP)
-					st.set_uv(uvs[idx])
-					st.add_vertex(at + basis * (corners[idx] as Vector3))
-				k += 1
-		z += FOAM_STEP
-	if k > 0:
-		var foam := MeshInstance3D.new()
-		foam.name = "RiverFoam"
-		foam.mesh = st.commit()
-		foam.material_override = mat
-		# Лоскуты разбросаны по всей длине карты, узел один: без запаса
-		# отсечение по AABB роняло бы всю пену, когда центр меша за кадром
-		foam.extra_cull_margin = 4096.0
-		_world.add_child(foam)
+	var wl: float = shore_waterline()
+	var nzs: int = int(ceil(MAP_HALF_Z * 2.0 / SHORE_RIBBON_STEP))
+	# UV2 — координаты САМОГО БЕРЕГА (ТЗ 13.11.2026, вечер): x — длина дуги
+	# вдоль оси русла, y — отступ от уреза ПО ПЕРПЕНДИКУЛЯРУ. Русло теперь
+	# идёт дугой, и узор по мировым X/Z тянулся бы вдоль диагонали
+	var arc := PackedFloat32Array()
+	arc.resize(nzs + 1)
+	arc[0] = 0.0
+	for iz in range(nzs):
+		var zm: float = -MAP_HALF_Z + (float(iz) + 0.5) * SHORE_RIBBON_STEP
+		var dxz: float = river_dx(zm)
+		arc[iz + 1] = arc[iz] + SHORE_RIBBON_STEP * sqrt(1.0 + dxz * dxz)
+	var quads := 0
+	for side_s in [-1.0, 1.0]:
+		for iz in range(nzs):
+			var za: float = -MAP_HALF_Z + float(iz) * SHORE_RIBBON_STEP
+			var zb: float = minf(za + SHORE_RIBBON_STEP, MAP_HALF_Z)
+			# У брода ни пены-ленты, ни стены (z_pad — до куда ещё нужна лента)
+			if absf((za + zb) * 0.5 - FORD_Z) < FORD_HALF + z_pad:
+				continue
+			for j in range(qs.size() - 1):
+				var pts: Array = []
+				var uv2s: Array = []
+				for k2 in range(2):
+					var zz: float = za if k2 == 0 else zb
+					var dz2: float = river_dx(zz)
+					var cperp: float = 1.0 / sqrt(1.0 + dz2 * dz2)
+					for qq in [float(qs[j]), float(qs[j + 1])]:
+						var x: float = river_x(zz) + float(side_s) * (wl + qq)
+						var y: float = get_terrain_height(x, zz)
+						if on_water:
+							y = maxf(y, water_surface_y(x, zz))
+						pts.append(Vector3(x, y + lift, zz))
+						uv2s.append(Vector2(arc[iz + k2], qq * cperp))
+				# pts: [za q0, za q1, zb q0, zb q1]
+				for idx in [0, 1, 3, 0, 3, 2]:
+					var p: Vector3 = pts[idx]
+					st.set_normal(terrain_normal(p.x, p.z) if not on_water else Vector3.UP)
+					st.set_uv(Vector2(p.x, p.z))
+					st.set_uv2(uv2s[idx])
+					st.add_vertex(p)
+				quads += 1
+	if quads == 0:
+		return null
+	return st.commit()
+
+func _spawn_river_foam() -> void:
+	var mesh: ArrayMesh = _shore_ribbon([-2.6, -1.6, -0.8, -0.3, 0.0, 0.2, 0.45], 0.03, true, 0.0)
+	if mesh == null:
+		return
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/river_foam.gdshader") as Shader
+	m.set_shader_parameter("waterline", shore_waterline())
+	_water_common_params(m)
+	var foam := MeshInstance3D.new()
+	foam.name = "RiverFoam"
+	foam.mesh = mesh
+	foam.material_override = m
+	foam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world.add_child(foam)
+
+## Каменная стена у берегов глубокой воды (тайл Tilemap_color2 (6,5) — камень
+## с пенной каймой, кромка травы с «кучеряшками» — в шейдере) — по просьбе
+## владельца, в стиле уступов Tilemap_Elevation. Прежняя «стена обрыва» была
+## тайлом клетки рельефа и лезла над урезом лесенкой; эта — лента по урезу,
+## рисунок по мировой точке (shaders/bank_wall.gdshader). У брода её нет:
+## он пологий песок. Только картинка — рельеф, is_water и навигация те же
+func _spawn_bank_walls() -> void:
+	var cp: String = TILE_COLOR_PATH % COLOR_BANK
+	if not ResourceLoader.exists(cp):
+		return
+	var atlas := load(cp) as Texture2D
+	if atlas == null:
+		return
+	var mesh: ArrayMesh = _shore_ribbon([-0.6, -0.2, 0.0, 0.35, RIVER_HALF_W + RIVER_BANK - shore_waterline(),
+		1.0, 1.3, 1.6, 1.85, 2.1, 2.4, 2.7, 3.0, 3.3],
+		BANK_WALL_LIFT, false, 0.5)
+	if mesh == null:
+		return
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/bank_wall.gdshader") as Shader
+	m.set_shader_parameter("atlas", atlas)
+	m.set_shader_parameter("grid", Vector2(COLOR_COLS, COLOR_ROWS))
+	m.set_shader_parameter("tile_m", RELIEF_STEP / float(GRASS_SUBDIV))
+	# Трава кромки — тот же тайл и та же сетка подквадов, что у рельефа
+	# (_build_flat_terrain): шва с травой нет
+	var gnx: int = int(ceil(MAP_HALF_X * 2.0 / RELIEF_STEP))
+	var gnz: int = int(ceil(MAP_HALF_Z * 2.0 / RELIEF_STEP))
+	m.set_shader_parameter("grass_tile", Vector2(TILE_COLOR_LOW))
+	m.set_shader_parameter("grass_origin", Vector2(-MAP_HALF_X, -MAP_HALF_Z))
+	m.set_shader_parameter("grass_cell", Vector2(MAP_HALF_X * 2.0 / float(gnx * GRASS_SUBDIV),
+		MAP_HALF_Z * 2.0 / float(gnz * GRASS_SUBDIV)))
+	m.set_shader_parameter("wall_h", BANK_WALL_H)
+	m.set_shader_parameter("waterline", shore_waterline())
+	river_shader_params(m)
+	m.set_shader_parameter("ford_z", FORD_Z)
+	m.set_shader_parameter("ford_half", FORD_HALF)
+	m.set_shader_parameter("grass_tint", GRASS_TINT)
+	# Скалистый берег (ТЗ 13.11.2026, вечер): кромка — тайл (6,3), скалы —
+	# процедурные, палитра своя у каждого берега (правый — зона орды)
+	m.set_shader_parameter("edge_tile", Vector2(TILE_COLOR_EDGE))
+	m.set_shader_parameter("biome_on", 1.0 if ORC_BIOME else 0.0)
+	m.set_shader_parameter("orc_dark", ORC_DARK)
+	m.set_shader_parameter("orc_mid", ORC_MID)
+	m.set_shader_parameter("orc_light", ORC_LIGHT)
+	m.set_shader_parameter("rock_w_dark", ROCK_W_DARK)
+	m.set_shader_parameter("rock_w_mid", ROCK_W_MID)
+	m.set_shader_parameter("rock_w_light", ROCK_W_LIGHT)
+	m.set_shader_parameter("rock_e_dark", ROCK_E_DARK)
+	m.set_shader_parameter("rock_e_mid", ROCK_E_MID)
+	m.set_shader_parameter("rock_e_light", ROCK_E_LIGHT)
+	var wall := MeshInstance3D.new()
+	wall.name = "BankWall"
+	wall.mesh = mesh
+	wall.material_override = m
+	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world.add_child(wall)
+
+## ── ВАЛУНЫ У ПОДНОЖИЯ ОБРЫВА (ТЗ 13.11.2026, вечер: «объёмы и неровности») ──
+## Глыбы Rocks_02-04 (анимированная пена вокруг) в воде у уреза глубокой воды,
+## шагом 7-13 м вдоль каждого берега, у брода нет. Раскладка — хэшем от номера,
+## НЕ randf(): общий поток сеет всю карту, лишний жребий сдвинул бы лес и руду.
+## Правый берег — в тон рыжих скал. Только картинка: в воде и так не ходят
+const BANK_BOULDER_STEP := 7.0
+const BANK_BOULDER_EAST_TINT := Color(1.0, 0.68, 0.54)
+func _hash01(i: int, salt: float) -> float:
+	var v: float = sin(float(i) * 12.9898 + salt * 78.233) * 43758.5453
+	return v - floor(v)
+
+func _spawn_bank_boulders() -> void:
+	var sheets: Array = []
+	for p in [TILE_ROCKS_DIR + "Rocks_02.png", TILE_ROCKS_DIR + "Rocks_03.png",
+			TILE_ROCKS_DIR + "Rocks_04.png"]:
+		if ResourceLoader.exists(p):
+			var tex := load(p) as Texture2D
+			if tex != null:
+				sheets.append([tex, maxf(_BBUtil.frame_aspect(tex), 0.1)])
+	if sheets.is_empty():
+		return
+	var lists: Dictionary = {}       # "лист:берег" → Array[Transform3D]
+	var wl: float = shore_waterline()
+	var i := 0
+	for side_s in [-1.0, 1.0]:
+		var z: float = -MAP_HALF_Z + 4.0 + _hash01(i, float(side_s)) * BANK_BOULDER_STEP
+		while z < MAP_HALF_Z - 4.0:
+			i += 1
+			var zc: float = z
+			z += BANK_BOULDER_STEP * (1.0 + 0.85 * _hash01(i, 3.1))
+			if absf(zc - FORD_Z) < FORD_HALF + 7.0:
+				continue
+			var r: float = _hash01(i, 5.7)
+			var k: int = 0 if r < 0.3 else (1 if r < 0.7 else 2)
+			k = mini(k, sheets.size() - 1)
+			var rec: Array = sheets[k]
+			var w: float = [0.9, 1.5, 2.1][k] * (0.8 + 0.4 * _hash01(i, 7.3))
+			var h: float = w / float(rec[1])
+			var x: float = river_x(zc) + float(side_s) * (wl - 0.35 - 1.2 * _hash01(i, 9.9))
+			var y: float = water_surface_y(x, zc) + h * 0.22
+			var key: String = "%d:%d" % [k, int(side_s)]
+			if not lists.has(key):
+				lists[key] = []
+			(lists[key] as Array).append(Transform3D(Basis.IDENTITY.scaled(Vector3(w, w, w)),
+				Vector3(x, y, zc)))
+	var root := Node3D.new()
+	root.name = "BankBoulders"
+	_world.add_child(root)
+	for key in lists.keys():
+		var parts: PackedStringArray = String(key).split(":")
+		var rec: Array = sheets[int(parts[0])]
+		var east: bool = int(parts[1]) > 0 and ORC_BIOME
+		var list: Array = lists[key]
+		var q := QuadMesh.new()
+		q.size = Vector2(1.0, 1.0 / float(rec[1]))
+		q.material = _BBUtil.make_material(rec[0] as Texture2D,
+			BANK_BOULDER_EAST_TINT if east else Color.WHITE, 0.5, 6.0)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = q
+		mm.instance_count = list.size()
+		for j in range(list.size()):
+			mm.set_instance_transform(j, list[j] as Transform3D)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Boulders_" + String(key).replace(":", "_")
+		mmi.multimesh = mm
+		mmi.extra_cull_margin = 300.0
+		root.add_child(mmi)
 
 ## Камни в воде брода — по ним видно, где переходить (анимированные Rocks_0N)
 func _spawn_ford_rocks() -> void:

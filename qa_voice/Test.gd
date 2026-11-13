@@ -246,8 +246,13 @@ func _c_triggers() -> void:
 	# ── ТЗ 25.10.2026: 1-4 ОТРЯДАМ — СНОВА ТИШИНА ───────────────────────────
 	# Короткие фразы 24.10 были синтезированы и сняты вместе с файлами:
 	# четыре отряда на приказ отвечают только щелчком
-	verdict("C2 приказ четырём отрядам реплики не даёт",
-		AudioManager.voice_last == "",
+	# ── ТЗ 12.11.2026 (разворот): на марш 1-4 отрядов — «гоу-гоу-гоу»
+	# (ручка squad_march_voice); реплики приказа по-прежнему нет
+	var _OptV = load("res://scripts/perf_config.gd")
+	var c2_ok: bool = AudioManager.voice_last == "" or (_OptV.squad_march_voice
+		and AudioManager.voice_last == "squad_march")
+	verdict("C2 приказ четырём отрядам реплики приказа не даёт (марш — только «гоу-гоу-гоу»)",
+		c2_ok,
 		"порог %d отрядов, было 4, реплика «%s»" % [sm.MASS_ORDER_SQUADS,
 			AudioManager.voice_last])
 

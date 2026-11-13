@@ -245,6 +245,16 @@ func set_selected(on: bool) -> void:
 	if _sel_ring != null:
 		_sel_ring.visible = on
 
+## Мягкое осветление под курсором (загон под рабочим, письмо 12.11.2026).
+## Туше не ставится: у неё свой кровавый тон BLOOD_TINT
+const HOVER_TINT := Color(1.28, 1.28, 1.22, 1.0)
+var hover_glow: bool = false
+func set_hover_glow(on: bool) -> void:
+	hover_glow = on
+	if _mat == null or dead or eaten:
+		return
+	_mat.set_shader_parameter("modulate", HOVER_TINT if on else Color.WHITE)
+
 func is_selected() -> bool:
 	return _selected
 

@@ -141,6 +141,7 @@ func _clear_rg(sq: Dictionary) -> void:
 	sq.erase("rg_face")
 	sq.erase("rg_until")
 	sq["issued"] = false           # следующий такт — новый анализ целей
+	sq["_fresh_why"] = "конец сбора"
 
 ## Роли, которые собираются: всё поле. Гарнизон замка (GUARD) стоит на постах,
 ## отходящий уходит в замок, разведчик бежит своей дорогой
@@ -267,6 +268,7 @@ func _maybe_regroup(cl: Array, now: float) -> void:
 		sq5["rg_face"] = face
 		sq5["rg_until"] = now + _AICfg.RG_MAX_SEC
 		sq5["issued"] = false
+		sq5["_fresh_why"] = "начало сбора"
 		regroup_squads += 1
 	regroups += 1
 	ai.last_action += "|сбор после боя: %d отр." % sqs.size()

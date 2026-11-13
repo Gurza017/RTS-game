@@ -172,6 +172,14 @@ func _retreat_case(at: Vector3, with_spears: bool, am: bool = false) -> Dictiona
 			am_after += 1
 	var post: Dictionary = {}
 	var best: Dictionary = {}
+	# Замес «вольно» (ТЗ 02.11.2026, ease_melee_mix): передние ряды пехоты к
+	# приказу стоят ВНУТРИ чужого строя, и выход из тел для них — та же рубка
+	# «упёрся — дерись». Их возврат в бой считается отдельно, справкой
+	var mixed: Dictionary = {}
+	for m in men:
+		var mu := m as Unit
+		if _Opt.ease_melee_mix and mu.stat_id != "archer" and mu._live_rank <= Unit.MIX_MAX_RANK:
+			mixed[m] = true
 	for m in men:
 		post[m] = (m as Unit).post_pos
 		best[m] = 1e9
@@ -213,15 +221,18 @@ func _retreat_case(at: Vector3, with_spears: bool, am: bool = false) -> Dictiona
 			break
 	var n_alive: int = _alive(men).size()
 	var reeng_arch := 0
+	var reeng_mixed := 0
 	for m in reeng:
+		if mixed.has(m):
+			reeng_mixed += 1
 		if is_instance_valid(m) and (m as Unit).stat_id == "archer":
 			reeng_arch += 1
 	var res := {"n": n_alive, "arrived": arrived.size(), "reengaged": reeng.size(),
-		"reeng_archers": reeng_arch, "turned": turned.size(), "sec": float(t) / 60.0,
+		"reeng_archers": reeng_arch, "reeng_mixed": reeng_mixed, "mixed": mixed.size(), "turned": turned.size(), "sec": float(t) / 60.0,
 		"shots_after": GameManager.arrows_fired - archers_fired0,
 		"am_before": am_before, "am_after": am_after, "squads": sids.size()}
-	print("  отход: живых %d, дошли %d за %.1f с, взяли цель по дороге %d (лучников %d), развернулись %d, стрел после приказа %d" % [
-		n_alive, res.arrived, res.sec, res.reengaged, reeng_arch, res.turned, res.shots_after])
+	print("  отход: живых %d, дошли %d за %.1f с, взяли цель по дороге %d (лучников %d, из замеса %d/%d), развернулись %d, стрел после приказа %d" % [
+		n_alive, res.arrived, res.sec, res.reengaged, reeng_arch, reeng_mixed, mixed.size(), res.turned, res.shots_after])
 	_free(mine)
 	_free(foes)
 	await pframes(10)
@@ -234,8 +245,10 @@ func _judge(tag: String, what: String, r: Dictionary) -> void:
 		float(r.arrived) >= 0.95 * float(n), "%d из %d" % [r.arrived, n])
 	verdict("%s2 %s: новую цель по дороге не взял никто из лучников" % [tag, what],
 		int(r.reeng_archers) == 0, "лучников %d" % r.reeng_archers)
-	verdict("%s3 %s: вернулись в бой по дороге ≤ 5 %% (упор телом законен)" % [tag, what],
-		float(r.reengaged) <= 0.05 * float(n), "%d из %d" % [r.reengaged, n])
+	var re_out: int = int(r.reengaged) - int(r.get("reeng_mixed", 0))
+	verdict("%s3 %s: вне замеса вернулись в бой по дороге ≤ 5 %% (упор телом законен)" % [tag, what],
+		float(re_out) <= 0.05 * float(n), "%d из %d (из замеса передних рядов ещё %d — выход из тел)" % [
+			re_out, n, int(r.get("reeng_mixed", 0))])
 	verdict("%s4 %s: развернулись назад ≤ 5 %%" % [tag, what],
 		float(r.turned) <= 0.05 * float(n), "%d из %d" % [r.turned, n])
 

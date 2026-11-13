@@ -49,6 +49,7 @@ const _Tower  := preload("res://scripts/Tower.gd")
 const _Archery := preload("res://scripts/Archery.gd")
 const _SheepPen := preload("res://scripts/SheepPen.gd")
 const _BBUtil2 := preload("res://scripts/BillboardUtil.gd")
+const _OptCS := preload("res://scripts/perf_config.gd")
 
 func _ready() -> void:
 	display_name = "Стройка: " + target_name
@@ -223,6 +224,11 @@ func _build_site_sprite() -> bool:
 	quad.size = sprite_quad_size(tex, build_size) \
 		* _UCfg.building_stat(target_id, "construction_scale", 1.0)
 	quad.material = _BBUtil2.make_building_material(tex)
+	# Моргание белым по клику рабочими (Building.flash_accept, письмо
+	# 12.11.2026): у недостроя материал не запоминался, и flash_accept молча
+	# ничего не делал — «по стройке клик без отклика»
+	if _OptCS.build_click_ack:
+		_sprite_mat = quad.material as ShaderMaterial
 	_site_sprite = MeshInstance3D.new()
 	_site_sprite.name = "ConstructionSprite"
 	_site_sprite.mesh = quad
@@ -369,7 +375,26 @@ func _complete() -> void:
 		if (w as Worker).build_target == self:
 			live.append(w)
 	var stands: Dictionary = front_stands(made, live) if made != null else {}
+	# АВТОНАЙМ НА ЗАГОН (ТЗ 02.11.2026, экономика п. 1): строители готового
+	# загона игрока сразу встают на него фермерами — до вместимости
+	# SHEEP_PEN_WORKERS; лишние (и у кого очередь стройки) отпускаются как прежде
+	var hired: Dictionary = {}
+	if _OptCS.pen_auto_hire and made != null and is_instance_valid(made) \
+			and f == Constants.FACTION_PLAYER and made.has_method("pick_sheep_for") \
+			and made.has_method("workers_here"):
+		var n_here: int = int(made.call("workers_here"))
+		for b in live:
+			if n_here >= _UCfg.SHEEP_PEN_WORKERS:
+				break
+			if not (b is Worker) or (b as Unit).is_dead() or not (b as Worker)._build_queue.is_empty():
+				continue
+			(b as Worker).build_target = null
+			(b as Worker).command_farm_pen(made)
+			hired[b] = true
+			n_here += 1
 	for b in live:
+		if hired.has(b):
+			continue
 		if b.has_method("on_construction_finished"):
 			b.on_construction_finished(stands.get(b, Vector3.INF))
 	_builders.clear()
@@ -431,6 +456,8 @@ func _make_target() -> Building:
 	match target_id:
 		"barracks": return Barracks.new()
 		"archery":  return _Archery.new()
+		"stable":   return load("res://scripts/Stable.gd").new()
+		"siege_workshop": return load("res://scripts/SiegeWorkshop.gd").new()
 		"tower":    return _Tower.new()
 		"smithy":   return Smithy.new()
 		"mine":     return Mine.new()

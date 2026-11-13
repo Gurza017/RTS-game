@@ -739,6 +739,10 @@ static func legend_texture(flags: int, side: int = 0) -> Texture2D:
 ## Знамя Свинобосса — общая шкала (ТЗ 30.10.2026): синий вымпел с лычками
 ## ранга его отряда, не ниже BOSS_BANNER_MIN_TIER (три белые); легенда — золото
 static func boss_texture(level: int = 0) -> Texture2D:
+	# РВАНЫЙ ЗЕЛЁНЫЙ ШТАНДАРТ ПОЛКОВОДЦА (ТЗ 02.11.2026: «верни Свинобоссу его
+	# оригинальный зелёный баннер») — рисунок 29.10, goblin_rag_texture(boss)
+	if _OptB.boss_rag_banner:
+		return goblin_rag_texture(maxi(level, BOSS_BANNER_MIN_TIER), false, true)
 	# Орда — только зелёные знамёна (ТЗ 31.10.2026): язычки ранга отряда
 	if _OptB.faction_banners:
 		return goblin_tongue_texture(maxi(level, BOSS_BANNER_MIN_TIER))

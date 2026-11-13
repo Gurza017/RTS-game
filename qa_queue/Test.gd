@@ -223,7 +223,7 @@ func _test_badges() -> void:
 		"%s / %s" % [spear_lbl.text, arch_lbl.text])
 
 	# ПКМ по кнопке копейщиков: −1 и цифра обновляется тем же кадром
-	var btn: Button = hud.button_container.get_child(0)
+	var btn: Button = _train_btn(0)
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_RIGHT
 	ev.pressed = true
@@ -254,7 +254,7 @@ func _test_badges() -> void:
 	# Кнопки без текста (на них только иконка), поэтому берём по порядку:
 	# у бараков это [0] копейщик, [1] лучник
 	var q_before: int = b.queued_count("warrior")
-	btn = hud.button_container.get_child(1) as Button
+	btn = _train_btn(1)
 	if btn != null:
 		btn.emit_signal("pressed")
 		_hold(b)
@@ -517,3 +517,11 @@ func _cleanup_units(units: Array) -> void:
 	for u in units:
 		if is_instance_valid(u):
 			u.queue_free()
+
+## Кнопка найма i-й колонки сетки: в бараках под иконкой стоит ступень темпа
+## найма (ТЗ 04.11.2026), и кнопка лежит в колонке VBox первым ребёнком
+func _train_btn(i: int) -> Button:
+	var n: Node = hud.button_container.get_child(i)
+	if n is VBoxContainer and n.get_child_count() > 0:
+		n = n.get_child(0)
+	return n as Button

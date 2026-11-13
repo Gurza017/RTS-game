@@ -247,6 +247,9 @@ func _build_load_page(vbox: VBoxContainer) -> void:
 # СТАРТ ПАРТИИ И ЭКРАН ЗАГРУЗКИ
 # ═════════════════════════════════════════════════════════════════════════════
 func _on_start() -> void:
+	# Новая партия из меню — сценарий красного тянется по зерну (RedScenario,
+	# ручка red_scenario "auto"); стенды, грузящие Main.tscn напрямую, — classic
+	preload("res://scripts/ai/RedScenario.gd").menu_match = true
 	# Окно настроек уже записало выбор в GameManager; читаем и сверяемся
 	GameManager.player_faction_name = FACTION_KEYS[maxi(_player_opt.selected, 0)]
 	GameManager.ai_faction_name     = FACTION_KEYS[maxi(_ai_opt.selected, 0)]

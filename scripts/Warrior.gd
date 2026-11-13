@@ -64,7 +64,7 @@ const RAGE_SPEED_MULT := 1.45
 ## рывка (прибытие, истечение серии или её срока) — СОБЫТИЕ: ближайший чужой
 ## в RUSH_AGGRO_R берётся целью тем же тиком (command_attack с forced, без
 ## замка — авто-агро дальше ведёт бой как обычно)
-const RUSH_AGGRO_R := 14.0
+const RUSH_AGGRO_R := 18.2   # 14 × 1.3 (ТЗ 13.11.2026, вечер: ярость дальше)
 ## Окно «горячки» после конца рывка: авто-агро видит RUSH_AGGRO_R, а не 5 м
 const RUSH_HOT_SEC := 6.0
 var _rush_hot_until_ms: int = 0
@@ -260,7 +260,7 @@ func _after_melee_hit(tgt: Node3D, dmg: float, dir: Vector3) -> void:
 	if _angry_pending:
 		_angry_pending = false
 		angry_shouts += 1
-		AudioManager.squad_voice("knight_angry", _voice_key(), global_position, 1.0, AudioManager.KNIGHT_ANGRY_GAP)
+		AudioManager.squad_voice("knight_roar" if _Opt.knight_roar else "knight_angry", _voice_key(), global_position, 1.0, AudioManager.KNIGHT_ANGRY_GAP)
 	cleave_last = 0
 	var n: int = cleave_targets()
 	if n <= 0:
@@ -390,9 +390,16 @@ func _ranged_foe(a: Node3D) -> bool:
 		return (a as Unit)._is_ranged()
 	return false
 
-## Щит в рукопашной поднят: контакт свежий и окно «открыт» прошло
+## Щит в рукопашной поднят: контакт свежий и окно «открыт» прошло.
+## ТОЛЬКО В «ЯРОСТНОЙ АТАКЕ» И В «ЗАЩИТЕ» (ТЗ 05.11.2026, п. 6): в «вольно»
+## мечник закрывается лишь от обстрела (_threatened), а в рубке между
+## ударами ходил под щитом всегда — «рыцари постоянно укрыты за щитами»
 func melee_guard_up() -> bool:
-	return _Opt.warrior_melee_guard and now_ms < _melee_until_ms \
+	if not _Opt.warrior_melee_guard:
+		return false
+	if not rage_active() and not _stance_holds_ground():
+		return false
+	return now_ms < _melee_until_ms \
 		and now_ms >= _melee_open_until_ms and state == State.ATTACKING
 
 ## Скорость под щитом: −35% (просили 30–40%). Мечник не останавливается,
@@ -575,7 +582,11 @@ func _effective_speed() -> float:
 	# ставится ПОСЛЕ ветки щита (ниже), иначе 1.45 × 0.65 дало бы 0.94 — то
 	# есть «рывок» медленнее обычного марша
 	if rage_active():
-		var m: float = RAGE_SPEED_MULT
+		# ТЗ 13.11.2026 (вечер): ярость на ~10 % быстрее простого рывка —
+		# rush_mult() под яростью; рывок базы уже умножил шаг — второй раз нет
+		if _rush_on:
+			return s
+		var m: float = maxf(RAGE_SPEED_MULT, rush_mult())
 		if shield_wall_active():
 			m *= SHIELD_WALL_SPEED_MULT
 		return s * m

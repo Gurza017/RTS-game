@@ -493,7 +493,8 @@ func _run() -> void:
 		and AudioServer.get_bus_index("Ambient") >= 0)
 	verdict("G2 файл River Stream Loop на месте и зациклен", ResourceLoader.exists(AudioManager.AMBIENCE_RIVER)
 		and AudioManager._river.playing and AudioManager._river.stream != null and bool(AudioManager._river.stream.get("loop")))
-	verdict("G3 пик громкости тихий (≤ −18 дБ)", AudioManager.RIVER_DB <= -18.0, "%.1f" % AudioManager.RIVER_DB)
+	# ТЗ 13.11.2026: река +40 % (≈ −15.9 дБ) — разворот прежнего потолка −18 дБ
+	verdict("G3 пик громкости — фон (≤ −15 дБ)", AudioManager.RIVER_DB <= -15.0, "%.1f" % AudioManager.RIVER_DB)
 	var rz: float = 60.0
 	var rx: float = float(main.river_x(rz))
 	var half: float = float(main.RIVER_HALF_W)

@@ -1016,41 +1016,15 @@ func _reward_killer(attacker: Node) -> void:
 	AudioManager.play_ui("banner_ready")
 	var main = GameManager.main
 	var at: Vector3 = global_position + Vector3(0.0, build_size.y * 0.8, 0.0)
-	var fx := Node3D.new()
-	fx.name = "LairReward"
-	var host: Node = get_parent()
-	if host == null:
-		return
-	host.add_child(fx)
-	fx.global_position = at
-	var ingot := Sprite3D.new()
-	ingot.texture = load("res://assets/factions/humans/icons/hud/Gold_Resource.png")
-	ingot.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	ingot.no_depth_test = true
-	ingot.render_priority = 10
-	if ingot.texture != null:
-		ingot.pixel_size = 2.2 / maxf(float(ingot.texture.get_width()), 1.0)
-	fx.add_child(ingot)
-	var lbl := Label3D.new()
-	lbl.text = "+%d" % _SpawnL.LAIR_REWARD_GOLD
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.no_depth_test = true
-	lbl.render_priority = 11
-	lbl.font_size = 96
-	lbl.outline_size = 18
-	lbl.pixel_size = 0.012
-	lbl.modulate = Color(1.0, 0.85, 0.25)
-	lbl.position = Vector3(0.0, 1.6, 0.0)
-	fx.add_child(lbl)
-	var tw := fx.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(fx, "position", fx.position + Vector3(0.0, _SpawnL.LAIR_REWARD_RISE, 0.0),
-		_SpawnL.LAIR_REWARD_SEC)
-	tw.tween_property(ingot, "modulate:a", 0.0, _SpawnL.LAIR_REWARD_SEC * 0.4) \
-		.set_delay(_SpawnL.LAIR_REWARD_SEC * 0.6)
-	tw.tween_property(lbl, "modulate:a", 0.0, _SpawnL.LAIR_REWARD_SEC * 0.4) \
-		.set_delay(_SpawnL.LAIR_REWARD_SEC * 0.6)
-	tw.chain().tween_callback(fx.queue_free)
+	# ── ВСПЛЫТИЕ ИЗ ПУЛА МАРКЕРОВ (ТЗ 03.11.2026, третье письмо) ──────────
+	# Слиток и «+5000» — слот общего пула FloatMarkers (узлы не создаются и не
+	# удаляются); жизнь LAIR_REWARD_SEC 3 с, подъём LAIR_REWARD_RISE — малый,
+	# с мягким замиранием к концу. Работает всегда, не только в режиме маркеров
+	var fm = GameManager.float_markers()
+	if fm != null:
+		var ingot: Texture2D = load("res://assets/factions/humans/icons/hud/Gold_Resource.png")
+		fm.spawn(at, ingot, "+%d" % _SpawnL.LAIR_REWARD_GOLD, Color(1.0, 0.85, 0.25),
+			_SpawnL.LAIR_REWARD_SEC, _SpawnL.LAIR_REWARD_RISE, 1.2, fm.KIND_GOLD)
 	# Пень вне кадра — камера к нему
 	var vp := get_viewport()
 	var cam: Camera3D = vp.get_camera_3d() if vp != null else null

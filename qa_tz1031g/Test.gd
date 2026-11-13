@@ -21,7 +21,7 @@ var ai = null
 var _pass := 0
 var _fail := 0
 var _log: Array = []
-var _only: String = "ab"
+var _only: String = "abe"
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -100,6 +100,7 @@ func _run() -> void:
 	await pframes(10)
 	if "a" in _only: await _block_a()
 	if "b" in _only: await _block_b()
+	if "e" in _only: await _block_e()
 	_finish()
 
 func _plan_reset(plan: Array, to: Vector3) -> void:
@@ -166,6 +167,59 @@ func _block_a() -> void:
 	m.reset()
 
 # ═════════════════════════════════════════════════════════════════════════════
+## Эшелоны красной волны (ТЗ 03.11.2026, шестое письмо, ручка red_echelons)
+func _ech_run(on: bool, kinds: Array) -> Dictionary:
+	var m = ai.march
+	m.reset()
+	var from := Vector3(70.0, 0.0, 70.0)
+	var to := Vector3(-140.0, 0.0, 70.0)
+	m.launch(from, to)
+	var st0: int = m.echelon_stages
+	var opt = load("res://scripts/perf_config.gd")
+	var was: bool = opt.red_echelons
+	opt.red_echelons = on
+	var sqs: Array = []
+	var plan: Array = []
+	for i in range(kinds.size()):
+		var sq: Dictionary = _red_squad(kinds[i], from + Vector3(float(i) * 6.0, 0, 0), 4)
+		sqs.append(sq)
+		plan.append([sq, to + Vector3(0, 0, -8.0 + 4.0 * float(i)), kinds[i]])
+	m.stage(plan, to, from)
+	opt.red_echelons = was
+	var pts: Array = []
+	for e in plan:
+		pts.append(e[1])
+	var min_d: float = 1e9
+	var max_d: float = 0.0
+	for i in range(pts.size()):
+		for j in range(i + 1, pts.size()):
+			var d: float = Vector2((pts[i] as Vector3).x - (pts[j] as Vector3).x, (pts[i] as Vector3).z - (pts[j] as Vector3).z).length()
+			min_d = minf(min_d, d)
+			max_d = maxf(max_d, d)
+	var res := {"min": min_d, "max": max_d, "stages": m.echelon_stages - st0, "pts": pts}
+	for sq in sqs:
+		for u in sq["members"]:
+			(u as Unit).take_damage(1e12)
+	await pframes(10)
+	m.reset()
+	return res
+
+func _block_e() -> void:
+	print("
+═════ E. ЭШЕЛОНЫ КРАСНОЙ ВОЛНЫ ═════")
+	var kinds: Array = ["spearman", "spearman", "spearman", "warrior", "warrior", "archer", "archer"]
+	var on: Dictionary = await _ech_run(true, kinds)
+	print("    точки: ", on["pts"])
+	verdict("E1 волна из 7 отрядов разведена эшелонами (этапов %d)" % on["stages"], on["stages"] >= 1)
+	verdict("E2 отряды не легли друг на друга (ближе всего %.1f м)" % on["min"], on["min"] >= 12.0)
+	verdict("E3 эшелоны разнесены полосами (дальше всего %.1f м)" % on["max"], on["max"] >= 40.0)
+	var off: Dictionary = await _ech_run(false, kinds)
+	verdict("E4 без ручки — прежний перенос плана (этапов %d, разнос %.1f м)" % [off["stages"], off["max"]],
+		off["stages"] == 0 and off["max"] < 30.0)
+	var few: Dictionary = await _ech_run(true, ["spearman", "archer", "warrior"])
+	verdict("E5 малая волна (3 отряда) эшелонами не делится", few["stages"] == 0)
+
+# ═════════════════════════════════════════════════════════════════════════════
 ## Живой такт: волна в атаке; куда _command_squads поставил её отряды
 func _live(knob: bool) -> Dictionary:
 	_Opt.ai_wave_stages = knob
@@ -178,7 +232,15 @@ func _live(knob: bool) -> Dictionary:
 	goal.set_tick(false)
 	var at: Vector3 = main.ENEMY_BASE_ANCHOR + Vector3(0, 0, 25)
 	var made: Array = []
-	var kinds := {"spearman": 14, "archer": 5, "warrior": 5}
+	# Волна готова с ASSAULT_READY_FRACTION суммарного лимита (army_ready) —
+	# число отрядов выводится из лимита, а не держится числом: лимит 29 → 34
+	# (ТЗ 09.11.2026) делал прежние 24 отряда «неготовой» волной
+	var _AIC := load("res://scripts/ai_start_army_limit.gd")
+	var need: int = 0
+	for t in _AIC.combat_types():
+		need += _AIC.squad_limit(String(t))
+	need = int(ceil(float(need) * _AIC.ASSAULT_READY_FRACTION))
+	var kinds := {"spearman": maxi(need - 10, 14), "archer": 5, "warrior": 5}
 	var k := 0
 	for kind in kinds:
 		for i in range(int(kinds[kind])):

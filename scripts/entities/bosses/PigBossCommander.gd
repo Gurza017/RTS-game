@@ -272,7 +272,8 @@ func _command(b: Unit, gai, w: Dictionary, now: float) -> void:
 	var weak_sid: int = _weakest_foe(centre, fac)
 	var boss_sid: int = b.squad_id
 	# Подача дозами идёт (WaveFeed) — отрядами волны ведает она (boss_wave_sync)
-	var fed: bool = _OptPB.boss_wave_sync and _OptPB.wave_feed and w.has("feed")
+	var fed: bool = (_OptPB.boss_wave_sync and _OptPB.wave_feed and w.has("feed")) \
+		or (_OptPB.army_hq and w.has("hq"))   # отрядами волны ведает штаб (ТЗ 02.11.2026)
 	for s in (w["sids"] as Array):
 		var sid: int = int(s)
 		if sid == boss_sid or fed:
@@ -622,6 +623,8 @@ func probe_status() -> void:
 		"ram": int(b.call("ram_phase")), "ram_in": snappedf(float(b.call("ram_ready_in")), 1.0),
 		"horn_in": snappedf(float(b.call("horn_ready_in")), 1.0),
 		"brawl": bool(b.call("brawling")), "suppressed": int(b.get("suppressed_n")),
+		"hr": int(b.call("hit_run_phase")), "hr_raids": int(b.get("hr_raids")),
+		"hr_home": int(b.get("hr_home_reached")),
 		"escort": int(ram.get("escort", 0)), "orders": orders_batched,
 		"x": snappedf(b.global_position.x, 0.1), "z": snappedf(b.global_position.z, 0.1)},
 		"hp %.2f (%d), %s/%s, свита %d/%d, таран через %.0f с, горн через %.0f с, подавлено %d" % [

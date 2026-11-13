@@ -1,4 +1,5 @@
 extends Node
+const _SysM := preload("res://scripts/perf_config.gd")
 
 ## ═══════════════════════════════════════════════════════════════════════════
 ## ЗВУКОВОЙ ДВИЖОК ПРОЕКТА (автозагрузка)
@@ -104,6 +105,14 @@ const VOICE_WAR_CRY := DIR_SFX + "soldiers-battle-cry.wav"
 ##
 ## Список, а не пара переменных: третий трек добавляется одной строкой.
 const MUSIC_PLAYLIST := [MUSIC_BACKGROUND, MUSIC_BACKGROUND_2]
+## ПОРЯДОК РОТАЦИИ (ТЗ 13.11.2026): «Main sound background 2» звучит вдвое чаще —
+## два раза на один проход первого трека и открывает партию. MUSIC_PLAYLIST
+## остаётся списком УНИКАЛЬНЫХ файлов (прогрев, проверки стендов), а очередь
+## подмешивания идёт по этой таблице
+const MUSIC_ROTATION := [MUSIC_BACKGROUND_2, MUSIC_BACKGROUND, MUSIC_BACKGROUND_2]
+## Личная прибавка громкости трека поверх MUSIC_UNDER_DB, дБ (ТЗ 13.11.2026:
+## background 2 терялся на фоне — +6 дБ, то есть вдвое по амплитуде)
+const MUSIC_TRACK_DB := {MUSIC_BACKGROUND_2: 6.0}
 
 ## ═══════════════════════════════════════════════════════════════════════════
 ## ЗВУКИ ИНТЕРФЕЙСА
@@ -127,7 +136,12 @@ const UI_BANK := {
 	"pick_castle":   DIR_SFX + "bow_and_arrow_shot.mp3",
 	"pick_barracks": DIR_SFX + "lever_pull.mp3",
 	"pick_smithy":   DIR_SFX + "Door Close 1.wav",
+	# ТЗ 13.11.2026, п. 7: приказ рабочим по зданию (стройка, ремонт, помощь
+	# недострою) и закладка постройки — «Door Close» (worker_build_ack, Main)
+	"build_door":    DIR_SFX + "Door Close 1.wav",
 	"pick_squad":  "click3.ogg",               # выделен отряд/юниты
+	# Базовый щелчок на любой клик без своего звука (ТЗ 03.11.2026, пятое письмо)
+	"click_base":  "click3.ogg",
 	# ── ПОДТВЕРЖДЕНИЕ ПРИКАЗА (ТЗ 23.09.2026) ────────────────────────────
 	# Путь ФИКТИВНЫЙ и файла на диске не имеет: поток для него собирается
 	# кодом (см. _order_click_stream). Запись в банке всё равно нужна —
@@ -138,6 +152,8 @@ const UI_BANK := {
 	# Attack-Move: НИЗКИЙ ОБЪЁМНЫЙ щелчок (процедурный, стерео со сдвигом
 	# каналов — «объём» без ревербератора). Взвод [A] и приказ — он же
 	"order_attack_move": ATTACK_CLICK_ID,
+	# Подтверждение приказа [A] кликом (ТЗ 04.11.2026): звон клинков
+	"order_attack_move_go": AM_GO_ID,
 	# Менюшные щелчки: вкладки кузницы и Tab по родам, кнопки режимов,
 	# закрытие панели здания. Файлы — из той же папки интерфейса
 	"menu_tab":    "click1.ogg",
@@ -152,6 +168,13 @@ const UI_BANK := {
 	"alarm_bell":   BELL_ID,
 	"order_target": TARGET_CONFIRM_ID,
 	"banner_ready": BANNER_READY_ID,
+	# Тот же сэмпл под «+XP Level» маркера — своя строка громкости (ТЗ 03.11.2026, пятое письмо: тише)
+	"marker_xp":    BANNER_READY_ID,
+	# ── МАРКЕРЫ НАД ОТРЯДАМИ (ТЗ 03.11.2026, третье письмо) ──────────────────
+	# Мягкий мультяшный «блюп» вверх — приказ атаки (меч), деревянный «тук» с
+	# низким хвостом — защитная стойка (щит). Процедурные (_marker_stream)
+	"marker_sword":  MARKER_SWORD_ID,
+	"marker_shield": MARKER_SHIELD_ID,
 	# ── ОТКЛИК РАБОЧЕГО, ПЕРВАЯ СТУПЕНЬ (ТЗ 24.10.2026) ──────────────────────
 	# Короткий тихий щелчок — первый клик по рабочему. Вторая ступень берёт
 	# штатное событие (pick_squad / order_move), третья — голос (worker_ack
@@ -161,11 +184,17 @@ const UI_BANK := {
 
 ## Процедурные щелчки ТЗ 10.10.2026 (см. _proc_click_stream)
 const ATTACK_CLICK_ID := "@proc_attack_click"
+const AM_GO_ID := "@proc_am_go"
 const MENU_CLOSE_ID := "@proc_menu_close"
 const HEAL_POTION_ID := "@proc_heal_potion"
 const BELL_ID := "@proc_bell"
 const TARGET_CONFIRM_ID := "@proc_target_confirm"
+## Баллиста (ТЗ 05.11.2026, второе письмо, п. 8): спуск тетивы и удар болта (_ballista_stream)
+const BALLISTA_SHOT_ID := "@proc_ballista_shot"
+const BALLISTA_HIT_ID := "@proc_ballista_hit"
 const BANNER_READY_ID := "@proc_banner_ready"
+const MARKER_SWORD_ID := "@proc_marker_sword"
+const MARKER_SHIELD_ID := "@proc_marker_shield"
 ## Варварский клич свинобосса (ТЗ 28.10.2026): процедурный рык, _screech_stream
 const BOSS_SCREECH_ID := "@proc_boss_screech"
 
@@ -184,20 +213,28 @@ const UI_LIMITS := {
 	"pick_castle":   {"gap": 0.05, "db": -7.0},
 	"pick_barracks": {"gap": 0.05, "db": -7.0},
 	"pick_smithy":   {"gap": 0.05, "db": -7.0},
+	"build_door":    {"gap": 0.08, "db": -7.0},
 	"pick_squad":    {"gap": 0.05, "db": -7.0},
+	"click_base":    {"gap": 0.05, "db": -9.0},
 	# ТИХИЙ И ГЛУХОЙ по заказу: −13 дБ против −6/−7 у прочих кнопок. Приказы
 	# отдаются десятками в минуту, и щелчок такой частоты обязан быть на
 	# грани слышимости — иначе он перекроет бой, ради которого его и жмут
 	"order_move":    {"gap": 0.04, "db": -13.0},
 	"order_attack_move": {"gap": 0.06, "db": -8.0},
+	"order_attack_move_go": {"gap": 0.08, "db": -7.0},
 	"menu_tab":      {"gap": 0.04, "db": -9.0},
 	"menu_button":   {"gap": 0.04, "db": -10.0},
 	"menu_close":    {"gap": 0.08, "db": -10.0},
 	"monk_heal":     {"gap": 0.25, "db": -9.0},
-	# Колокол — не громче кнопок: звон длинный и сам по себе заметен
-	"alarm_bell":    {"gap": 0.6, "db": -11.0},
+	# Колокол: ТЗ 02.11.2026 — вдвое громче (−11 → −5 дБ, +6 дБ ≈ ×2 по
+	# амплитуде): прежний тонул в бою и добыче
+	"alarm_bell":    {"gap": 0.6, "db": -5.0},
 	"order_target":  {"gap": 0.08, "db": -10.0},
 	"banner_ready":  {"gap": 1.0, "db": -9.0},
+	"marker_xp":     {"gap": 1.0, "db": -20.0},
+	# −10 дБ (ТЗ 03.11.2026, пятое письмо: «звук значительно тише»)
+	"marker_sword":  {"gap": 0.12, "db": -21.0},
+	"marker_shield": {"gap": 0.12, "db": -20.0},
 	# Тише кнопки: это «тик» подтверждения, а не нажатие
 	"worker_pick":   {"gap": 0.04, "db": -12.0},
 }
@@ -240,6 +277,8 @@ const VOICE_BANK := {
 	"war_cry":            VOICE_WAR_CRY,                     # 5+ на атаку: клич под хвост рога
 	# Рабочие по золотому руднику (ТЗ 31.10.2026): фраза из пула REPLY_POOL_EVENTS
 	"worker_gold":        VOICE_GO_GO_GO,
+	"squad_march":        VOICE_GO_GO_GO,
+	"worker_build":       VOICE_COME_ON,
 }
 
 ## ВСЕ ФРАЗЫ ПРИКАЗОВ — ОДНОЙ ТАБЛИЦЕЙ (заказ спринта 18: «юниты постоянно
@@ -269,6 +308,11 @@ const REPLY_POOL_EVENTS := {
 	"mass_march": ["forward_march", "go_go_go", "come_on_1", "come_on_2", "come_on_3"],
 	"hold_line":  ["hold_line"],
 	"worker_gold": ["go_go_go", "come_on_1", "come_on_2", "come_on_3"],
+	# Письмо 12.11.2026: марш 1-4 отрядов снова отвечает «Go, go, go!» (сняты
+	# 25.10 вместе с синтезом; живой файл magiaz остался), рабочие на стройку —
+	# «Come on!» у каждого третьего приказа
+	"squad_march": ["go_go_go", "go_go_go", "come_on_1", "come_on_3"],
+	"worker_build": ["come_on_1", "come_on_2", "come_on_3"],
 }
 var _reply_last: int = -1
 ## Последняя фраза по событию (индекс в ORDER_REPLIES): без повтора подряд
@@ -300,6 +344,8 @@ const VOICE_LIMITS := {
 	# из шести массовых атак подряд клич звучит на первой и шестой
 	"war_cry":            {"gap": 30.0, "db": -5.0},
 	"worker_gold":        {"gap": 6.0, "db": -4.0},
+	"squad_march":        {"gap": 9.0, "db": -5.0},
+	"worker_build":       {"gap": 4.0, "db": -5.0},
 }
 ## ── ГОРН ОРДЫ: СВОЯ ШИНА С РЕВЕРБЕРАЦИЕЙ (спринт 18) ─────────────────────
 ## Умеренный эмбиентный эффект: шина «Horn» → SFX с AudioEffectReverb
@@ -650,6 +696,15 @@ const SFX_BANK := {
 	# ЗАДЕЛ: звон щитов при толкании. Файл есть, вызов включается одной строкой
 	# в Unit._apply_push() — см. play_3d("metal_punch", ...)
 	"metal_punch": ["metal_punch_06.wav"],
+	# Баллиста (ТЗ 05.11.2026): синтез — сэмпла тяжёлого арбалета в паке нет
+	"ballista_shot": [BALLISTA_SHOT_ID],
+	"ballista_hit":  [BALLISTA_HIT_ID],
+	# Катапульта (ТЗ 09.11.2026, согласовано): своих сэмплов в паке нет —
+	# баллиста тоном ниже (тяжелее), зарядка — скрип ворота (lever_pull),
+	# удар ядра — тот же удар ниже плюс глухой шаг туши (big_step)
+	"catapult_shot": [BALLISTA_SHOT_ID],
+	"catapult_hit":  [BALLISTA_HIT_ID],
+	"catapult_load": ["lever_pull.mp3"],
 	# ── КАТЕГОРИИ "armor_march" ЗДЕСЬ БОЛЬШЕ НЕТ, И ЭТО ВТОРОЙ ОТКАТ ────────
 	# Слой «звон доспехов поверх марша» заводился ДВАЖДЫ и оба раза откачен
 	# владельцем: первый — «регулярный удар по кастрюле, надетой на голову»,
@@ -687,6 +742,8 @@ const SFX_BANK := {
 					DIR_TROLL_VOICE + "troll_growl_3.mp3",
 					DIR_TROLL_VOICE + "troll_growl_4.mp3"],
 	"troll_victory": [DIR_TROLL_VOICE + "troll_victory.mp3"],
+	# Утопление (ТЗ 03.11.2026): всплеск без возгласа — Unit.drown
+	"water_splash": [DIR_MUSIC + "universfield-water-splash-229315.mp3"],
 	# ── УДАР ДУБИНОЙ (15.09.2026): свой рёв на КАЖДЫЙ замах, а не growl ─────
 	# Это вешается на общий виртуал _sfx_swing() (см. Unit._process_attack —
 	# он и так зовёт AudioManager.play_3d(_sfx_swing(), ...) на каждый удар
@@ -715,6 +772,40 @@ const SFX_BANK := {
 					 "VOXEfrt_ActionGrunt_HoveAud_SwordCombat_23.wav",
 					 "VOXEfrt_ActionGrunt_HoveAud_SwordCombat_54.wav"],
 	"knight_victory": ["excited2.wav"],
+	# ── РЫК ВОЗВРАЩЁН (письмо 12.11.2026: «рыцари, варвары и двуручники —
+	# атмосферное рычание при переходе в яростную атаку, вернуть ранее
+	# записанные файлы») — РАЗВОРОТ запрета 24.10. Тот же «Warrior Voice Pack»
+	# angry1-4.wav; ручка perf_config.knight_roar (false — человеческий выкрик)
+	"knight_roar": ["angry1.wav", "angry2.wav", "angry3.wav", "angry4.wav"],
+	# ── ТЗ 13.11.2026, звуковой пакет ───────────────────────────────────────
+	# angry1 — РЕДКИЙ рык в гуще рукопашной (копейщики, мечники, двуручники
+	# людей, Unit._melee_angry); angry2-4 — озвучка пуша: снос массой
+	# (GameManager._sweep_mass) и толчок удара (Unit._push_voice), вперемешку
+	"melee_angry": ["angry1.wav"],
+	"push_angry":  ["angry2.wav", "angry3.wav", "angry4.wav"],
+	# Нарезка freesound_community-medievalspeech-34407.mp3 (три дубля одного
+	# текста, разбор распознавателем Windows: «Attack!» — отрезки 8/15/16/17,
+	# «Shields up!» — 5/13/26 из 29). Выкрик атаки — у отряда мечников или
+	# двуручников людей в миг столкновения (GameManager._sweep_clash),
+	# «щиты» — мечники встают в «Защиту» (стена щитов, on_squad_stance)
+	"speech_attack": ["speech_attack_1.wav", "speech_attack_2.wav",
+					  "speech_attack_3.wav", "speech_attack_4.wav"],
+	"shields_up":    ["speech_shields_1.wav", "speech_shields_2.wav",
+					  "speech_shields_3.wav"],
+	# ТЗ 13.11.2026, кавалерия (нарезка qa_audio_env/cav_slice.py): клич
+	# «Charge!» applehillstudios — один выкрик 0.06-0.72 с, три варианта
+	# пересэмплом ×1.00/×0.91/×1.08 (0.76/0.84/0.70 с); удар конной массы —
+	# три куска pwlpl по 1.45 с (1.00/3.55/5.45 с файла) с затуханием 0.6 с
+	"cav_charge_cry":   ["cav_charge_cry_1.wav", "cav_charge_cry_2.wav",
+						 "cav_charge_cry_3.wav"],
+	"cav_gallop_burst": ["cav_gallop_burst_1.wav", "cav_gallop_burst_2.wav",
+						 "cav_gallop_burst_3.wav"],
+	# Свинобосс: первые три рыка пака voicebosch (они и есть troll_grunt_1-3
+	# нарезки Slice.tscn — длины 0.37/0.42/0.66 с совпали с отрезками 0.40,
+	# 2.27 и 4.19 с файла)
+	"boss_grunt": [DIR_TROLL_VOICE + "troll_grunt_1.wav",
+				   DIR_TROLL_VOICE + "troll_grunt_2.wav",
+				   DIR_TROLL_VOICE + "troll_grunt_3.wav"],
 	# Нарезка пака voicebosch-monster-grunts-174559 (qa_audio_env/Slice.tscn):
 	# первая половина файла — тролли, середина — туши, завершающая треть —
 	# гноллы / гоблины / всадники. Пулы на удар, урон и марш; шанс и отрядный
@@ -805,7 +896,11 @@ const SFX_LIMITS := {
 	# Сталь: замах тише попадания — так слышно, КТО кого достал.
 	# У sword_hit пауза чуть длиннее соседей НЕ на слух, а по цене: его сэмплы
 	# лежат в mp3, и каждый такой голос обходится ощутимо дороже, чем wav/ogg
-	"sword_attack": {"voices": 6, "gap": 0.035, "db": -8.0},
+	# ТЗ 13.11.2026, п. 3: замах мечников и рыцарей «стабильно и громко» —
+	# −8 → −4.5 дБ (+3.5 дБ, ×1.5 по амплитуде; на полдецибела тише попадания
+	# sword_hit −4, иначе «кто кого достал» не слышно), голосов 6 → 10 (в рубке
+	# сотни замахов разбирали шесть голосов за доли секунды)
+	"sword_attack": {"voices": 10, "gap": 0.035, "db": -4.5},
 	"sword_hit":    {"voices": 6, "gap": 0.045, "db": -4.0},
 	"nom_nom":      {"voices": 2, "gap": 0.30,  "db": -2.0},
 	"spear_hit":    {"voices": 6, "gap": 0.04,  "db": -6.0},
@@ -821,6 +916,12 @@ const SFX_LIMITS := {
 	"vox_action":   {"voices": 3, "gap": 0.90,  "db": -8.0},
 	"vox_death":    {"voices": 4, "gap": 0.20,  "db": -3.0},
 	"metal_punch":  {"voices": 3, "gap": 0.15,  "db": -7.0},
+	# Баллиста: редкий тяжёлый звук (одна на башню, раз в 3.5-7 с) — громче стрелы
+	"ballista_shot": {"voices": 3, "gap": 0.08, "db": -3.0, "pitch": [0.94, 1.05]},
+	"ballista_hit":  {"voices": 3, "gap": 0.08, "db": -2.0, "pitch": [0.92, 1.05]},
+	"catapult_shot": {"voices": 3, "gap": 0.10, "db": -3.0, "pitch": [0.62, 0.70]},
+	"catapult_hit":  {"voices": 3, "gap": 0.10, "db": -1.0, "pitch": [0.55, 0.64]},
+	"catapult_load": {"voices": 2, "gap": 0.30, "db": -12.0, "pitch": [0.80, 0.90]},
 	# СТРОКИ "armor_march" ЗДЕСЬ БОЛЬШЕ НЕТ — разбор в SFX_BANK выше
 	# ── БОЕВОЙ КЛИЧ: ЕДИНСТВЕННАЯ КАТЕГОРИЯ С НУЛЕВОЙ ПАУЗОЙ ────────────────
 	# gap здесь именно 0, и это не небрежность. Пауза в этой таблице —
@@ -852,6 +953,7 @@ const SFX_LIMITS := {
 	# Рык тролля: редкий, тяжёлый; окно держит его от пулемёта при трёх троллях
 	"troll_growl": {"voices": 2, "gap": 1.5, "db": -4.0, "pitch": [0.92, 1.06]},
 	"troll_victory": {"voices": 1, "gap": 2.5, "db": -3.0, "pitch": [0.97, 1.03]},
+	"water_splash": {"voices": 3, "gap": 0.15, "db": -6.0, "pitch": [0.92, 1.08]},
 	# ── УДАР ДУБИНОЙ (15.09.2026) ────────────────────────────────────────────
 	# Тролль в бою бьёт КАЖДЫЙ attack_cooldown (≈1.17 с), сериями до одышки, а
 	# троллей на карте единицы (TROLL_GUARDS_MAX + разовая волна защиты) — трёх
@@ -868,6 +970,21 @@ const SFX_LIMITS := {
 	# ТЗ 20.09.2026 (п. 5.1): рык рыцарей вдвое реже (окно категории и окно
 	# отряда KNIGHT_ANGRY_GAP удвоены) и тише на 35 % (20·lg 0.65 = −3.7 дБ)
 	"knight_angry":   {"voices": 2, "gap": 0.8, "db": -6.7, "pitch": [0.97, 1.03], "shuffle": true},
+	"knight_roar":    {"voices": 2, "gap": 0.8, "db": -6.7, "pitch": [0.96, 1.04], "shuffle": true},
+	# ТЗ 13.11.2026: рык в схватке — один голос на всю карту и окно 6 с
+	# (плюс малый шанс и окно отряда в Unit) — приправа, а не фон
+	"melee_angry":    {"voices": 1, "gap": 6.0, "db": -6.7, "pitch": [0.95, 1.05]},
+	# Пуш: на 30 % тише рыка ярости (−6.7 + 20·lg 0.7 = −9.8 дБ), регулярно
+	"push_angry":     {"voices": 3, "gap": 0.6, "db": -9.8, "pitch": [0.94, 1.06], "shuffle": true},
+	"speech_attack":  {"voices": 2, "gap": 1.5, "db": -5.0, "pitch": [0.96, 1.04], "shuffle": true},
+	"shields_up":     {"voices": 2, "gap": 2.0, "db": -5.0, "pitch": [0.97, 1.03], "shuffle": true},
+	# Кавалерия (ТЗ 13.11.2026): клич на 1 дБ тише речи «Attack!» (звучит
+	# поверх галопа), пик 100 мс −19 дБ — на 4.4 дБ ниже sword_hit (−14.6);
+	# удар массы −5 дБ: пик 100 мс −22…−24 дБ, на 7-9 дБ ниже sword_hit.
+	# rng_pitch — расстройка из AudioManager.rng (сеяные стенды не едут)
+	"cav_charge_cry":   {"voices": 2, "gap": 0.6, "db": -6.0, "pitch": [0.97, 1.03], "shuffle": true, "rng_pitch": true},
+	"cav_gallop_burst": {"voices": 3, "gap": 0.3, "db": -5.0, "pitch": [0.94, 1.06], "shuffle": true, "rng_pitch": true},
+	"boss_grunt":     {"voices": 2, "gap": 0.5, "db": -4.0, "pitch": [0.94, 1.06], "shuffle": true},
 	"knight_victory": {"voices": 1, "gap": 3.0, "db": -3.0, "pitch": [0.98, 1.02], "shuffle": true},
 	"troll_grunt":    {"voices": 2, "gap": 0.6, "db": -4.0, "pitch": [0.94, 1.06], "shuffle": true},
 	"big_grunt":      {"voices": 3, "gap": 0.35, "db": -5.0, "pitch": [0.92, 1.08], "db_jitter": 2.0, "shuffle": true},
@@ -882,6 +999,35 @@ const GRUNT_SQUAD_GAP := 1.75
 const GRUNT_MOVE_CHANCE := 0.30
 const GRUNT_MOVE_GAP := 4.0
 const KNIGHT_ANGRY_GAP := 4.0
+## ── ТЗ 13.11.2026: РЫК СХВАТКИ, ПУШ, РЕЧЬ — шанс и окно на отряд ─────────
+const VOICE_SLOTS := 8
+const SLOT_MELEE_ANGRY := 1
+const SLOT_PUSH := 2
+const SLOT_SPEECH := 3
+## Рык angry1 на удар рукопашной: «очень редко» — 2 % на удар, не чаще раза
+## в 15 с на отряд (и одного голоса на карту с окном 6 с — SFX_LIMITS)
+const MELEE_ANGRY_CHANCE := 0.02
+const MELEE_ANGRY_GAP := 15.0
+## Пуш (angry2-4): толчок удара — шанс и окно отряда; снос массой — свои
+const PUSH_HIT_CHANCE := 0.5
+const PUSH_HIT_GAP := 3.0
+const PUSH_DRIFT_CHANCE := 0.7
+const PUSH_DRIFT_GAP := 2.5
+## «Attack!» в миг столкновения и «Shields up!» — не чаще раза в окно на отряд
+const SPEECH_ATTACK_CHANCE := 0.6
+const SPEECH_GAP := 8.0
+## Кавалерия (ТЗ 13.11.2026): клич «Charge!» и удар конной массы — свои слоты
+const SLOT_CAV_CRY := 4
+const SLOT_CAV_GALLOP := 5
+## Клич всадников людей: приказ атаки ПКМ — 0.5, начало рывка — 0.35,
+## столкновение — 0.5; одно окно на отряд CAV_CRY_GAP (слот общий для трёх
+## поводов: приказ, рывок и удар подряд дают ОДИН клич, а не три)
+const CAV_CRY_ORDER_CHANCE := 0.5
+const CAV_CRY_CHARGE_CHANCE := 0.35
+const CAV_CRY_CLASH_CHANCE := 0.5
+const CAV_CRY_GAP := 6.0
+## Удар конной массы в миг столкновения — наверняка, не чаще окна на отряд
+const CAV_BURST_GAP := 3.0
 var _squad_voice_last: Dictionary = {}    # ключ отряда → сек последнего окна
 var _cat_last_file: Dictionary = {}       # категория → индекс последнего файла
 var squad_voice_calls: int = 0            # стендам: сколько окон открыто
@@ -891,10 +1037,15 @@ var squad_voice_played: int = 0           # стендам: сколько пр�
 ## (отряд, у одиночки — сам боец), и жребий бросается ОДИН раз на окно —
 ## иначе сотня бойцов одного приказа выбивала бы 30 % каждый и грюнт шёл бы
 ## на каждый приказ наверняка. Жребий — из rng (сеяные стенды не едут)
-func squad_voice(cat: String, key: int, at: Vector3, chance: float, gap: float) -> bool:
+## slot — своё окно отряда для категории (ТЗ 13.11.2026): 0 — общее окно
+## грюнтов и рыка ярости, как было; рык схватки, пуш и речь берут свои
+## слоты, чтобы их окна не глушили друг друга и рык «Яростной атаки»
+func squad_voice(cat: String, key: int, at: Vector3, chance: float, gap: float, slot: int = 0) -> bool:
 	if not enabled:
 		return false
 	var now: float = float(Time.get_ticks_msec()) * 0.001
+	if slot != 0:
+		key = key * VOICE_SLOTS + slot
 	var last: Variant = _squad_voice_last.get(key)
 	if last != null and now - float(last) < gap:
 		return false
@@ -980,12 +1131,18 @@ const AMBIENCE_DB := -10.0
 ## радиус — вся зона слышимости от оси русла (полуширина Main.RIVER_HALF_W
 ## 9 м + спад 5 м = 14 м) × 1.2 = 16.8 м, то есть спад за кромкой 7.8 м.
 ## Прежние числа — RIVER_DB_BASE / RIVER_FADE_BASE
+## ── ЕЩЁ ГРОМЧЕ И ШИРЕ (ТЗ 13.11.2026) ──────────────────────────────────
+## «Громкость воды +40 %, слышно не только на переправе, но и чуть левее и
+## правее». Громкость — ×1.4 поверх 27.10 (итог ×1.61 к базе, ≈ −15.9 дБ).
+## Зона — ×1.5 вместо ×1.2: 14 м × 1.5 = 21 м от оси, спад за кромкой 12 м.
+## Зона и раньше шла ВДОЛЬ ВСЕГО русла (не только у брода) — узкой была
+## полоса поперёк, её и расширили
 const RIVER_DB_BASE := -20.0
-const RIVER_VOL_MULT := 1.15
-const RIVER_DB := RIVER_DB_BASE + 1.213957    # 20·log10(1.15)
+const RIVER_VOL_MULT := 1.61                  # 1.15 (27.10) × 1.4 (13.11)
+const RIVER_DB := RIVER_DB_BASE + 4.136518    # 20·log10(1.61)
 const RIVER_FADE_BASE := 5.0
 const RIVER_HALF_W_REF := 9.0                 # = Main.RIVER_HALF_W
-const RIVER_ZONE_MULT := 1.2
+const RIVER_ZONE_MULT := 1.5
 const RIVER_FADE_M := (RIVER_HALF_W_REF + RIVER_FADE_BASE) * RIVER_ZONE_MULT - RIVER_HALF_W_REF
 const RIVER_FADE_IN_SEC := 1.6
 const RIVER_FADE_OUT_SEC := 2.2
@@ -1007,6 +1164,8 @@ var _music_timer: float = 0.0
 ## ни сменой сцены, ни перезагрузкой карты — обнуляется только новой партией
 ## (start_game_audio), иначе каждый рестарт начинал бы плейлист с первого трека
 var _music_track: int = 0
+## Прибавка громкости текущего трека партии (MUSIC_TRACK_DB), дБ
+var _music_gain_db: float = 0.0
 var _fade: float = 0.0                 # 0..1 текущая громкость подмешанной темы
 var _fade_dir: float = 0.0             # +1 нарастание, -1 затухание, 0 покой
 var _in_game: bool = false
@@ -1047,6 +1206,7 @@ func _ready() -> void:
 	_preload_ui()
 	_build_voice_pool()
 	_build_march_pool()
+	_build_gallop_pool()
 	_preload_voice()
 	_preload_music()
 
@@ -1519,6 +1679,10 @@ func order_voice(squads: int, attack: bool) -> String:
 	if squads <= 0:
 		return ""
 	if squads < ORDER_VOICE_MASS_SQUADS:
+		if not attack and _SysM.squad_march_voice:
+			order_voice_last = "squad_march"
+			play_voice("squad_march")
+			return order_voice_last
 		return ""
 	if not attack:
 		order_voice_last = "mass_march"
@@ -1534,6 +1698,20 @@ func order_voice(squads: int, attack: bool) -> String:
 	else:
 		play_voice("horn_attack")
 	return order_voice_last
+
+## РАБОЧИЕ ПОСЛАНЫ СТРОИТЬ/ЧИНИТЬ (письмо 12.11.2026): щелчок «клац» на
+## каждый приказ, голос «Come on!» — у каждого третьего (детерминированно,
+## счётчиком: стенды обязаны воспроизводиться). Возвращает true, если позван голос
+var _build_ack_n: int = 0
+var build_ack_voices: int = 0
+func worker_build_ack() -> bool:
+	play_ui("build_door")   # ТЗ 13.11.2026, п. 7 (был щелчок click_base)
+	_build_ack_n += 1
+	if _build_ack_n % 3 != 0:
+		return false
+	build_ack_voices += 1
+	play_voice("worker_build")
+	return true
 
 ## Открыто ли окно клича (стенды и order_voice)
 func war_cry_ready() -> bool:
@@ -1646,6 +1824,8 @@ func all_asset_paths() -> PackedStringArray:
 	add.call(AMBIENCE_RIVER)
 	add.call(MARCH_WALK_LOOP)
 	add.call(MARCH_RUN_LOOP)
+	add.call(GALLOP_HERD_LOOP)
+	add.call(GALLOP_LONE_LOOP)
 	for k in UI_BANK:
 		add.call(ui_path(String(UI_BANK[k])))
 	for k in VOICE_BANK:
@@ -1765,6 +1945,7 @@ func march_stop_all() -> void:
 		_march_kill(int((t as Dictionary)["voice"]))
 	_march_tail.clear()
 	march_voices_used = 0
+	gallop_stop_all()   # галоп конницы — тот же жизненный цикл
 
 ## ── ДОЛЯ ГРОМКОСТИ ПО НАЗЕМНОМУ РАССТОЯНИЮ ОТ ФОКУСА ─────────────────────
 ## Окно в метрах (см. MARCH_FULL_RADIUS / MARCH_FADE_RADIUS), внешняя граница
@@ -2041,6 +2222,409 @@ func _march_start(sid: int, idx: int, at: Vector3, kind: int,
 		"gain": gain0, "target": gain0}
 
 # ═════════════════════════════════════════════════════════════════════════════
+# ГАЛОП КОННИЦЫ (ТЗ 13.11.2026, озвучка лошадей)
+# ═════════════════════════════════════════════════════════════════════════════
+# До правки у всадников (horseman) и кабанов (goblin_rider) своего хода не
+# было: их отряды шли через _sweep_march_audio общим лупом ПЕХОТЫ (сапоги со
+# звоном доспехов). Теперь конница из марша изъята (GameManager зовёт
+# gallop_owns) и звучит здесь — ПАРАЛЛЕЛЬНО маршу и по его же принципам:
+#   • источник — ОТРЯД (среднее выборки до GALLOP_PROBE_MAX бойцов), опрос
+#     раз в GALLOP_SWEEP_SEC, а не событиями «пошёл/встал» (разбор у марша);
+#   • голос — ближайшему к ФОКУСУ отряду В СВОЁМ РОДЕ: один «табун» (HERD,
+#     pwlpl) и один «одиночка/отход» (LONE, dragon studio) — как шаг и бег;
+#   • окно от фокуса, зум, туман, плавный вход/выход и запас удержания —
+#     ТЕ ЖЕ функции, что у марша (_march_gain_at, march_zoom_gain,
+#     _audible_at, MARCH_FADE_IN/OUT, MARCH_KEEP_BIAS);
+#   • затухания по дистанции нет (ATTENUATION_DISABLED), панорама — 3D.
+# Пул свой и лежит под узлом «Gallop»: пулы марша и боя не тронуты.
+#
+# ── ЦЕЛЬНЫЙ ЛУП ПРОТИВ ТРЁХ НАЛОЖЕНИЙ (ручка perf_config.cav_gallop_audio) ──
+# Замер огибающей по 50 мс окнам и спектра (qa_audio_env/cav_slice.py, PCM
+# снят Decode.gd): цельный pwlpl — σ огибающей 6.1 дБ, 3.8 % окон с провалом
+# глубже 10 дБ (отдельные удары копыт, луп 7.9 с слышен повтором); три слоя
+# со сдвигом фазы на треть и питчем 1.00/0.94/1.06 — σ 3.3 дБ, провалов 0 %,
+# суммарный RMS ровно как у одного слоя при −4.77 дБ на слой (−23.7 против
+# −23.8: сумма НЕКОГЕРЕНТНА, гребёнки нет), центроид 398 → 355 Гц, верх
+# 2-8 кГц −1.6 дБ (переходы копыт чуть мягче). Режим 2 — «топот массы»,
+# режим 1 — цельный луп (ударнее, но с дырами), 0 — конница снова с маршем
+# пехоты. По умолчанию 2: заказ «плотнее», бюджет громкости тот же
+const GALLOP_HERD_LOOP := DIR_SFX + "cav_gallop_herd.wav"
+const GALLOP_LONE_LOOP := DIR_SFX + "cav_gallop_lone.wav"
+const CAV_SQUAD_TYPES := {"horseman": true, "goblin_rider": true}
+## Клич «Charge!» — только всадники ЛЮДЕЙ (игрок и красный), не кабаны орды:
+## у тех свои гоблинские грюнты на ход и удар, человеческий голос им не дан
+const CAV_CRY_TYPES := {"horseman": true}
+enum Gallop { NONE = 0, HERD = 1, LONE = 2 }
+const GALLOP_LAYERS := 3
+const GALLOP_LAYER_PITCH := [1.0, 0.94, 1.06]
+const GALLOP_LAYER_PHASE := [0.0, 0.333, 0.667]
+## ГРОМКОСТЬ ВЫВЕДЕНА ИЗ ЗАМЕРА, А НЕ НА СЛУХ: эффективный RMS (файл +
+## volume_db) бега пехоты −39.1 дБ (−25.0 −14.1), шага −39.8; табун −23.8 дБ
+## в файле → −17.2 даёт −41.0, на 1.9 дБ тише бега («чуть тише, не глушить
+## бой»); у слоёв −4.77 дБ (√3) — сумма та же −41.0
+const GALLOP_HERD_DB := -17.2
+const GALLOP_LAYER_DB := GALLOP_HERD_DB - 4.77
+## Одиночка/отход: RMS файла −27.6 дБ (удары с тишиной между) → −45.6 дБ,
+## на 4.6 дБ тише табуна — «приглушённо и атмосферно»
+const GALLOP_LONE_DB := -18.0
+## Разгон (is_charging у кого-то из выборки): +2.5 дБ (замер qa_cav_audio G5:
+## −38.5 дБ против бега пехоты −39.3 — разгон вровень с бегом, а не поверх
+## боя; +3 давали +1.3 дБ к бегу) и галоп на 8 % чаще
+const GALLOP_CHARGE_DB := 2.5
+const GALLOP_CHARGE_PITCH := 1.08
+## Столько живых и меньше — уже не табун, а остатки (одиночный луп)
+const GALLOP_LONE_MAX := 3
+const GALLOP_SWEEP_SEC := 0.25
+const GALLOP_PROBE_MAX := 8
+## Табун (до трёх слоёв) + одиночка, и столько же под хвосты затухания
+const GALLOP_POOL_SIZE := 2 * (GALLOP_LAYERS + 1)
+
+var _gallop_root: Node = null
+var _gallop_pool: Array = []      # AudioStreamPlayer3D под узлом «Gallop»
+var _gallop_free: Array = []
+## род (Gallop) → {"sid", "players", "gain", "target", "charge", "layers", "base"}
+var _gallop: Dictionary = {}
+## Голоса, досушивающие затухание: {"players", "gain", "base"}
+var _gallop_tail: Array = []
+var _gallop_sweep_t: float = 0.0
+var _gallop_chg: Dictionary = {}  # sid → был ли разгон на прошлом обходе
+## Стендам: последний обход, число обходов, сколько кличей позвано/прозвучало
+var gallop_last: Array = []
+var gallop_reports: int = 0
+var cav_cry_calls: int = 0
+var cav_cries: int = 0
+
+## Режим галопа: 0 — конница звучит маршем пехоты, 1 — цельный луп, 2 — слои
+func gallop_mode() -> int:
+	return int(_SysM.cav_gallop_audio)
+
+## Звучит ли род отряда галопом (тогда марш пехоты его пропускает)
+func gallop_owns(squad_type: String) -> bool:
+	return int(_SysM.cav_gallop_audio) > 0 and CAV_SQUAD_TYPES.has(squad_type)
+
+func _build_gallop_pool() -> void:
+	_gallop_root = Node.new()
+	_gallop_root.name = "Gallop"
+	add_child(_gallop_root)
+	for _i in range(GALLOP_POOL_SIZE):
+		var p := AudioStreamPlayer3D.new()
+		p.bus = "SFX"
+		p.max_distance = 0.0
+		p.unit_size = MARCH_UNIT_SIZE
+		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+		_open_filter(p)
+		_gallop_root.add_child(p)
+		_gallop_pool.append(p)
+		_gallop_free.append(_gallop_pool.size() - 1)
+	_gallop_stream(Gallop.HERD)
+	_gallop_stream(Gallop.LONE)
+
+## Луп рода. WAV зацикливается по всей длине: шов вплавлен при нарезке
+## (табун — кроссфейд 0.25 с, одиночка — разрез в паузе между скачками)
+func _gallop_stream(kind: int) -> AudioStream:
+	var s: AudioStream = _stream(GALLOP_LONE_LOOP if kind == Gallop.LONE else GALLOP_HERD_LOOP)
+	if s is AudioStreamWAV:
+		var w := s as AudioStreamWAV
+		if w.loop_mode != AudioStreamWAV.LOOP_FORWARD:
+			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			w.loop_begin = 0
+			w.loop_end = int(round(w.get_length() * float(w.mix_rate)))
+	return s
+
+func _gallop_layers_for(kind: int) -> int:
+	return GALLOP_LAYERS if kind == Gallop.HERD and gallop_mode() >= 2 else 1
+
+func _gallop_pitch(kind: int, li: int, charge: bool, layers: int) -> float:
+	var pt: float = float(GALLOP_LAYER_PITCH[li]) if layers > 1 else 1.0
+	if charge and kind == Gallop.HERD:
+		pt *= GALLOP_CHARGE_PITCH
+	return pt
+
+func _gallop_apply(players: Array, base: float, gain: float) -> void:
+	var vdb: float = base + linear_to_db(maxf(gain, 0.0001))
+	for pi in players:
+		var p: AudioStreamPlayer3D = _gallop_pool[int(pi)]
+		if is_instance_valid(p):
+			p.volume_db = vdb
+
+func _gallop_kill(players: Array) -> void:
+	for pi in players:
+		var idx: int = int(pi)
+		var p: AudioStreamPlayer3D = _gallop_pool[idx]
+		if is_instance_valid(p):
+			p.stop()
+		if not (idx in _gallop_free):
+			_gallop_free.append(idx)
+
+## Род потерял отряд — голос гаснет затуханием, а не stop() (разбор у марша)
+func _gallop_release(kind: int) -> void:
+	var rv: Variant = _gallop.get(kind)
+	if rv == null:
+		return
+	var rec: Dictionary = rv
+	_gallop_tail.append({"players": rec["players"], "gain": float(rec["gain"]),
+		"base": float(rec["base"])})
+	_gallop.erase(kind)
+
+func gallop_stop_all() -> void:
+	for k in _gallop.keys():
+		_gallop_kill((_gallop[k] as Dictionary)["players"])
+	_gallop.clear()
+	for t in _gallop_tail:
+		_gallop_kill((t as Dictionary)["players"])
+	_gallop_tail.clear()
+	_gallop_chg.clear()
+
+## Сколько голосов галопа звучит сейчас (стендам)
+func gallop_voices_used() -> int:
+	var n: int = 0
+	for k in _gallop.keys():
+		n += ((_gallop[k] as Dictionary)["players"] as Array).size()
+	return n
+
+## Запись звучащего рода (стендам): {} — род молчит
+func gallop_voice(kind: int) -> Dictionary:
+	var rv: Variant = _gallop.get(kind)
+	return rv if rv != null else {}
+
+func _gallop_start(kind: int, sid: int, at: Vector3, charge: bool) -> bool:
+	var layers: int = _gallop_layers_for(kind)
+	if _gallop_free.size() < layers:
+		return false
+	var s: AudioStream = _gallop_stream(kind)
+	if s == null:
+		return false
+	var length: float = s.get_length()
+	var base: float = GALLOP_LONE_DB if kind == Gallop.LONE \
+		else (GALLOP_LAYER_DB if layers > 1 else GALLOP_HERD_DB)
+	var players: Array = []
+	for li in range(layers):
+		var idx: int = int(_gallop_free.pop_back())
+		players.append(idx)
+		var p: AudioStreamPlayer3D = _gallop_pool[idx]
+		p.stream = s
+		p.global_position = at
+		# Питч и громкость ЯВНО на каждый запуск: голоса переиспользуются
+		p.pitch_scale = _gallop_pitch(kind, li, charge, layers)
+		p.volume_db = base + linear_to_db(0.0001)
+		# Слой — со своей трети длины: копии одного файла не совпадают по фазе
+		p.play(float(GALLOP_LAYER_PHASE[li]) * length if layers > 1 else 0.0)
+	_gallop[kind] = {"sid": sid, "players": players, "gain": 0.0, "target": 0.0,
+		"charge": charge, "layers": layers, "base": base}
+	return true
+
+func _tick_gallop(delta: float) -> void:
+	for k in _gallop.keys():
+		var rec: Dictionary = _gallop[k]
+		var g: float = float(rec["gain"])
+		var want: float = float(rec["target"])
+		if not is_equal_approx(g, want):
+			var rate: float = (1.0 / MARCH_FADE_IN) if want > g else (1.0 / MARCH_FADE_OUT)
+			g = move_toward(g, want, rate * delta)
+			rec["gain"] = g
+			_gallop_apply(rec["players"], float(rec["base"]), g)
+	var i: int = _gallop_tail.size() - 1
+	while i >= 0:
+		var t: Dictionary = _gallop_tail[i]
+		var tg: float = maxf(float(t["gain"]) - delta / MARCH_FADE_OUT, 0.0)
+		t["gain"] = tg
+		_gallop_apply(t["players"], float(t["base"]), tg)
+		if tg <= 0.0:
+			_gallop_kill(t["players"])
+			_gallop_tail.remove_at(i)
+		i -= 1
+	_gallop_sweep_t -= delta
+	if _gallop_sweep_t <= 0.0:
+		_gallop_sweep_t = GALLOP_SWEEP_SEC
+		_sweep_gallop()
+
+## Обход отрядов конницы: кто идёт (MOVING, ATTACKING с целью дальше руки,
+## разгон), сколько живых, бежит ли (отход/паника). Состав — напрямую из
+## squads[sid]["members"], НЕ squad_members() (тот распускает пустые)
+func _sweep_gallop() -> void:
+	if not enabled or _gallop_pool.is_empty() or gallop_mode() <= 0:
+		for k in _gallop.keys():
+			_gallop_release(int(k))
+		gallop_last = []
+		return
+	var entries: Array = []
+	var seen: Dictionary = {}
+	var squads: Dictionary = GameManager.squads
+	for key in squads:
+		var sq: Dictionary = squads[key]
+		var tp: String = String(sq.get("type", ""))
+		if not CAV_SQUAD_TYPES.has(tp):
+			continue
+		var men: Array = sq["members"]
+		var n: int = men.size()
+		if n == 0:
+			continue
+		var stride: int = maxi(1, ceili(float(n) / float(GALLOP_PROBE_MAX)))
+		var probed := 0
+		var live := 0
+		var moving := 0
+		var charging := 0
+		var fleeing := 0
+		var cx := 0.0
+		var cz := 0.0
+		var i := 0
+		while i < n:
+			var m = men[i]
+			i += stride
+			if m == null or not is_instance_valid(m):
+				continue
+			probed += 1
+			var u := m as Unit
+			if u == null or u.is_dead():
+				continue
+			live += 1
+			var up: Vector3 = u.global_position
+			cx += up.x
+			cz += up.z
+			var afoot: bool = u.state == Unit.State.MOVING or u.is_charging
+			if not afoot and u.state == Unit.State.ATTACKING \
+					and u.attack_target != null and is_instance_valid(u.attack_target):
+				var tq: Vector3 = (u.attack_target as Node3D).global_position
+				var rr: float = u.reach()
+				afoot = (tq.x - up.x) * (tq.x - up.x) + (tq.z - up.z) * (tq.z - up.z) > rr * rr
+			if afoot:
+				moving += 1
+				if u.is_charging:
+					charging += 1
+				if u.retreating or u.is_panicked():
+					fleeing += 1
+		if live == 0:
+			continue
+		var sid: int = int(key)
+		seen[sid] = true
+		var at := Vector3(cx / float(live), 0.0, cz / float(live))
+		at.y = GameManager.get_terrain_height(at.x, at.z)
+		var chg: bool = charging > 0
+		var was: bool = bool(_gallop_chg.get(sid, false))
+		_gallop_chg[sid] = chg
+		if chg and not was:
+			_on_cav_charge_start(sid, tp, int(sq.get("faction", 0)), at)
+		if float(moving) < float(live) * 0.5:
+			continue
+		var live_est: int = int(round(float(n) * float(live) / float(maxi(probed, 1))))
+		var kind: int = Gallop.LONE if live_est <= GALLOP_LONE_MAX or fleeing * 2 > moving \
+			else Gallop.HERD
+		entries.append({"sid": sid, "at": at, "kind": kind, "charge": chg, "n": live_est})
+	for k2 in _gallop_chg.keys():
+		if not seen.has(k2):
+			_gallop_chg.erase(k2)
+	gallop_last = entries
+	_gallop_assign(entries)
+
+## Раздача: по голосу на род ближайшему к фокусу (с запасом удержания)
+func _gallop_assign(entries: Array) -> void:
+	gallop_reports += 1
+	var lp: Vector3 = march_focus()
+	var zoom: float = march_zoom_gain()
+	var far: float = minf(MARCH_MAX_DISTANCE, march_cutoff())
+	var best: Dictionary = {}
+	var best_k: Dictionary = {}
+	if zoom > 0.001:
+		for e in entries:
+			var d: Dictionary = e
+			var a: Vector3 = d["at"]
+			if not _audible_at(a):
+				continue
+			var dx: float = a.x - lp.x
+			var dz: float = a.z - lp.z
+			var r2: float = dx * dx + dz * dz
+			if r2 > far * far:
+				continue
+			var kind: int = int(d["kind"])
+			var key2: float = r2
+			var held: Variant = _gallop.get(kind)
+			if held != null and int((held as Dictionary)["sid"]) == int(d["sid"]):
+				key2 *= MARCH_KEEP_BIAS
+			if not best_k.has(kind) or key2 < float(best_k[kind]):
+				best_k[kind] = key2
+				d["gain"] = _march_gain_at(r2, far) * zoom
+				best[kind] = d
+	for kind in [Gallop.HERD, Gallop.LONE]:
+		var rv: Variant = _gallop.get(kind)
+		var want: Variant = best.get(kind)
+		if want == null:
+			if rv != null:
+				_gallop_release(kind)
+			continue
+		var e2: Dictionary = want
+		var sid2: int = int(e2["sid"])
+		var chg: bool = bool(e2["charge"])
+		var at2: Vector3 = e2["at"]
+		# Сменился отряд или режим (ручку крутят на живой сцене) — новый голос
+		if rv != null and (int((rv as Dictionary)["sid"]) != sid2
+				or int((rv as Dictionary)["layers"]) != _gallop_layers_for(kind)):
+			_gallop_release(kind)
+			rv = null
+		if rv == null:
+			if not _gallop_start(kind, sid2, at2, chg):
+				continue
+			rv = _gallop[kind]
+		var rec: Dictionary = rv
+		rec["target"] = float(e2["gain"]) * (db_to_linear(GALLOP_CHARGE_DB) if chg else 1.0)
+		var pl: Array = rec["players"]
+		for li in range(pl.size()):
+			var p: AudioStreamPlayer3D = _gallop_pool[int(pl[li])]
+			if is_instance_valid(p):
+				p.global_position = at2
+				if bool(rec["charge"]) != chg:
+					p.pitch_scale = _gallop_pitch(kind, li, chg, pl.size())
+		rec["charge"] = chg
+
+## ── КЛИЧ «CHARGE!» ──────────────────────────────────────────────────────
+## Три повода — приказ атаки ПКМ по врагу, начало рывка, столкновение — и ОДНО
+## окно отряда (SLOT_CAV_CRY): приказ, рывок и удар одного захода кричат раз
+func _cav_cry(sid: int, at: Vector3, chance: float) -> bool:
+	if not _SysM.cav_charge_cry:
+		return false
+	cav_cry_calls += 1
+	if squad_voice("cav_charge_cry", sid, at, chance, CAV_CRY_GAP, SLOT_CAV_CRY):
+		cav_cries += 1
+		return true
+	return false
+
+func _cav_cry_ok(squad_type: String, fac: int) -> bool:
+	return CAV_CRY_TYPES.has(squad_type) and fac != Constants.FACTION_GOBLIN
+
+func _on_cav_charge_start(sid: int, squad_type: String, fac: int, at: Vector3) -> void:
+	if _cav_cry_ok(squad_type, fac):
+		_cav_cry(sid, at, CAV_CRY_CHARGE_CHANCE)
+
+## Приказ атаки по врагу (SelectionManager, ПКМ): отряды приказа. Возвращает,
+## сколько кличей прозвучало
+func cav_attack_order(sids: Array) -> int:
+	var n: int = 0
+	for s in sids:
+		var sid: int = int(s)
+		var sv: Variant = GameManager.squads.get(sid)
+		if sv == null:
+			continue
+		var sq: Dictionary = sv
+		if not _cav_cry_ok(String(sq.get("type", "")), int(sq.get("faction", 0))):
+			continue
+		var c: Vector2 = GameManager.squad_centre_xz(sid)
+		if not c.is_finite():
+			continue
+		if _cav_cry(sid, Vector3(c.x, GameManager.get_terrain_height(c.x, c.y), c.y),
+				CAV_CRY_ORDER_CHANCE):
+			n += 1
+	return n
+
+## Столкновение отряда (GameManager._sweep_clash, первый контакт после
+## тишины): у конницы — удар массы копыт и, у людей, клич вперемешку
+func cav_clash(sid: int, squad_type: String, fac: int, at: Vector3) -> void:
+	if not CAV_SQUAD_TYPES.has(squad_type):
+		return
+	if gallop_mode() > 0:
+		squad_voice("cav_gallop_burst", sid, at, 1.0, CAV_BURST_GAP, SLOT_CAV_GALLOP)
+	if _cav_cry_ok(squad_type, fac):
+		_cav_cry(sid, at, CAV_CRY_CLASH_CHANCE)
+
+# ═════════════════════════════════════════════════════════════════════════════
 # ЦЕПОЧКА РЕПЛИК: СНАЧАЛА РОГ, ПОТОМ КЛИЧ
 # ═════════════════════════════════════════════════════════════════════════════
 # Заказ владельца: приказ атаки большой армией — это РОГ, а следом клич «Go!».
@@ -2312,11 +2896,15 @@ func _bell_stream(id: String) -> AudioStream:
 	var sec: float = 2.6
 	var atk: float = 0.012
 	if id == BELL_ID:
-		var f0: float = 196.0
-		parts = [[f0 * 0.5, 0.55, 0.9, 0.0], [f0, 0.80, 1.4, 0.0],
-			[f0 * 1.0068, 0.35, 1.4, 0.0], [f0 * 1.2, 0.42, 2.0, 0.0],
-			[f0 * 1.5, 0.30, 2.8, 0.0], [f0 * 2.0, 0.26, 3.6, 0.0],
-			[f0 * 2.5, 0.12, 5.5, 0.0], [f0 * 3.0, 0.08, 7.0, 0.0]]
+		# ТЗ 02.11.2026: на октаву выше (196 → 392 Гц) и звонче — гул снизу
+		# притушен, верхние парциали колокола (×2.76, ×4.07, ×5.4) усилены и
+		# гаснут медленнее: звон прорезает шум боя и добычи
+		var f0: float = 392.0
+		parts = [[f0 * 0.5, 0.28, 1.1, 0.0], [f0, 0.80, 1.3, 0.0],
+			[f0 * 1.0068, 0.35, 1.3, 0.0], [f0 * 1.2, 0.40, 1.8, 0.0],
+			[f0 * 1.5, 0.34, 2.3, 0.0], [f0 * 2.0, 0.38, 2.7, 0.0],
+			[f0 * 2.76, 0.24, 3.8, 0.0], [f0 * 4.07, 0.13, 5.5, 0.0],
+			[f0 * 5.4, 0.07, 8.0, 0.0]]
 	elif id == TARGET_CONFIRM_ID:
 		sec = 0.30
 		atk = 0.006
@@ -2415,6 +3003,168 @@ func _screech_stream() -> AudioStream:
 	_proc_clicks[BOSS_SCREECH_ID] = w
 	return w
 
+## ЗВУКИ МАРКЕРОВ (ТЗ 03.11.2026, третье письмо). Меч — мягкий «блюп»:
+## синус, скользящий 420 → 760 Гц за 0.11 с, с октавой выше на треть громкости
+## и плавной атакой (мультяшно, без щелчка). Щит — «тук» по дереву: 230 Гц с
+## быстрым спадом и низкий хвост 120 Гц. Детерминированно, без randf
+func _marker_stream(id: String) -> AudioStream:
+	var have: Variant = _proc_clicks.get(id)
+	if have != null:
+		return have
+	var hz: int = 22050
+	var sword: bool = id == MARKER_SWORD_ID
+	var sec: float = 0.16 if sword else 0.20
+	var n: int = int(float(hz) * sec)
+	var data := PackedByteArray()
+	data.resize(n * 4)
+	var ph := 0.0
+	var ph2 := 0.0
+	for i in range(n):
+		var t: float = float(i) / float(hz)
+		var v: float
+		if sword:
+			var f: float = 420.0 + 340.0 * minf(t / 0.11, 1.0)
+			ph += TAU * f / float(hz)
+			var env: float = minf(t / 0.012, 1.0) * exp(-14.0 * t)
+			v = (sin(ph) + 0.33 * sin(ph * 2.0)) * env * 0.55
+		else:
+			ph += TAU * 230.0 / float(hz)
+			ph2 += TAU * 120.0 / float(hz)
+			var e1: float = minf(t / 0.002, 1.0) * exp(-38.0 * t)
+			var e2: float = minf(t / 0.006, 1.0) * exp(-12.0 * t)
+			v = (sin(ph) * e1 * 0.7 + sin(ph2) * e2 * 0.45 + sin(ph * 2.7) * e1 * 0.15) * 0.7
+		var q: int = clampi(int(v * 32767.0), -32767, 32767)
+		data.encode_s16(i * 4, q)
+		data.encode_s16(i * 4 + 2, q)
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = hz
+	w.stereo = true
+	w.data = data
+	_proc_clicks[id] = w
+	return w
+
+## ── ЗВОН КЛИНКОВ: ПОДТВЕРЖДЕНИЕ [A] (ТЗ 04.11.2026) ───────────────────────
+## Два коротких металлических касания (второе через 45 мс, выше), под ними —
+## тот же низкий удар 140 Гц, что у взвода режима: «шинк-шинк» на «бум».
+## Негармонические доли 1.9/3.1/4.6 кГц — металл, а не колокол; шум
+## детерминированный (хэш, не randf — общий поток жребиев не трогается)
+func _am_go_stream() -> AudioStream:
+	var have: Variant = _proc_clicks.get(AM_GO_ID)
+	if have != null:
+		return have
+	var hz: int = 22050
+	var sec: float = 0.30
+	var n: int = int(float(hz) * sec)
+	var lag: int = int(0.007 * float(hz))
+	var mono := PackedFloat32Array()
+	mono.resize(n)
+	var hits: Array = [[0.0, 1.0, 1.0], [0.045, 1.22, 0.75]]
+	for i in range(n):
+		var t: float = float(i) / float(hz)
+		var v: float = 0.0
+		for h in hits:
+			var t0: float = float(h[0])
+			if t < t0:
+				continue
+			var tt: float = t - t0
+			var f: float = float(h[1])
+			var amp: float = float(h[2])
+			var env: float = minf(tt / 0.0015, 1.0) * exp(-38.0 * tt)
+			v += amp * env * (sin(TAU * 1900.0 * f * tt) * 0.45
+				+ sin(TAU * 3100.0 * f * tt) * 0.30 + sin(TAU * 4600.0 * f * tt) * 0.18)
+			var hsh: int = ((i + int(t0 * 1000.0)) * 1103515245 + 12345) & 0x7FFFFFFF
+			v += amp * (float(hsh % 2001) / 1000.0 - 1.0) * exp(-600.0 * tt) * 0.35
+		var eb: float = minf(t / 0.004, 1.0) * exp(-20.0 * t)
+		v += (sin(TAU * 140.0 * t) + 0.45 * sin(TAU * 210.0 * t)) * eb * 0.55
+		mono[i] = v * 0.55
+	var data := PackedByteArray()
+	data.resize(n * 4)
+	for i in range(n):
+		var l: float = mono[i]
+		var r: float = mono[i - lag] if i >= lag else 0.0
+		data.encode_s16(i * 4, clampi(int(l * 32767.0), -32767, 32767))
+		data.encode_s16(i * 4 + 2, clampi(int(r * 32767.0), -32767, 32767))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = hz
+	w.stereo = true
+	w.data = data
+	_proc_clicks[AM_GO_ID] = w
+	return w
+
+## ── БАЛЛИСТА: СПУСК И УДАР (ТЗ 05.11.2026, второе письмо, п. 8) ───────────
+## Сэмпла тяжёлого арбалета нет, а питч лука вниз звучит «резиной». Синтез
+## моно (3D-голос сам даёт панораму), шум — детерминированный хэш (общий поток
+## жребиев не трогается):
+##   спуск — сухой хлёст (шум под фильтром 1.6 кГц, 15 мс), гул тетивы
+##           150 → 118 Гц с обертонами, глухой «тук» станины 88 → 58 Гц и
+##           свист уходящего болта (полосовой шум 0.06-0.4 с);
+##   удар  — низкий удар в грунт 56 → 38 Гц, хруст (шум под 900 Гц), треск
+##           дерева (верх шума, 8 мс) и гул земли (шум под 240 Гц)
+func _ballista_stream(id: String) -> AudioStream:
+	var have: Variant = _proc_clicks.get(id)
+	if have != null:
+		return have
+	var hz: int = 22050
+	var shot: bool = id == BALLISTA_SHOT_ID
+	var sec: float = 0.62 if shot else 0.55
+	var n: int = int(float(hz) * sec)
+	var mono := PackedFloat32Array()
+	mono.resize(n)
+	var dt: float = 1.0 / float(hz)
+	var lp1 := 0.0     # фильтр хлёста / хруста
+	var lp2 := 0.0     # фильтр свиста / гула земли
+	var lp3 := 0.0     # второй полюс для полосы свиста
+	var ph_a := 0.0
+	var ph_b := 0.0
+	var peak := 0.0
+	for i in range(n):
+		var t: float = float(i) * dt
+		var hsh: int = (i * 1103515245 + 12345) & 0x7FFFFFFF
+		var noise: float = float(hsh % 2001) / 1000.0 - 1.0
+		var v := 0.0
+		if shot:
+			lp1 += (noise - lp1) * 0.36
+			v += lp1 * exp(-65.0 * t) * 0.9
+			var f_str: float = lerpf(150.0, 118.0, minf(t / 0.30, 1.0))
+			ph_a += TAU * f_str * dt
+			var twang: float = sin(ph_a) + 0.5 * sin(2.0 * ph_a + 0.3) + 0.28 * sin(3.0 * ph_a + 0.7)
+			v += twang * minf(t / 0.002, 1.0) * exp(-8.5 * t) * 0.34
+			var f_th: float = lerpf(88.0, 58.0, minf(t / 0.12, 1.0))
+			ph_b += TAU * f_th * dt
+			v += sin(ph_b) * minf(t / 0.003, 1.0) * exp(-17.0 * t) * 0.75
+			lp2 += (noise - lp2) * 0.22
+			lp3 += (lp2 - lp3) * 0.22
+			var band: float = lp2 - lp3
+			var wt: float = clampf((t - 0.06) / 0.34, 0.0, 1.0)
+			v += band * sin(PI * wt) * 0.55
+		else:
+			var f_th2: float = lerpf(56.0, 38.0, minf(t / 0.20, 1.0))
+			ph_b += TAU * f_th2 * dt
+			v += sin(ph_b) * minf(t / 0.002, 1.0) * exp(-12.0 * t) * 0.95
+			lp1 += (noise - lp1) * 0.22
+			v += lp1 * exp(-24.0 * t) * 0.7
+			v += (noise - lp1) * exp(-130.0 * t) * 0.45
+			lp2 += (noise - lp2) * 0.065
+			v += lp2 * minf(t / 0.01, 1.0) * exp(-6.5 * t) * 0.9
+		mono[i] = v
+		peak = maxf(peak, absf(v))
+	var g: float = 0.85 / maxf(peak, 0.001)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in range(n):
+		# Хвост в ноль на последних 10 мс — без щелчка обрыва
+		var fade: float = clampf(float(n - i) / (0.010 * float(hz)), 0.0, 1.0)
+		data.encode_s16(i * 2, clampi(int(mono[i] * g * fade * 32767.0), -32767, 32767))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = hz
+	w.stereo = false
+	w.data = data
+	_proc_clicks[id] = w
+	return w
+
 func _proc_click_stream(id: String) -> AudioStream:
 	var have: Variant = _proc_clicks.get(id)
 	if have != null:
@@ -2479,12 +3229,18 @@ func _stream(path: String) -> AudioStream:
 			return _order_click_stream()
 		if path == ATTACK_CLICK_ID or path == MENU_CLOSE_ID:
 			return _proc_click_stream(path)
+		if path == AM_GO_ID:
+			return _am_go_stream()
 		if path == HEAL_POTION_ID:
 			return _heal_potion_stream()
 		if path == BELL_ID or path == TARGET_CONFIRM_ID or path == BANNER_READY_ID:
 			return _bell_stream(path)
 		if path == BOSS_SCREECH_ID:
 			return _screech_stream()
+		if path == MARKER_SWORD_ID or path == MARKER_SHIELD_ID:
+			return _marker_stream(path)
+		if path == BALLISTA_SHOT_ID or path == BALLISTA_HIT_ID:
+			return _ballista_stream(path)
 		return null
 	if _streams.has(path):
 		return _streams[path]
@@ -2672,7 +3428,12 @@ func play_3d(cat: String, at: Vector3) -> bool:
 	# Ставится БЕЗУСЛОВНО на каждый запуск: голоса переиспользуются из пула, и
 	# без явной записи следующий звук унаследовал бы чужую расстройку
 	var pr: Array = lim.get("pitch", DEFAULT_PITCH_RANGE)
-	voice.pitch_scale = randf_range(float(pr[0]), float(pr[1]))
+	# rng_pitch (кавалерия, 13.11.2026): новые категории берут расстройку из
+	# rng — общий поток партии не сдвигается их появлением
+	if bool(lim.get("rng_pitch", false)):
+		voice.pitch_scale = rng.randf_range(float(pr[0]), float(pr[1]))
+	else:
+		voice.pitch_scale = randf_range(float(pr[0]), float(pr[1]))
 	if _clash_until_ms > 0 and Time.get_ticks_msec() < _clash_until_ms:
 		voice.pitch_scale *= CLASH_PITCH
 	voice.play()
@@ -2887,6 +3648,10 @@ func set_paused(on: bool) -> void:
 		var v2: AudioStreamPlayer3D = p2
 		if v2 != null and is_instance_valid(v2):
 			v2.stream_paused = on
+	for p4 in _gallop_pool:
+		var v4: AudioStreamPlayer3D = p4
+		if v4 != null and is_instance_valid(v4):
+			v4.stream_paused = on
 	for p3 in _voice_pool:
 		var v3: AudioStreamPlayer = p3
 		if v3 != null and is_instance_valid(v3):
@@ -2951,7 +3716,16 @@ func _sweep_voices() -> void:
 			_pool_cat[i] = ""
 			_free_voices.append(i)
 
+## Замер подсистемы (perf_config.sys_meter, зонд qa_log_1103): одна проверка bool
 func _process(delta: float) -> void:
+	if not _SysM.sys_meter:
+		_process_sysm(delta)
+		return
+	var _t0: int = Time.get_ticks_usec()
+	_process_sysm(delta)
+	_SysM.sys_add("audio", Time.get_ticks_usec() - _t0)
+
+func _process_sysm(delta: float) -> void:
 	# На звуковой паузе крутить нечего: голоса заморожены, а таймер подмешивания
 	# темы не должен «пройти» мимо игрока, пока тот стоит на паузе
 	if _audio_paused:
@@ -2960,6 +3734,7 @@ func _process(delta: float) -> void:
 	# ПОСЛЕ проверки паузы — на паузе голоса заморожены, и досушивать хвост
 	# нечему; он досохнет, когда паузу снимут
 	_tick_march(delta)
+	_tick_gallop(delta)   # галоп конницы (ТЗ 13.11.2026)
 	_tick_voice_clips()
 	_tick_river(delta)
 	# Очередь реплик (рог -> клич, см. play_voice_chain). ПОСЛЕ проверки паузы:
@@ -3032,12 +3807,13 @@ func river_gain() -> float:
 ## Очередной трек плейлиста. Пропускает отсутствующие файлы, чтобы один
 ## недостающий не останавливал музыку на всю партию
 func _next_music_stream() -> AudioStream:
-	var n: int = MUSIC_PLAYLIST.size()
+	var n: int = MUSIC_ROTATION.size()
 	for _i in range(n):
-		var path: String = String(MUSIC_PLAYLIST[_music_track % n])
+		var path: String = String(MUSIC_ROTATION[_music_track % n])
 		_music_track = (_music_track + 1) % n
 		var st: AudioStream = _stream(path)
 		if st != null:
+			_music_gain_db = float(MUSIC_TRACK_DB.get(path, 0.0))
 			return st
 	return null
 
@@ -3067,7 +3843,7 @@ func _start_music_swell() -> void:
 
 func _apply_fade() -> void:
 	# Тише эмбиента: тема подмешивается фоном, а не забивает лес
-	_music.volume_db = MUSIC_UNDER_DB + linear_to_db(maxf(_fade, 0.0001))
+	_music.volume_db = MUSIC_UNDER_DB + _music_gain_db + linear_to_db(maxf(_fade, 0.0001))
 
 ## Сколько секунд осталось до следующего подмешивания (для стендов)
 func seconds_to_music() -> float:

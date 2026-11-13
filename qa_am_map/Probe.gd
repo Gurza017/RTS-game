@@ -195,6 +195,14 @@ func _march(squads: Array, start: Vector3, dest: Vector3, max_sec: float, tag: S
 		start_c.append(_centre(squads[i]))
 		along_hi[i] = -INF
 	var gap_max := 0.0
+	# Разрыв только между РУКОПАШНЫМИ отрядами: под am_archer_hold_fire
+	# (ТЗ 03.11.2026) стрелки встают на дистанции огня, пока пехота идёт
+	# дальше, — отставание стрелков заказано, а не сбой колонны
+	var gap_melee := 0.0
+	var gap_note := ""
+	var is_archer: Array = []
+	for i in range(n):
+		is_archer.append(_kind(squads[i]) == "archer")
 	var freeze_t: Dictionary = {}   # archer -> сек подряд без цели при враге в дальности
 	var frozen: Dictionary = {}     # archer -> true, если замирал дольше FREEZE_SEC
 	var arrows0: int = GameManager.arrows_fired
@@ -205,6 +213,7 @@ func _march(squads: Array, start: Vector3, dest: Vector3, max_sec: float, tag: S
 		await pframes(SAMPLE_FRAMES)
 		t += dt
 		var alongs: Array = []
+		var alongs_m: Array = []
 		for i in range(n):
 			var c: Vector3 = _centre(squads[i])
 			if c == Vector3.INF:
@@ -221,6 +230,10 @@ func _march(squads: Array, start: Vector3, dest: Vector3, max_sec: float, tag: S
 			else:
 				back_max[i] = maxf(back_max[i], along_hi[i] - along)
 			alongs.append(along)
+			# Остаток отряда (меньше четверти штата) — не колонна: добитый до
+			# двух бойцов отряд стоит там, где его догнали
+			if not is_archer[i] and _alive(squads[i]).size() * 4 >= squads[i].size():
+				alongs_m.append(along)
 			var strag := 0
 			for m in _alive(squads[i]):
 				var mu := m as Unit
@@ -239,23 +252,40 @@ func _march(squads: Array, start: Vector3, dest: Vector3, max_sec: float, tag: S
 			alongs.sort()
 			for j in range(1, alongs.size()):
 				gap_max = maxf(gap_max, float(alongs[j]) - float(alongs[j - 1]))
+		if alongs_m.size() >= 2:
+			alongs_m.sort()
+			for j in range(1, alongs_m.size()):
+				if float(alongs_m[j]) - float(alongs_m[j - 1]) > gap_melee:
+					gap_melee = float(alongs_m[j]) - float(alongs_m[j - 1])
+					gap_note = "t=%.0f продвижения пехоты %s" % [t, str(alongs_m)]
 		if _am_count(squads) == 0:
 			arrived_all = true
 			break
 	var out := {
-		"t": t, "arrived": arrived_all, "gap": gap_max,
+		"t": t, "arrived": arrived_all, "gap": gap_max, "gap_melee": gap_melee,
 		"lat": lat_max, "back": back_max, "strag": strag_max,
 		"frozen": frozen.size(), "arrows": GameManager.arrows_fired - arrows0,
 		"am_left": _am_count(squads),
 	}
-	print("  [%s] %.0f с, режим снят у всех: %s, разрыв колонны макс %.1f м, стрел %d, замерших стрелков %d" % [
-		tag, t, str(arrived_all), gap_max, out["arrows"], out["frozen"]])
+	print("  [%s] %.0f с, режим снят у всех: %s, разрыв колонны макс %.1f м (между пехотой %.1f), стрел %d, замерших стрелков %d" % [
+		tag, t, str(arrived_all), gap_max, gap_melee, out["arrows"], out["frozen"]])
+	if gap_note != "":
+		print("    пик разрыва пехоты: %s" % gap_note)
 	for i in range(n):
 		var c: Vector3 = _centre(squads[i])
 		print("    отряд %d (%s): увод %+.1f м, откат %.1f м, отставших макс %d, до точки %.1f м, стойка %s, живых %d" % [
 			i, _kind(squads[i]), lat_max[i] * lat_sign[i], back_max[i], strag_max[i],
 			(c.distance_to(dest) if c != Vector3.INF else -1.0), _stance_of(squads[i]), _alive(squads[i]).size()])
 	return out
+
+## Разрыв колонны для вердикта: под am_archer_hold_fire стрелки законно
+## стоят на дистанции огня, пока пехота идёт дальше (ТЗ 03.11.2026, п. 2) —
+## одной массой обязана идти ПЕХОТА; без ручки — вся армия, как в ТЗ 28.10
+func _gap_of(m: Dictionary) -> float:
+	return float(m["gap_melee"]) if _Opt.am_archer_hold_fire else float(m["gap"])
+
+func _gap_note(m: Dictionary) -> String:
+	return " между пехотой (стрелки на дистанции огня, всего %.1f)" % float(m["gap"]) if _Opt.am_archer_hold_fire else ""
 
 func _kind(men: Array) -> String:
 	var a: Array = _alive(men)
@@ -412,7 +442,7 @@ func _case_c() -> void:
 	print("  дорог от центра группы: %d, подходов стрелков: %d" % [GameManager.am_group_legs, _cmd().get("archer_standoffs")])
 	var gob1: int = _count_alive(G, vc, 60.0)
 	print("  гоблинов у лагеря: %d → %d" % [gob0, gob1])
-	verdict("C1 армия идёт одной массой", float(m["gap"]) <= GROUP_GAP_MAX, "разрыв %.1f м" % float(m["gap"]))
+	verdict("C1 армия идёт одной массой", _gap_of(m) <= GROUP_GAP_MAX, "разрыв %.1f м%s" % [_gap_of(m), _gap_note(m)])
 	# Фланги армии в 56 м шириной огибают лес вокруг лагеря — допуск шире
 	verdict("C2 отряды не уходят вбок", _max_of(m["lat"]) <= 24.0, "макс увод %.1f м" % _max_of(m["lat"]))
 	verdict("C3 стрелки не замирают", int(m["frozen"]) == 0, "замерших %d" % int(m["frozen"]))
@@ -446,7 +476,7 @@ func _case_d() -> void:
 	_attack_move(squads, eb)
 	var m: Dictionary = await _march(squads, start, eb, 200.0, "D")
 	print("  дорог от центра группы: %d, подходов стрелков: %d" % [GameManager.am_group_legs, _cmd().get("archer_standoffs")])
-	verdict("D1 армия идёт одной массой", float(m["gap"]) <= GROUP_GAP_MAX, "разрыв %.1f м" % float(m["gap"]))
+	verdict("D1 армия идёт одной массой", _gap_of(m) <= GROUP_GAP_MAX, "разрыв %.1f м%s" % [_gap_of(m), _gap_note(m)])
 	verdict("D2 стрелки не замирают", int(m["frozen"]) == 0, "замерших %d" % int(m["frozen"]))
 	verdict("D3 стрелы летят", int(m["arrows"]) > 50, "стрел %d" % int(m["arrows"]))
 	verdict("D4 отряды не рассыпаны", _max_i(m["strag"]) <= 6, "отставших макс %d" % _max_i(m["strag"]))

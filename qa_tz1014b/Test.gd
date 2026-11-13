@@ -284,7 +284,9 @@ func _d_phalanx() -> void:
 		var d_plain: float = sp3._strike_damage()
 		sp3.set_attack_target(rider)
 		var d_big: float = sp3._strike_damage()
-		verdict("D4 «Приём копья»: удар по коннице ×2.5", rider.giant_class() and absf(d_big - d_plain * 2.5) < 0.01,
+		# Множитель — из конфига (эскиз 02.11.2026: «300 % урона», было ×2.5)
+		var gm_k: float = 1.0 + float(_Forge.get_node("spearman_2d").get("bonus_giant_melee", 0.0))
+		verdict("D4 «Приём копья»: удар по коннице ×%.1f (конфиг)" % gm_k, rider.giant_class() and absf(d_big - d_plain * gm_k) < 0.01,
 			"%.1f → %.1f" % [d_plain, d_big])
 		sp3.set_attack_target(null)
 		rider.queue_free()

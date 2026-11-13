@@ -56,6 +56,9 @@ const BUILDING_SPRITES := {
 	# ТЗ 27.10.2026: свои рисунки — tools/make_market_art.py
 	"market":     "Market",
 	"storehouse": "Storehouse",
+	# ТЗ 09.11.2026 (второе письмо): tools/make_new_building_art.py
+	"stable":         "Stable",
+	"siege_workshop": "SiegeWorkshop",
 }
 
 const _UNITS_ROOT     := "res://assets/factions/%s/units/%s Units/%s"
@@ -159,6 +162,36 @@ static var _edge_pan: bool = true
 ## truce_left отвечает нулём, GoblinAI._peace_sec — нулём, EnemyAI —
 ## AI_TRUCE_SEC = 0). Живёт на диске рядом с остальными ручками вида
 static var _armistice: bool = true
+## ── DEV SANDBOX (ТЗ 02.11.2026) ─────────────────────────────────────────────
+## Чекбокс «Режим тестирования / Dev Sandbox» в настройках: «Старт» грузит
+## чистую тестовую карту без экономики, построек, ИИ и таймеров
+## (scripts/sandbox/DevSandbox.gd). Хранится рядом с ручками вида
+static var _sandbox: bool = false
+## ── МАРКЕРЫ НАД ОТРЯДАМИ (ТЗ 03.11.2026, третье письмо) ────────────────────
+## Экспериментальный режим: над отрядом всплывают «+XP Level» со знаменем,
+## меч приказа атаки и щит защитной стойки (scripts/fx/FloatMarkers.gd).
+## Выключен по умолчанию — режим экспериментальный
+static var _float_markers: bool = false
+## ── ПЫЛЬ И ОГОНЬ (ТЗ 03.11.2026, четвёртое письмо) ───────────────────────────
+## Пыль из-под ног при ускорении, беге и марше толпой, огонь на повреждённых
+## постройках (scripts/fx/GroundFX.gd). Включены по умолчанию: заказ владельца
+## «не понравится — выключу»
+static var _dust_fx: bool = true
+static var _fire_fx: bool = true
+## ── БАЛЛИСТЫ НА БАШНЯХ (ТЗ 05.11.2026, второе письмо, п. 8) ──────────────
+## Выключено — кнопки установки нет, стоящие баллисты не стреляют и не видны
+static var _ballistae: bool = true
+## ── ИНДИКАТОРЫ СОСТОЯНИЙ (ТЗ 05.11.2026, второе письмо, п. 4) ──────────────
+## Постоянные значки над отрядами (scripts/fx/StateMarkers.gd): жёлтый «!» —
+## отряд после бегства идёт в замок, красный «?» — отряд застрял. Включены
+static var _state_markers: bool = true
+## ── ИГРА БЕЗ МОНАХА (ТЗ 09.11.2026, задача 1) ───────────────────────────────
+## Включено (умолчание) — монаха нет в партии вовсе: кнопки найма в замке нет,
+## вкладки кузницы нет, заказ отклоняется воротами Building.queue_unit, монахи
+## из сохранения не восстанавливаются, прогрев его VFX в Main пропускается.
+## Код Monk.gd не удалён — галочка снята, и монах возвращается со всеми
+## механиками. Читается вживую: смена в паузе действует на следующий заказ
+static var _no_monk: bool = true
 
 static func load_view_settings() -> void:
 	_view_loaded = true
@@ -168,12 +201,26 @@ static func load_view_settings() -> void:
 	_show_fps = bool(cfg.get_value("view", "show_fps", _show_fps))
 	_edge_pan = bool(cfg.get_value("view", "edge_pan", _edge_pan))
 	_armistice = bool(cfg.get_value("game", "armistice", _armistice))
+	_sandbox = bool(cfg.get_value("game", "sandbox", _sandbox))
+	_float_markers = bool(cfg.get_value("view", "float_markers", _float_markers))
+	_dust_fx = bool(cfg.get_value("view", "dust_fx", _dust_fx))
+	_fire_fx = bool(cfg.get_value("view", "fire_fx", _fire_fx))
+	_ballistae = bool(cfg.get_value("game", "ballistae", _ballistae))
+	_state_markers = bool(cfg.get_value("view", "state_markers", _state_markers))
+	_no_monk = bool(cfg.get_value("game", "no_monk", _no_monk))
 
 static func save_view_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("view", "show_fps", _show_fps)
 	cfg.set_value("view", "edge_pan", _edge_pan)
 	cfg.set_value("game", "armistice", _armistice)
+	cfg.set_value("game", "sandbox", _sandbox)
+	cfg.set_value("view", "float_markers", _float_markers)
+	cfg.set_value("view", "dust_fx", _dust_fx)
+	cfg.set_value("view", "fire_fx", _fire_fx)
+	cfg.set_value("game", "ballistae", _ballistae)
+	cfg.set_value("view", "state_markers", _state_markers)
+	cfg.set_value("game", "no_monk", _no_monk)
 	cfg.save(VIEW_CFG)
 
 ## Читатели ЛЕНИВО подхватывают файл: партия может запуститься и без меню
@@ -204,6 +251,129 @@ static func armistice() -> bool:
 static func set_armistice(on: bool) -> void:
 	_armistice = on
 	save_view_settings()
+
+static func sandbox() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _sandbox
+
+static func set_sandbox(on: bool) -> void:
+	_sandbox = on
+	save_view_settings()
+
+static func float_markers() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _float_markers
+
+static func set_float_markers(on: bool) -> void:
+	_float_markers = on
+	save_view_settings()
+
+static func dust_fx() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _dust_fx
+
+static func set_dust_fx(on: bool) -> void:
+	_dust_fx = on
+	save_view_settings()
+
+static func fire_fx() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _fire_fx
+
+static func set_fire_fx(on: bool) -> void:
+	_fire_fx = on
+	save_view_settings()
+
+static func ballistae() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _ballistae
+
+static func set_ballistae(on: bool) -> void:
+	_ballistae = on
+	save_view_settings()
+
+static func state_markers() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _state_markers
+
+static func set_state_markers(on: bool) -> void:
+	_state_markers = on
+	save_view_settings()
+
+## Играть без монаха (true — монаха в партии нет)
+static func no_monk() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _no_monk
+
+static func set_no_monk(on: bool) -> void:
+	_no_monk = on
+	save_view_settings()
+
+## Монах доступен в этой партии (обратная сторона no_monk — читать удобнее)
+static func monk_enabled() -> bool:
+	return not no_monk()
+
+## ═══════════════════════════════════════════════════════════════════════════
+## НОВЫЕ РОДА ВОЙСК (ТЗ 09.11.2026, задача 2): катапульта, всадник, двуручник
+## ═══════════════════════════════════════════════════════════════════════════
+## Ассеты лежат НЕ в «{Цвет} Units/<папка>», а в своём паке new units, где цвет
+## стоит в имени и папки, и файла: new units/Horseman/Horseman Animations/
+## Horseman_Blue/Horseman_Idle_Blue.png. Пак не перекладывается (его прислал
+## владелец, перерисовки придут в том же виде) — пути собираются здесь.
+## Ключ — unit_id: «папка пака», «префикс файлов», «папка портретов», «шаблон
+## портрета» (номер портрета по цвету — NEW_AVATAR_INDEX)
+const _NEW_UNITS_ROOT := "res://assets/factions/humans/units/new units/"
+const NEW_UNIT_ART := {
+	"horseman":  {"dir": "Horseman",  "prefix": "Horseman",
+		"avatar": "Horseman/Horseman Avatar/Horseman_Avatar_%02d.png"},
+	"swordsman": {"dir": "Swordsman", "prefix": "Swordsman",
+		"avatar": "Swordsman/Swordsman Avatar/Swordsman_Avatar_%d.png"},
+	"catapult":  {"dir": "Catapult",  "prefix": "Catapult",
+		"avatar": "Catapult/Catapult Avatar/Cataput_Avatar_%02d.png"},
+}
+## Номер портрета по цвету (сверено по палитре: 01 синий, 02 красный,
+## 03 жёлтый, 04 фиолетовый, 05 серо-синий «чёрный»)
+const NEW_AVATAR_INDEX := {"Blue": 1, "Red": 2, "Yellow": 3, "Purple": 4, "Black": 5}
+
+static func is_new_unit(unit_id: String) -> bool:
+	return NEW_UNIT_ART.has(unit_id)
+
+## Папка лент цвета: …/Horseman/Horseman Animations/Horseman_Blue
+static func new_unit_folder(unit_id: String, color: String) -> String:
+	var a: Variant = NEW_UNIT_ART.get(unit_id)
+	if a == null:
+		return ""
+	var d: Dictionary = a
+	var c: String = normalize_color(color)
+	return _NEW_UNITS_ROOT + "%s/%s Animations/%s_%s" % [d["dir"], d["prefix"], d["prefix"], c]
+
+## Имя файла ленты: anim — как в паке («Idle», «Run», «Attack», «FireStone»…)
+static func new_unit_sheet(unit_id: String, color: String, anim: String) -> String:
+	var a: Variant = NEW_UNIT_ART.get(unit_id)
+	if a == null:
+		return ""
+	return "%s_%s_%s.png" % [(a as Dictionary)["prefix"], anim, normalize_color(color)]
+
+## Портрет цвета стороны ("" — рода нет в паке)
+static func new_unit_avatar(unit_id: String, color: String) -> String:
+	var a: Variant = NEW_UNIT_ART.get(unit_id)
+	if a == null:
+		return ""
+	var idx: int = int(NEW_AVATAR_INDEX.get(normalize_color(color), 1))
+	return _NEW_UNITS_ROOT + String((a as Dictionary)["avatar"]) % idx
+
+## Лента каменного ядра катапульты (4 кадра по 128 px)
+const CATAPULT_STONE_SHEET := _NEW_UNITS_ROOT + "Catapult/Stone Projectile/Stone_Spinning.png"
+## Удар ядра: 6 кадров 256 px (камень → раскол → осколки) и лежащий камень 128 px
+const CATAPULT_IMPACT_SHEET := _NEW_UNITS_ROOT + "Catapult/Stone Projectile/Stone Projectile.png"
+const CATAPULT_STONE_IDLE := _NEW_UNITS_ROOT + "Catapult/Stone Projectile/Stone_Idle.png"
 
 ## ═══════════════════════════════════════════════════════════════════════════
 ## АВТОСОХРАНЕНИЕ (ТЗ 13.10.2026, письмо 7)

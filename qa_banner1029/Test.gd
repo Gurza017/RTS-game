@@ -148,8 +148,9 @@ func _block_a() -> void:
 	# трёх белых лычек (подробно — qa_pig_boss A11)
 	var bt: Texture2D = _BA.boss_texture()
 	# РАЗВОРОТ ТЗ 31.10.2026: орда и Свинобосс — зелёные знамёна
-	verdict("A6 знамя Свинобосса — зелёные язычки орды, ранг не ниже BOSS_BANNER_MIN_TIER",
-		bt == _BA.goblin_tongue_texture(_BA.BOSS_BANNER_MIN_TIER) and _green(bt) > 0,
+	# РАЗВОРОТ ТЗ 02.11.2026: рваный зелёный штандарт полководца (рисунок 29.10)
+	verdict("A6 знамя Свинобосса — рваный зелёный штандарт, ранг не ниже BOSS_BANNER_MIN_TIER",
+		bt == _BA.goblin_rag_texture(_BA.BOSS_BANNER_MIN_TIER, false, true) and _green(bt) > 0,
 		"зелёных %d" % _green(bt))
 	var sp: Array = _SB.spec(_UCfg.LEGEND_TIER, false, true, 0, 2)
 	verdict("A7 знамя легенды орды висит древком на бойце (сдвиг как у штандарта)",
@@ -200,8 +201,9 @@ func _block_c() -> void:
 	var victim = (GameManager.squads[foe]["members"] as Array)[0]
 	var p0: float = rm.pool
 	GameManager.credit_kills(sid, 10, victim)
-	verdict("C1 десять убийств — копилка +%.1f (вдвое медленнее прежнего)" % (10.0 * _RCfg.POOL_PER_KILL),
-		is_equal_approx(rm.pool - p0, 5.0) and is_equal_approx(_RCfg.POOL_PER_KILL, 0.5),
+	# Игроку копилка ×PLAYER_POOL_MULT (письмо 12.11.2026, +30 %)
+	verdict("C1 десять убийств — копилка +%.1f (половинная ставка × множитель игрока)" % (10.0 * _RCfg.POOL_PER_KILL * _RCfg.PLAYER_POOL_MULT),
+		is_equal_approx(rm.pool - p0, 10.0 * _RCfg.POOL_PER_KILL * _RCfg.PLAYER_POOL_MULT) and is_equal_approx(_RCfg.POOL_PER_KILL, 0.5),
 		"Δ %.2f" % (rm.pool - p0))
 	var top: int = _UCfg.max_veteran_level("spearman")
 	GameManager.credit_kills(sid, _UCfg.veteran_threshold("spearman", top) + 5000, victim)

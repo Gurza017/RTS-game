@@ -7,6 +7,7 @@ const _BBUtil := preload("res://scripts/BillboardUtil.gd")
 const _UCfgB  := preload("res://scripts/unit_stats_config.gd")
 const _Diff := preload("res://scripts/game_difficulty_config.gd")
 const _Vis    := preload("res://scripts/units/UnitVisuals.gd")
+const _GSBld  := preload("res://scripts/game_settings.gd")
 
 # ПРЕДЗАГРУЗКА СЦЕН ЮНИТОВ. preload() резолвится на этапе компиляции, поэтому
 # PackedScene'ы лежат в памяти ещё до старта игры: найм отряда из 20 бойцов
@@ -24,6 +25,10 @@ const PRELOAD_SCENES := {
 	"archer":   preload("res://scenes/units/Archer.tscn"),
 	"warrior":  preload("res://scenes/units/Warrior.tscn"),
 	"monk":     preload("res://scenes/units/Monk.tscn"),
+	# Новые рода войск (ТЗ 09.11.2026): двуручник, тяжёлая конница, катапульта
+	"swordsman": preload("res://scenes/units/Swordsman.tscn"),
+	"horseman":  preload("res://scenes/units/Horseman.tscn"),
+	"catapult":  preload("res://scenes/units/Catapult.tscn"),
 	# ГОБЛИНЫ. Регистрация нужна не ради кнопок найма (у орды нет панели), а
 	# ради Castle._revive_one: доукомплектование отряда в хижине берёт сцену
 	# отсюда, и без записи разбитый отряд выходил бы из хижины прежним
@@ -673,6 +678,7 @@ const SPRITE_FRONT_FRAC := {
 	"castle": 0.30, "tower": 0.30, "barracks": 0.30, "archery": 0.30,
 	"house": 0.30, "house2": 0.30, "house3": 0.30,
 	"market": 0.30, "storehouse": 0.30,
+	"stable": 0.30, "siege_workshop": 0.30,
 	"goblin_forge": 0.30,   # кузница гоблинов (ТЗ 28.10.2026) — как у прочих зданий
 }
 ## Включатель (стенды, A/B на глаз)
@@ -864,24 +870,43 @@ func take_damage(amount: float, attacker: Node = null) -> void:
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ПОЛОСКА ЗДОРОВЬЯ НАД ПОСТРОЙКОЙ
-# Устроена ровно так же, как у бойца (см. Unit._apply_hp_bar_fraction): ширина
-# самого КВАДА = доля здоровья, потому что билборд затирает масштаб узла.
-# Отличия: полоска шире и висит на высоте крыши — иначе она тонет в стене.
-# Создаётся ЛЕНИВО: при первом уроне либо когда игрок поднял тумблер Alt.
+# ── НАД РИСУНКОМ, А НЕ НАД КОРОБКОЙ (ТЗ 03.11.2026, п. 2) ────────────────────
+# Полоска висела на build_size.y + запас, то есть над КОРОБКОЙ из конфига, а
+# рисунок вытянут шейдером на V_STRETCH и сдвинут к камере на _draw_z: на
+# экране она ложилась ПОПЕРЁК КРЫШИ (скриншот владельца — красная черта по
+# скату). Теперь точка — верхняя кромка НАРИСОВАННОГО спрайта (_draw_top_y,
+# уже с растяжением) в плоскости рисунка (_draw_cx, _draw_z) плюс зазор.
+# Вид — рамка BigBar_Base с заливкой BigBar_Fill из menu ui (hp_bar_tex);
+# квад единичный, размер — масштаб узла, доля — uniform frac своего материала.
+# Без ассетов — прежняя гладкая полоска.
+# Создаётся ЛЕНИВО: при первом уроне либо когда стенд поднял hp_bars_forced.
 # ─────────────────────────────────────────────────────────────────────────────
 const HP_BAR_WIDTH     := 2.4
+## Толщина КРАСНОЙ ЗАЛИВКИ; рамка добавляется сверху (UIAssets.bar_fill_share)
 const HP_BAR_THICKNESS := 0.16
-## Запас над крышей, чтобы полоска не влипала в скат
-const HP_BAR_CLEARANCE := 0.9
+## Зазор над верхней кромкой рисунка (вертикальные метры мира)
+const HP_BAR_CLEARANCE := 0.45
+## Ширина полоски — доля нарисованной ширины постройки в этих пределах
+const HP_BAR_W_SHARE := 0.55
+const HP_BAR_W_MAX   := 4.2
+
+const _UIA := preload("res://scripts/UIAssets.gd")
 
 var _hp_bar_root: Node3D         = null
 var _hp_bar_fill: MeshInstance3D = null
+var _hp_bar_mat: ShaderMaterial  = null
+var _hp_bar_w: float = HP_BAR_WIDTH
 
 ## Пересобрать под текущее состояние тумблера Alt (зовёт GameManager)
 func refresh_hp_bar() -> void:
 	if _dead:
 		return
 	_update_hp_bar()
+
+## Точка полоски в локальных координатах постройки: над рисунком
+func hp_bar_local_pos() -> Vector3:
+	var top: float = _draw_top_y if _draw_half_w >= 0.0 else build_size.y
+	return Vector3(_draw_cx, top + HP_BAR_CLEARANCE, _draw_z)
 
 func _update_hp_bar() -> void:
 	var frac: float = 0.0
@@ -900,30 +925,52 @@ func _update_hp_bar() -> void:
 			return
 	if _hp_bar_root:
 		_hp_bar_root.visible = show
+		# Рисунок мог смениться (стройка → постройка): точка — заново
+		_hp_bar_root.position = hp_bar_local_pos()
+	if _hp_bar_mat != null:
+		_hp_bar_mat.set_shader_parameter("frac", frac)
+		return
 	var q := _hp_bar_fill.mesh as QuadMesh
 	if q == null:
 		return
-	var w: float = maxf(HP_BAR_WIDTH * frac, 0.001)
+	var w: float = maxf(_hp_bar_w * frac, 0.001)
 	q.size = Vector2(w, HP_BAR_THICKNESS)
-	q.center_offset = Vector3(-(HP_BAR_WIDTH - w) * 0.5, 0.0, 0.0)
+	q.center_offset = Vector3(-(_hp_bar_w - w) * 0.5, 0.0, 0.0)
 
 func _build_hp_bar() -> void:
 	_hp_bar_root = Node3D.new()
 	_hp_bar_root.name = "HPBar"
-	_hp_bar_root.position.y = build_size.y + HP_BAR_CLEARANCE
+	_hp_bar_root.position = hp_bar_local_pos()
 	add_child(_hp_bar_root)
+	_hp_bar_w = HP_BAR_WIDTH
+	if _draw_half_w > 0.0:
+		_hp_bar_w = clampf(_draw_half_w * 2.0 * HP_BAR_W_SHARE, HP_BAR_WIDTH, HP_BAR_W_MAX)
 
 	_hp_bar_fill = MeshInstance3D.new()
 	_hp_bar_fill.name = "HPFill"
 	var fill_q := QuadMesh.new()
-	fill_q.size = Vector2(HP_BAR_WIDTH, HP_BAR_THICKNESS)
-	# Материал общий на весь мир (см. UnitVisuals) — на пачке построек это
-	# один и тот же ресурс, а не копия на каждую стену
-	fill_q.material = _Vis.hp_bar_material()
+	_hp_bar_mat = _UIA.styled_bar_material(false, 4)
+	if _hp_bar_mat != null:
+		# Свой материал на постройку: доля — uniform. Квад единичный, размер —
+		# масштаб узла (шейдер режет рамку по метрам из масштаба)
+		fill_q.size = Vector2(1.0, 1.0)
+		fill_q.material = _hp_bar_mat
+		var h: float = HP_BAR_THICKNESS / _UIA.bar_fill_share("BigBar_Base", "BigBar_Fill")
+		_hp_bar_fill.scale = Vector3(_hp_bar_w, h, 1.0)
+	else:
+		fill_q.size = Vector2(_hp_bar_w, HP_BAR_THICKNESS)
+		# Материал общий на весь мир (см. UnitVisuals) — на пачке построек это
+		# один и тот же ресурс, а не копия на каждую стену
+		fill_q.material = _Vis.hp_bar_material()
 	_hp_bar_fill.mesh = fill_q
 	_hp_bar_root.add_child(_hp_bar_fill)
 
 func is_dead() -> bool:
+	return _dead
+
+## Цель удара исчерпана (ТЗ 13.11.2026): снесена — или, у рудника, сломана
+## (Mine переопределяет). Сломанный рудник жив как узел, по нему бить нечего
+func target_gone() -> bool:
 	return _dead
 
 ## Обзор постройки в тумане (читает FogOfWar._collect_building_sources).
@@ -973,10 +1020,11 @@ func train_from_config(unit_id: String, front: bool = false) -> bool:
 	# заказом (см. queue_unit), и отмена по ПКМ обязана вернуть ровно ту
 	# сумму, что была списана, — пересчитай её задним числом после новой
 	# ступени исследования, и возврат разошёлся бы с платежом
-	var disc: float = GameManager.unit_bonus(faction, "worker", "bonus_hire_cost")
+	# Надбавка ветки темпа найма и база ×TRAIN_BASE_SLOW (ТЗ 04.11.2026) —
+	# в GameManager.train_cost_for / train_time_mult, их же читает карточка HUD
 	var ok := queue_unit(unit_id,
-		_UCfgB.train_cost_discounted(building_id, unit_id, disc),
-		float(c.get("time", 10.0)))
+		GameManager.train_cost_for(faction, building_id, unit_id),
+		float(c.get("time", 10.0)) * GameManager.train_time_mult(faction, building_id, unit_id))
 	if ok and front and production_queue.size() > 1:
 		var order: Dictionary = production_queue.pop_back()
 		production_queue.push_front(order)
@@ -1046,6 +1094,15 @@ func orders_in_progress() -> int:
 	return production_queue.size() + (1 if not _pending_spawns.is_empty() else 0)
 
 func queue_unit(unit_name: String, cost: Dictionary, build_time: float) -> bool:
+	# ИГРА БЕЗ МОНАХА (ТЗ 09.11.2026): ворота найма для ВСЕХ сторон — кнопку
+	# спрятал HUD, а здесь закрыт любой иной путь заказа (ИИ, стенды, горячие
+	# клавиши). До spend(): за отклонённый заказ не платят
+	if unit_name == "monk" and _GSBld.no_monk():
+		return false
+	# РОД ПОД УЛУЧШЕНИЕМ ЗАМКА (ТЗ 09.11.2026, второе письмо): двуручники
+	# игрока — только после «Школы двуручников». Тоже до spend()
+	if GameManager.unit_locked(faction, unit_name):
+		return false
 	# ДЕНЬГИ НЕ СПИСЫВАЮТСЯ ЗА ТОГО, КОГО НЕЧЕМ СОЗДАТЬ. Проверка стоит ПЕРЕД
 	# spend(): раньше заказ принимался, оплачивался, доходил до _spawn_one и
 	# там валился с «unknown unit» — игрок терял ресурсы и не получал бойца
@@ -1912,8 +1969,9 @@ func _spawn_one(unit_name: String, idx: int, cols: int = -1, spacing: float = -1
 		cols = squad_cols
 	if spacing < 0.0:
 		spacing = squad_spacing
-	# Сетка появления разрежена (ТЗ 19.09.2026-2, п. 2)
-	spacing = spawn_spacing(spacing)
+	# Сетка появления разрежена (ТЗ 19.09.2026-2, п. 2); широкий фронт по роду
+	# войск (ТЗ 11.11.2026) — тот же множитель, что у разметки приказа
+	spacing = spawn_spacing(spacing) * _UCfgB.formation_spacing_mult(unit_name)
 	# КВАДРАТ, А НЕ ПОЛОСА. Число колонн из конфига прибито к 5 независимо от
 	# размера заказа: отряд в 10 лучников выходил строем 5×2 — широкой лентой,
 	# а не «кирпичом». Ровный квадрат читается как строй с любого ракурса и
@@ -2083,7 +2141,8 @@ func _place_spawned(unit: Unit, gate: Vector3, rally: Vector3,
 func rally_zone() -> Dictionary:
 	var total: int = maxi(squad_size, 1)
 	var cols: int = square_cols(total, squad_cols)
-	var spacing: float = spawn_spacing(squad_spacing)
+	# Площадка — под самый широкий род, который здание нанимает (ТЗ 11.11.2026)
+	var spacing: float = spawn_spacing(squad_spacing) * _UCfgB.building_spacing_mult(building_id)
 	# ВОРОТА — ПЕРВЫМИ: _gate_position() лениво ставит фасад (_face_front) и
 	# переписывает spawn_offset; читать его ДО этого значит взять начальное
 	# (3, 0, 0) и развернуть площадку вбок (поймал qa_rally_zone A4)
@@ -2261,9 +2320,14 @@ func spawn_ruin() -> Node3D:
 	# …но глубину пепелище берёт у ЦЕНТРА зоны, а не у сдвинутого рисунка:
 	# руина — декор под ногами, боец на ней рисуется поверх (qa_visual_smoke
 	# «Копейщик на руине»); со сдвигом точка глубины ушла к камере на _draw_z
-	if _draw_z != 0.0:
-		rmat.set_shader_parameter("depth_anchor_on", 1.0)
-		rmat.set_shader_parameter("depth_anchor", global_position)
+	# ── ГЛУБИНА ПО ГРУНТУ ПОД КАЖДЫМ ПИКСЕЛЕМ (ТЗ 03.11.2026, п. 1) ─────────
+	# Якорь глубины в центре зоны срезал низ рисунка горизонтальной чертой:
+	# грунт перед центром ближе к камере и закрывал всё, что нарисовано ниже
+	# экранной точки центра (разбор — ground_decal в cyl_billboard). Плоскость
+	# земли — высота основания постройки
+	rmat.set_shader_parameter("ground_decal", 1.0)
+	rmat.set_shader_parameter("depth_anchor_on", 1.0)
+	rmat.set_shader_parameter("depth_anchor", global_position)
 	ruin.add_child(mi)
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()

@@ -143,7 +143,7 @@ func _run_tests(base: Vector3) -> void:
 	var foe: Unit = foe_sq[1][0]
 	for i in range(10):
 		GameManager.credit_kill(members[i % members.size()], foe)
-	verdict("A1 10 убийств игрока → копилка 10", is_equal_approx(rm.pool, 10.0 * _RCfg.POOL_PER_KILL),
+	verdict("A1 10 убийств игрока → копилка 10", is_equal_approx(rm.pool, 10.0 * _RCfg.POOL_PER_KILL * _RCfg.PLAYER_POOL_MULT),
 		"копилка %.1f" % rm.pool)
 	var p0: float = rm.pool
 	GameManager.credit_kill(foe, members[0])

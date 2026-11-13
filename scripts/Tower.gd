@@ -25,6 +25,9 @@ extends Castle
 
 const _UCfgT := preload("res://scripts/unit_stats_config.gd")
 const _BBUtilT := preload("res://scripts/BillboardUtil.gd")
+const _BallistaT := preload("res://scripts/Ballista.gd")
+const _ClockT := preload("res://scripts/GameClockStep.gd")
+const _GST := preload("res://scripts/game_settings.gd")
 ## Модуль крыши — общий _Roof из Castle
 
 ## Ворота у подножия: башня узкая, замковые 6.5 м увели бы точку выхода на
@@ -116,6 +119,9 @@ func garrison_limit() -> int:
 	return _UCfgT.TOWER_GARRISON_LIMIT
 
 func garrison_accepts(unit_type: String) -> bool:
+	# Баллиста на площадке (или идёт её установка) — лучникам места нет
+	if ballista_blocks_garrison():
+		return false
 	return unit_type in _UCfgT.TOWER_GARRISON_TYPES
 
 ## Вылеченный отряд остаётся на посту
@@ -129,7 +135,8 @@ func vision_radius() -> float:
 ## Тик нужен только с гарнизоном (или очередью ко входу) и на время работ по
 ## укреплению; золота башня не даёт
 func _needs_tick() -> bool:
-	return not garrison.is_empty() or not _incoming.is_empty() or _fort_left > 0.0
+	return not garrison.is_empty() or not _incoming.is_empty() or _fort_left > 0.0 \
+		or _bal_left > 0.0 or _ballista != null
 
 # ═════════════════════════════════════════════════════════════════════════════
 # УКРЕПЛЕНИЕ БАШНИ (ТЗ 20.10.2026, блок 4)
@@ -227,6 +234,7 @@ func _fort_look() -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
+	_ballista_process()
 	if _fort_left > 0.0:
 		_fort_left -= delta
 		if _fort_left <= 0.0:
@@ -312,3 +320,188 @@ func release_all() -> bool:
 ## Пепелище общее «домовое», на башне — в долю (см. Building.spawn_ruin)
 func ruin_scale() -> float:
 	return _UCfgT.building_stat("tower", "ruin_scale", 1.0)
+
+# ═════════════════════════════════════════════════════════════════════════════
+# БАЛЛИСТА (ТЗ 05.11.2026, второе письмо, п. 8)
+# ═════════════════════════════════════════════════════════════════════════════
+## Тяжёлый арбалет на площадке ВМЕСТО лучников (модуль scripts/Ballista.gd).
+## Одновременно нельзя: с гарнизоном установка недоступна, с баллистой (и на
+## время её установки) garrison_accepts → false. Установка и улучшения идут
+## таймером башни, как укрепление; часы — игровые (GameClockStep). Сохраняется
+## (SaveLoadManager: поле "ballista"). API для ИИ: ballista_can_install,
+## ballista_start, ballista_installed, ballista_upgrade_start, ballista_level
+signal ballista_changed(level: int)
+## Ступень улучшения (0 — без улучшений; действует, только если стоит баллиста)
+var ballista_level: int = 0
+var _ballista = null
+var _bal_left: float = 0.0
+var _bal_total: float = 0.0
+## Какие работы идут: 1 — установка, 2 — улучшение
+var _bal_job: int = 0
+var _bal_clock = _ClockT.new()
+
+func ballista_installed() -> bool:
+	return _ballista != null
+
+## Модуль (стендам и панели); null — баллисты нет
+func ballista_module():
+	return _ballista
+
+func ballista_busy() -> bool:
+	return _bal_left > 0.0
+
+## Идёт ли именно установка (а не улучшение)
+func ballista_installing() -> bool:
+	return _bal_left > 0.0 and _bal_job == 1
+
+func ballista_progress() -> float:
+	if _bal_total <= 0.0:
+		return 0.0
+	return clampf(1.0 - _bal_left / _bal_total, 0.0, 1.0)
+
+## Лучникам вход закрыт: баллиста стоит или ставится
+func ballista_blocks_garrison() -> bool:
+	return _ballista != null or ballista_installing()
+
+## Почему нельзя поставить; пусто — можно
+func ballista_refusal() -> String:
+	if is_dead():
+		return "башня разрушена"
+	if _ballista != null:
+		return "баллиста уже стоит"
+	if ballista_busy():
+		return "работы уже идут"
+	if not _GST.ballistae():
+		return "баллисты выключены в настройках"
+	if not garrison.is_empty() or not _incoming.is_empty():
+		return "сначала выпустите лучников"
+	return ""
+
+func ballista_can_install() -> bool:
+	return ballista_refusal().is_empty()
+
+static func _bal_cost_of(d: Dictionary) -> Dictionary:
+	var c := {}
+	if float(d.get("cost_wood", 0.0)) > 0.0:
+		c[Constants.RESOURCE_WOOD] = int(d["cost_wood"])
+	if float(d.get("cost_stone", 0.0)) > 0.0:
+		c[Constants.RESOURCE_STONE] = int(d["cost_stone"])
+	if float(d.get("cost_gold", 0.0)) > 0.0:
+		c[Constants.RESOURCE_GOLD] = int(d["cost_gold"])
+	return c
+
+func ballista_install_cost() -> Dictionary:
+	return _bal_cost_of(_UCfgT.BALLISTA_COST)
+
+func ballista_upgrade_max() -> int:
+	return _UCfgT.BALLISTA_UPG_LEVELS.size()
+
+## Описание СЛЕДУЮЩЕЙ ступени улучшения; пусто — предел (или баллисты нет)
+func ballista_upgrade_next() -> Dictionary:
+	if _ballista == null or ballista_level >= ballista_upgrade_max():
+		return {}
+	return _UCfgT.BALLISTA_UPG_LEVELS[ballista_level]
+
+func ballista_upgrade_cost() -> Dictionary:
+	var n: Dictionary = ballista_upgrade_next()
+	return {} if n.is_empty() else _bal_cost_of(n)
+
+## Итоговый множитель перезарядки ступени lvl (1.0 — без улучшений)
+static func ballista_reload_mult(lvl: int) -> float:
+	if lvl <= 0:
+		return 1.0
+	var t: Array = _UCfgT.BALLISTA_UPG_LEVELS
+	return float((t[mini(lvl, t.size()) - 1] as Dictionary).get("reload_mult", 1.0))
+
+func ballista_reload_sec() -> float:
+	return _UCfgT.BALLISTA_RELOAD_SEC * ballista_reload_mult(ballista_level)
+
+func ballista_reload_left() -> float:
+	return float(_ballista.reload_left) if _ballista != null else 0.0
+
+func ballista_range() -> float:
+	return _UCfgT.BALLISTA_RANGE
+
+## Заказать установку. false — нельзя (см. ballista_refusal) или не хватает
+func ballista_start() -> bool:
+	if not ballista_can_install():
+		return false
+	var c: Dictionary = ballista_install_cost()
+	if not ResourceManager.can_afford(faction, c):
+		return false
+	ResourceManager.spend(faction, c)
+	_bal_job = 1
+	_bal_total = maxf(_UCfgT.BALLISTA_BUILD_SEC, 0.01)
+	_bal_left = _bal_total
+	set_process(true)
+	return true
+
+## Заказать следующую ступень улучшения
+func ballista_upgrade_start() -> bool:
+	if _ballista == null or ballista_busy() or is_dead():
+		return false
+	var n: Dictionary = ballista_upgrade_next()
+	if n.is_empty():
+		return false
+	var c: Dictionary = ballista_upgrade_cost()
+	if not ResourceManager.can_afford(faction, c):
+		return false
+	ResourceManager.spend(faction, c)
+	_bal_job = 2
+	_bal_total = maxf(float(n.get("time", 0.0)), 0.01)
+	_bal_left = _bal_total
+	set_process(true)
+	return true
+
+## Отменить идущие работы с возвратом цены
+func ballista_cancel() -> bool:
+	if not ballista_busy():
+		return false
+	var c: Dictionary = ballista_install_cost() if _bal_job == 1 else ballista_upgrade_cost()
+	for k in c:
+		ResourceManager.add_resource(faction, int(k), float(c[k]))
+	_bal_left = 0.0
+	_bal_total = 0.0
+	_bal_job = 0
+	return true
+
+## Поставить состояние сразу (конец работ, загрузка сохранения, стенды)
+func ballista_apply(on: bool, level: int = 0) -> void:
+	if on and _ballista == null:
+		_ballista = _BallistaT.new()
+		_ballista.setup(self)
+	elif not on and _ballista != null:
+		_ballista.drop()
+		var spr = _ballista.sprite()
+		if spr != null and is_instance_valid(spr):
+			remove_child(spr)
+			spr.queue_free()
+		var ring = get_node_or_null("BallistaReload")
+		if ring != null:
+			remove_child(ring)
+			ring.queue_free()
+		_ballista = null
+	ballista_level = clampi(level, 0, ballista_upgrade_max()) if on else 0
+	set_process(true)
+
+func _ballista_process() -> void:
+	var dt: float = _bal_clock.step()
+	if _bal_left > 0.0:
+		_bal_left -= dt
+		if _bal_left <= 0.0:
+			_bal_left = 0.0
+			var job: int = _bal_job
+			_bal_job = 0
+			if job == 1:
+				ballista_apply(true, 0)
+			elif job == 2:
+				ballista_apply(true, ballista_level + 1)
+			flash_accept()
+			ballista_changed.emit(ballista_level)
+	if _ballista != null:
+		_ballista.tick(dt, ballista_reload_sec())
+
+func _exit_tree() -> void:
+	if _ballista != null:
+		_ballista.drop()
+	super._exit_tree()

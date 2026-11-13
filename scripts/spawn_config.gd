@@ -177,6 +177,40 @@ const WAVE_FEINT_REGROUP_SEC := 8.0
 ## их больше FORD_TAKEN_FOES (тогда штурм брода — первым)
 const WAVE_FORD_HOLD_SEC := 150.0
 const FORD_TAKEN_FOES := 12
+## ── ЯКОРЬ И КРЫЛЬЯ У БРОДА (ТЗ 05.11.2026, п. 7; ручка perf_config.ford_hold, FordHold.gd) ──
+## Делить волну у брода, если в ней не меньше стольких отрядов (без полководца)
+const FORD_HOLD_MIN_SQUADS := 3
+## Доля отрядов волны в якоре (копейщики первого эшелона первыми); минимум один, крыло — хотя бы одно
+const FORD_ANCHOR_SHARE := 0.4
+## Якорь стоит на своём берегу в стольких м от оси брода, отряды — через FORD_ANCHOR_GAP_M вдоль русла
+const FORD_ANCHOR_BANK_M := 22.0
+const FORD_ANCHOR_GAP_M := 16.0
+## ...по бокам горла брода: ±столько м от середины брода вдоль русла (горло — крыльям)
+const FORD_ANCHOR_MOUTH_M := 24.0
+## Крыло переходит брод по своей полосе: ±столько м от середины брода (FORD_HALF 18)
+const FORD_WING_LANE_M := 11.0
+## Поводок якоря: центр дальше от позиции — назад на позицию, м
+const FORD_ANCHOR_LEASH_M := 18.0
+## Якорь отвечает чужому отряду ближе стольких м к позиции, м
+const FORD_ANCHOR_ENGAGE_R := 24.0
+## После возврата по поводку якорь не выходит снова столько с (если чужой не вплотную, FORD_ANCHOR_CONTACT_M)
+const FORD_ANCHOR_BACK_COOL_SEC := 6.0
+const FORD_ANCHOR_CONTACT_M := 10.0
+## Крыло заходит сбоку от края чужого фронта на столько м (пехота) и за фронт на FORD_WING_DEPTH_M;
+## конница — глубже за фронт, на FORD_WING_REAR_M
+const FORD_WING_OUT_M := 18.0
+const FORD_WING_DEPTH_M := 4.0
+const FORD_WING_REAR_M := 14.0
+## Крыло бьёт, когда дошло (ближе ARRIVE), враг ближе FORD_WING_HIT_M или вышел срок захода
+const FORD_WING_ARRIVE_M := 10.0
+const FORD_WING_HIT_M := 14.0
+const FORD_WING_GO_MAX_SEC := 35.0
+## Точка захода сдвинулась больше — переприказ (не чаще FORD_REISSUE_SEC)
+const FORD_WING_REPOINT_M := 8.0
+## Повтор приказа стоящему без дела отряду якоря/крыла — не чаще, с
+const FORD_REISSUE_SEC := 6.0
+## Врага нет — крылья встают за якорем на столько м назад
+const FORD_REJOIN_BACK_M := 14.0
 ## ── ОХРАНА РУДНИКОВ (стационарная, спит в F_DORMANT) ──
 ## Состав охраны рудника лагеря и ничейных рудников сторон
 const CAMP_MINE_GUARD := [
@@ -257,8 +291,8 @@ const LAIR_PATCH_TROLLS_MAX := 9
 const LAIR_PATCH_GNOLLS_MAX := 9
 ## Награда за снесённый игроком пень, золото; подъём слитка, м; срок, с
 const LAIR_REWARD_GOLD := 5000
-const LAIR_REWARD_RISE := 3.0
-const LAIR_REWARD_SEC := 1.6
+const LAIR_REWARD_RISE := 0.6
+const LAIR_REWARD_SEC := 3.0
 ## Оживление: через сколько после сноса; кто внутри; шаг вываливания, с
 const LAIR_REVIVE_SEC := 1800.0
 const LAIR_REVIVE_TROLLS := 7
@@ -279,6 +313,10 @@ const AI_SQUAD_LIMIT := {
 	"spearman": 14,
 	"archer":   7,
 	"warrior":  8,
+	# Новые рода (ТЗ 09.11.2026, согласовано владельцем): 29 → 34 отряда
+	"swordsman": 2,
+	"horseman":  2,
+	"catapult":  1,
 }
 ## Потолок рабочих и сколько их выходит на карту в первую секунду
 const AI_WORKER_LIMIT := 40
@@ -387,6 +425,27 @@ const AI_REBUILD_CASTLE_FREE := true
 ## Бесплатная закладка без единого живого рабочего приводит артель REBUILD_CREW
 ## бесплатных рабочих — не больше стольких раз за партию
 const AI_REBUILD_REFUGEE_WAVES := 3
+## ── ВТОРАЯ И ТРЕТЬЯ КРЕПОСТИ КРАСНОГО У ЗОЛОТЫХ РУДНИКОВ (ТЗ 05.11.2026, п. 7) ──
+## Крепостей у красного не больше стольких (главная в счёте)
+const AI_CASTLES_MAX := 3
+## Новая крепость ставится от золотого рудника не ближе MIN и не дальше MAX, м
+const AI_CASTLE2_MINE_MIN := 14.0
+const AI_CASTLE2_MINE_MAX := 18.0
+## Не ближе стольких м к своей главной крепости
+const AI_CASTLE2_HOME_MIN := 60.0
+## Не ближе стольких м к чужой базе (крепость игрока, хижины орды)
+const AI_CASTLE2_FOE_MIN := 45.0
+## Не чаще одной закладки крепости в столько секунд
+const AI_CASTLE2_GAP_SEC := 300.0
+## Домов на главной базе до первой новой крепости
+const AI_CASTLE2_HOUSES := 4
+## Запас: банк обязан покрывать цену крепости столько раз
+const AI_CASTLE2_RESERVE_MULT := 1.5
+## Вышек вокруг новой крепости (со стороны противника), их дистанция от крепости, м
+const AI_CASTLE2_TOWERS := 3
+const AI_CASTLE2_TOWER_DIST := 12.0
+## До какой ступени укреплять вышки новой крепости (Tower.fort_*)
+const AI_CASTLE2_FORT_LEVEL := 1
 
 # ── ШТУРМ БАЗЫ ИГРОКА ОТ ГЛАВНОЙ ХАТЫ ОРДЫ (scripts/goblin/GoblinFortressAssaultEvent.gd) ──
 ## В заданные минуты, пока главная хата жива, у неё рождается волна, собирается
@@ -546,6 +605,18 @@ const HALT_FORD_EXIT := 28.0
 const HALT_MIN_GAP := 35.0
 ## Блок волны: отрядов в ряду; шаг — диаметр крупнейшей толпы + зазор, не меньше минимума, м
 const HALT_COLS := 4
+## ── ЭШЕЛОНЫ ВОЛНЫ (ТЗ 03.11.2026, шестое письмо, ручка wave_echelons) ──
+## Эшелонов в волне; делим, если отрядов не меньше ECHELON_MIN_SQUADS
+const ECHELON_N := 3
+const ECHELON_MIN_SQUADS := 5
+## Разнос полос эшелонов поперёк курса (выход с базы, за бродом), м
+const ECHELON_LANE_GAP := 30.0
+## Шаг колонны эшелонов вдоль курса у подступа к броду, м
+const ECHELON_DEPTH := 30.0
+## Задержка выхода следующего эшелона к привалу, с
+const ECHELON_DELAY_SEC := 6.0
+## Эшелонов в ряду блока (меньше, чем у целой волны: эшелон уже)
+const ECHELON_COLS := 3
 const HALT_SQUAD_PAD := 4.0
 const HALT_GAP_MIN := 14.0
 ## Отряд на привале: центр ближе, м; доля вставших бойцов
@@ -564,6 +635,15 @@ const HALT_WAIT_MAX_SEC := 35.0
 ## Срок этапа: HALT_LEG_BASE_SEC + длина / HALT_LEG_SPEED
 const HALT_LEG_BASE_SEC := 40.0
 const HALT_LEG_SPEED := 1.0
+## ── БРОД ГРУППАМИ (ТЗ 10.11.2026, ручка perf_config.ford_file) ──
+## Через брод волна идёт группами по FORD_FILE_GROUP отрядов (если отрядов не меньше FORD_FILE_MIN_SQUADS):
+## следующая группа выходит не раньше FORD_FILE_GAP_SEC и только когда прошлая прошла брод
+## (центры в FORD_FILE_CLEAR_M от выхода или дальше), но не позже FORD_FILE_MAX_WAIT_SEC
+const FORD_FILE_GROUP := 3
+const FORD_FILE_MIN_SQUADS := 4
+const FORD_FILE_GAP_SEC := 10.0
+const FORD_FILE_MAX_WAIT_SEC := 30.0
+const FORD_FILE_CLEAR_M := 8.0
 ## Скан передовых: раз в SCAN_SEC, после находки — SCAN_HOT_SEC; точка на SCAN_AHEAD вперёд, радиус SCAN_R
 const SCAN_SEC := 8.0
 const SCAN_HOT_SEC := 2.0

@@ -37,6 +37,13 @@ var _frames: PackedFloat32Array = PackedFloat32Array()
 var _prev_us := 0
 var _gob_peak := 0
 var _max_steps := 8
+## Атрибуция пиков кадра (sys_meter): снимок счётчиков подсистем на кадр
+const _OptL := preload("res://scripts/perf_config.gd")
+var _sys_prev: Dictionary = {}
+var _pf_prev: int = 0
+var _spikes: Array = []
+var _nodes_prev: int = 0
+var _tex_prev: int = 0
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -117,8 +124,28 @@ func _process(_delta: float) -> void:
 		return
 	var now_us: int = Time.get_ticks_usec()
 	if _real:
+		var snap: Dictionary = _OptL._sys_usec.duplicate()
+		var pf: int = Engine.get_physics_frames()
 		if _prev_us > 0:
-			_frames.append(float(now_us - _prev_us) / 1000.0)
+			var fms: float = float(now_us - _prev_us) / 1000.0
+			_frames.append(fms)
+			if fms > 33.0:
+				var parts: Array = []
+				for b in snap:
+					var dv: int = int(snap[b]) - int(_sys_prev.get(b, 0))
+					if dv > 1500:
+						parts.append([String(b), dv])
+				parts.sort_custom(func(a, c): return int(a[1]) > int(c[1]))
+				var nodes: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+				var tex: int = int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))
+				parts = parts.slice(0, 5)
+				parts.append(["узлов+", nodes - _nodes_prev])
+				parts.append(["текстур КБ+", (tex - _tex_prev) / 1024 * 1000])
+				_spikes.append([fms, pf - _pf_prev, parts])
+		_sys_prev = snap
+		_pf_prev = pf
+		_nodes_prev = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+		_tex_prev = int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))
 		_prev_us = now_us
 		if float(now_us - _real_t0) / 1.0e6 >= REAL_SEC:
 			_report()
@@ -139,6 +166,9 @@ func _process(_delta: float) -> void:
 		_real = true
 		_real_t0 = now_us
 		_prev_us = 0
+		_OptL.sys_reset()
+		_OptL.sys_meter = true
+		_sys_prev = {}
 		print("  — замер FPS: %.0f с стены в реальном времени —" % REAL_SEC)
 
 func _report() -> void:
@@ -159,6 +189,20 @@ func _report() -> void:
 	print("  кадров %d за %.0f с: средний FPS %.1f (кадр %.2f мс), p50 %.2f мс, p99 %.2f мс → min FPS (p99) %.1f, худший %.1f мс" % [
 		n, REAL_SEC, 1000.0 / maxf(0.001, avg_ms), avg_ms, p50, p99, 1000.0 / maxf(0.001, p99), worst])
 	print("  гоблинов на карте %d (пик за партию %d) %s, юнитов всего %d" % [int(g["n"]), _gob_peak, str(g["by"]), _units_total()])
+	_OptL.sys_meter = false
+	var srows: Array = _OptL.sys_report()
+	srows.sort_custom(func(a, c): return int(a[2]) > int(c[2]))
+	var sl := "  подсистемы (мс/кадр, худший мс):"
+	for r in srows.slice(0, 14):
+		sl += "  %s %.2f (%.1f)" % [String(r[0]), float(r[1]) / 1000.0 / maxf(1.0, float(n)), float(r[2]) / 1000.0]
+	print(sl)
+	_spikes.sort_custom(func(a, c): return float(a[0]) > float(c[0]))
+	print("  кадров > 33 мс: %d; худшие:" % _spikes.size())
+	for sp in _spikes.slice(0, 14):
+		var t := "    %.1f мс, физтактов %d:" % [float(sp[0]), int(sp[1])]
+		for pr in sp[2]:
+			t += "  %s %.1f" % [String(pr[0]), float(pr[1]) / 1000.0]
+		print(t)
 	print("  вызволений (unstuck) всего %d, за последние 10 минут %d, событий unstuck в телеметрии %d, отказов от недостижимой цели %d" % [
 		Unit.unstuck_total, last10, _tm_unstuck(), Unit.unstuck_giveups])
 	# ЗАЦИКЛЕННОЕ вызволение — один и тот же боец раз за разом (охрана на
@@ -222,7 +266,9 @@ func _report() -> void:
 	var gscr: Script = load("res://scripts/goblin/goblin_config.gd")
 	var cmap: Dictionary = gscr.get_script_constant_map()
 	if cmap.has("HORDE_CAP"):
-		var cap: int = int(cmap["HORDE_CAP"])
+		# Штурм по часам законно рождается сверх потолка на
+		# spawn_config.ASSAULT_EVENT_CAP_EXTRA (Main.spawn_goblin_squad, cap_bonus)
+		var cap: int = int(cmap["HORDE_CAP"]) + int(load("res://scripts/spawn_config.gd").get_script_constant_map().get("ASSAULT_EVENT_CAP_EXTRA", 0))
 		verdict("D3 гоблинов не больше потолка орды %d" % cap, _gob_peak <= cap + 50, "пик %d" % _gob_peak)
 	_finish()
 

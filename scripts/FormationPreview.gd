@@ -88,6 +88,8 @@ func _process(delta: float) -> void:
 		busy = true
 		if _ping_left <= 0.0:
 			_ping_left = 0.0
+	if _am_tick(delta):
+		busy = true
 	if busy:
 		queue_redraw()
 	else:
@@ -113,7 +115,7 @@ func hide_all() -> void:
 	# ВИДИМОСТЬ СНИМАЕТСЯ, ТОЛЬКО ЕСЛИ НЕЧЕГО ПОКАЗЫВАТЬ. hide_all зовётся по
 	# отпусканию ПКМ — то есть ровно в тот миг, когда приказ отдан и призрак
 	# ТОЛЬКО ЧТО зажёгся. Гаси мы узел безусловно, призрак не увидел бы никто
-	if _ghost_left <= 0.0 and _ping_left <= 0.0:
+	if _ghost_left <= 0.0 and _ping_left <= 0.0 and _am_left <= 0.0:
 		visible = false
 	queue_redraw()
 
@@ -146,6 +148,7 @@ const TRI_OUTLINE := Color(0.35, 0.28, 0.02, 0.75)
 func _draw() -> void:
 	# ПРИЗРАК И КОЛЬЦО РИСУЮТСЯ ВСЕГДА, независимо от растяга: они и заведены
 	# ради клика, у которого растяга нет
+	_draw_am()
 	if _ghost_left > 0.0:
 		var k: float = clampf(_ghost_left / GHOST_SEC, 0.0, 1.0)
 		_draw_triangles(_ghost_screen, _ghost_angle, k * k, _run_tint)
@@ -211,3 +214,129 @@ func _draw_triangles(slots: Array, angle: float, fade: float, run: bool = false)
 	RenderingServer.canvas_item_add_triangle_array(
 		get_canvas_item(), idx, pts, cols)
 	draw_multiline(lines, outline, 1.0)
+
+# ═════════════════════════════════════════════════════════════════════════════
+# ВСПЫШКА ATTACK-MOVE (ТЗ 04.11.2026, п. 1)
+# ═════════════════════════════════════════════════════════════════════════════
+# «Звук клика и маркер на земле: скрещённые мечи или жёлтый контур центра
+# масс». Обычный ход показывает призрак строя (треугольники) — у [A] он тот
+# же, а поверх: ЖЁЛТЫЙ КОНТУР вокруг места, где встанет армия (выпуклая
+# оболочка точек приказа с запасом AM_HULL_PAD), СЖИМАЕТСЯ к нему из
+# AM_HULL_GROW — «сходимся сюда», — и СКРЕЩЁННЫЕ МЕЧИ в центре масс
+# выскакивают с отскоком. Точки хранятся В МИРЕ и проецируются каждый кадр:
+# маркер живёт дольше призрака, и камера за это время уезжает
+var _am_world: PackedVector3Array = PackedVector3Array()
+var _am_centre: Vector3 = Vector3.INF
+var _am_left: float = 0.0
+var _am_cam: Camera3D = null
+var am_flashes: int = 0            # стендам: сколько вспышек [A] стартовало
+
+const AM_SEC := 1.25
+const AM_HULL_PAD := 1.6           # запас контура наружу от крайних мест, м
+const AM_HULL_GROW := 1.35         # контур рождается шире и сжимается к 1.0
+const AM_COL := Color(1.0, 0.86, 0.22, 0.95)
+const AM_SHADOW := Color(0.20, 0.13, 0.0, 0.55)
+const AM_SWORD_PX := 22.0          # полудлина клинка на экране, px
+
+## points — мировые точки приказа (места бойцов), centre — центр масс армии
+func flash_attack(points: Array, centre: Vector3, cam: Camera3D) -> void:
+	if cam == null or centre == Vector3.INF:
+		return
+	_am_cam = cam
+	_am_centre = Vector3(centre.x, 0.5, centre.z)
+	_am_world = _am_hull(points, _am_centre)
+	_am_left = AM_SEC
+	am_flashes += 1
+	visible = true
+	set_process(true)
+	queue_redraw()
+
+## Выпуклая оболочка точек по XZ с запасом наружу от центра. Меньше трёх
+## точек — круг вокруг центра (одиночка, линия)
+func _am_hull(points: Array, c: Vector3) -> PackedVector3Array:
+	var flat := PackedVector2Array()
+	for p in points:
+		var v: Vector3 = p
+		flat.append(Vector2(v.x, v.z))
+	var out := PackedVector3Array()
+	var hull := PackedVector2Array()
+	if flat.size() >= 3:
+		hull = Geometry2D.convex_hull(flat)
+	if hull.size() < 4:
+		# convex_hull замыкает контур (первая точка повторена) — меньше 4
+		# значит вырожденный: все в линию или одна точка
+		var r := AM_HULL_PAD * 2.0
+		for p2 in flat:
+			r = maxf(r, Vector2(p2.x - c.x, p2.y - c.z).length() + AM_HULL_PAD)
+		for i in range(20):
+			var a: float = TAU * float(i) / 20.0
+			out.append(Vector3(c.x + cos(a) * r, 0.5, c.z + sin(a) * r))
+		return out
+	for i in range(hull.size() - 1):
+		var h: Vector2 = hull[i]
+		var d := Vector2(h.x - c.x, h.y - c.z)
+		var l: float = d.length()
+		if l > 0.01:
+			h += d / l * AM_HULL_PAD
+		out.append(Vector3(h.x, 0.5, h.y))
+	return out
+
+func _am_tick(delta: float) -> bool:
+	if _am_left <= 0.0:
+		return false
+	_am_left -= delta
+	if _am_left <= 0.0:
+		_am_left = 0.0
+		_am_world = PackedVector3Array()
+	return true
+
+func _draw_am() -> void:
+	if _am_left <= 0.0 or _am_cam == null or not is_instance_valid(_am_cam):
+		return
+	var t: float = 1.0 - clampf(_am_left / AM_SEC, 0.0, 1.0)
+	# Гаснет только последняя треть — первые две трети маркер ярок
+	var fade: float = clampf((1.0 - t) / 0.35, 0.0, 1.0)
+	if _am_cam.is_position_behind(_am_centre):
+		return
+	var cs: Vector2 = _am_cam.unproject_position(_am_centre)
+	# ── КОНТУР: сжимается от AM_HULL_GROW к 1.0 за первые 40 % жизни ──────
+	if _am_world.size() >= 3:
+		var k: float = clampf(t / 0.4, 0.0, 1.0)
+		var s: float = lerpf(AM_HULL_GROW, 1.0, 1.0 - (1.0 - k) * (1.0 - k))
+		var pts := PackedVector2Array()
+		for w in _am_world:
+			var wp: Vector3 = _am_centre + (w - _am_centre) * s
+			pts.append(_am_cam.unproject_position(wp))
+		pts.append(pts[0])
+		var sh := AM_SHADOW
+		sh.a *= fade
+		var col := AM_COL
+		col.a *= fade
+		draw_polyline(pts, sh, 4.0, true)
+		draw_polyline(pts, col, 2.0, true)
+	# ── СКРЕЩЁННЫЕ МЕЧИ: отскок 1.6 → 0.9 → 1.0 за первые 30 % ──────────────
+	var p: float = clampf(t / 0.3, 0.0, 1.0)
+	var pop: float = 1.0 + 0.6 * (1.0 - p) * (1.0 - p) - 0.1 * sin(p * PI)
+	_draw_sword(cs, PI * 0.25, AM_SWORD_PX * pop, fade)
+	_draw_sword(cs, -PI * 0.25, AM_SWORD_PX * pop, fade)
+
+## Клинок крест-накрест: лезвие, гарда, рукоять. ang — наклон от вертикали
+func _draw_sword(c: Vector2, ang: float, half: float, fade: float) -> void:
+	var up := Vector2(sin(ang), -cos(ang))
+	var side := Vector2(-up.y, up.x)
+	var tip: Vector2 = c + up * half
+	var hilt: Vector2 = c - up * half * 0.55
+	var pommel: Vector2 = c - up * half
+	var sh := AM_SHADOW
+	sh.a *= fade
+	var col := AM_COL
+	col.a *= fade
+	var steel := Color(0.98, 0.97, 0.90, 0.95 * fade)
+	# Тень-обводка
+	draw_line(tip + Vector2(1, 1), pommel + Vector2(1, 1), sh, 5.0, true)
+	# Лезвие (сталь) и рукоять (золото)
+	draw_line(tip, hilt, steel, 3.0, true)
+	draw_line(hilt, pommel, col, 3.0, true)
+	# Гарда поперёк
+	draw_line(hilt - side * half * 0.32, hilt + side * half * 0.32, col, 3.0, true)
+	draw_circle(pommel, 2.2, col)

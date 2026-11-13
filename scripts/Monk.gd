@@ -1022,7 +1022,11 @@ func _try_resurrect() -> bool:
 	# НО ЭТО НЕ КАСАЕТСЯ ОДИНОЧЕК: у павшего монаха живых в отряде НОЛЬ
 	# всегда, и общее правило запретило бы подъём монахов насовсем
 	var csid: int = int(c.squad_id) if ("squad_id" in c) else 0
-	if csid > 0 and not GameManager.squad_is_single_agent(csid) \
+	# Распущенного отряда (выбит до нуля) это не касается: его павших
+	# усыновляет ближайший живой отряд того же рода (GameManager.raise_squad_for,
+	# ТЗ 05.11.2026, п. 3); некуда — тело уже отсеял find_raisable_priority
+	if csid > 0 and GameManager.squads.has(csid) \
+		and not GameManager.squad_is_single_agent(csid) \
 		and _squad_alive(csid) == 0:
 		return false
 	_res_target = c
@@ -1299,35 +1303,21 @@ func _on_raised(u: Unit) -> void:
 		heal_xp_kills += _MCfg.MONK_RES_XP_KILLS
 		GameManager.credit_kills(squad_id, _MCfg.MONK_RES_XP_KILLS)
 
-## Вспышка «пуф»: квад ауры вырастает и гаснет за RES_FLASH_SEC над точкой
-## воскрешения. Свой узел на вспышку, гаснет твином и освобождается сам
-const RES_FLASH_SEC := 0.7
-const RES_FLASH_SIZE := 2.4
+## ── ВОЗРОЖДЕНИЕ ЧЕРЕЗ ОБЛАЧКО ПЫЛИ (ТЗ 05.11.2026, второе письмо, п. 9) ──
+## Прежде — зелёный квад ауры (свой узел и твин на вспышку) под ногами.
+## Владелец дал референс — лист Dust_02 (белое облако → комки → частицы →
+## рассеивание): теперь один puff этого листа крупно в точке подъёма
+## (GroundFX.raise_cloud), и поднятый МАТЕРИАЛИЗУЕТСЯ из него — первые
+## GroundFX.RAISE_HIDE_SEC снят с отрисовки, показывается, пока облако ещё
+## плотное. Узла на вспышку больше нет. Аура канала (_res_aura) — не эта
+## вспышка, она живёт всё время каста
 var res_flashes: int = 0
 
-func _res_flash(at: Vector3) -> void:
-	var root: Node = GameManager.main.world_root() if GameManager.main != null else get_parent()
-	if root == null:
-		return
-	var q := QuadMesh.new()
-	q.size = Vector2(0.4, 0.4)
-	var mat: ShaderMaterial = _BBUtilM.make_material(_aura_texture(), Color.WHITE, 0.5, AURA_FPS)
-	mat.set_shader_parameter("frame_count", float(AURA_FRAMES))
-	mat.set_shader_parameter("ground_depth", 1.0)
-	mat.set_shader_parameter("depth_push", -HEAL_VFX_DEPTH_PULL)
-	mat.set_shader_parameter("v_stretch", 1.0)
-	mat.render_priority = 6
-	q.material = mat
-	var mi := MeshInstance3D.new()
-	mi.name = "ResFlash"
-	mi.mesh = q
-	root.add_child(mi)
-	mi.global_position = Vector3(at.x, at.y + 0.7, at.z)
+func _res_flash(at: Vector3, raised: Unit = null) -> void:
 	res_flashes += 1
-	var tw := mi.create_tween()
-	tw.tween_property(q, "size", Vector2(RES_FLASH_SIZE, RES_FLASH_SIZE), RES_FLASH_SEC * 0.45)
-	tw.tween_property(mi, "scale", Vector3(0.01, 0.01, 0.01), RES_FLASH_SEC * 0.55)
-	tw.tween_callback(mi.queue_free)
+	var fx = GameManager.ground_fx()
+	if fx != null and fx.has_method("raise_cloud"):
+		fx.raise_cloud(at, raised)
 
 var squad_focus_switches: int = 0
 
@@ -1568,7 +1558,18 @@ const HEAL_VFX_FALLBACK := "res://assets/factions/humans/units/Heal_Effect.png"
 ## жалобы; на лучнике то же правило давало аккуратный метр. Теперь размер
 ## один на всех и на 20 % меньше прежнего минимума: HEAL_VFX_COVER и
 ## HEAL_VFX_MAX_M — история, _vfx_geom отдаёт константу
-const HEAL_VFX_SIZE_M := 1.3
+## ТЗ 02.11.2026: эффект крупнее (1.3 → 2.0 м) и стоит у ступней — см. HEAL_VFX_FOOT_FRAC
+const HEAL_VFX_SIZE_M := 2.0
+## Где в листе Heal_Effect ТОЧКА ЗЕМЛИ — доля высоты кадра от низа.
+## ТЗ 03.11.2026 (четвёртое письмо, «юнит строго в центре анимации»): дуга —
+## передняя половина кольца НА ЗЕМЛЕ, её самая широкая строка (концы дуги,
+## x 47-143) — 117-я из 192, это и есть центр кольца; у ног теперь он, а не
+## нижняя кромка дуги (0.22, строка 150 — боец стоял на переднем краю кольца)
+## ТЗ 05.11.2026, п. 5 (скриншоты 00:51): с точкой земли в центре кольца
+## передняя дуга (строки 117-150) уходила НИЖЕ точки земли и тонула в грунте —
+## игрок видел одни искры. Точка земли опущена к нижней кромке дуги с запасом
+## в пару строк: кольцо обрамляет ноги, боец стоит в его задней половине
+const HEAL_VFX_FOOT_FRAC := 0.26
 ## ИСТОРИЯ (не читаются): доля высоты цели и потолок прежнего правила
 const HEAL_VFX_COVER := 1.05
 const HEAL_VFX_MAX_M := 6.0
@@ -1601,7 +1602,7 @@ const AURA_GLOW := Color(0.35, 1.0, 0.45)
 ## зелёный овал выделения строго под фигуркой (AURA_DIAM_M по ширине, высота
 ## AURA_OVAL_K от неё — овал читается лежащим на земле под камерой 45°) и
 ## сама лента лечения. Овал ставится в ТОЧКУ НА ЗЕМЛЕ, а не в центр спрайта
-const AURA_DIAM_M := 1.0
+const AURA_DIAM_M := 1.5
 ## Подъём плоского овала над грунтом — как у колец выделения (UnitVisuals.RING_Y)
 const AURA_LIFT_M := 0.035
 ## ИСТОРИЯ: сжатие по вертикали у прежнего вертикального квада; овал теперь
@@ -1821,7 +1822,9 @@ func _vfx_geom(t: Unit) -> Vector2:
 	# земле: нижняя кромка ленты лежит у ступней при любом росте цели.
 	# Привязка ленты цели (sf[4]) больше не нужна, но sheet_frame() всё равно
 	# читается — так остаётся ленивый разбор листа у только что рождённого
-	return Vector2(HEAL_VFX_SIZE_M * 0.5, HEAL_VFX_SIZE_M)
+	# ТЗ 02.11.2026: у ног стоит нижняя кромка РИСУНКА, а не квада — пустая
+	# полоса листа (HEAL_VFX_FOOT_FRAC) уходит под точку земли
+	return Vector2(HEAL_VFX_SIZE_M * (0.5 - HEAL_VFX_FOOT_FRAC), HEAL_VFX_SIZE_M)
 
 ## Поставить квад в ЦЕНТР СПРАЙТА цели по НАРИСОВАННОЙ точке
 func _place_heal_vfx() -> void:

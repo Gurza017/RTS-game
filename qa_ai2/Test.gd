@@ -85,6 +85,11 @@ func _kill(arr: Array) -> void:
 			(u as Node).queue_free()
 
 func _run() -> void:
+	# Стенд меряет РАСКЛАДКУ строя через несколько кадров после приказа, а не
+	# темп доставки: раздача красного по бюджету времени (ТЗ 03.11.2026,
+	# ai_order_time_budget) режет план отряда на кадры, и 60 бойцов на
+	# загруженной машине не успевают получить приказ за frames(3)
+	load("res://scripts/perf_config.gd").ai_order_time_budget = false
 	get_tree().root.size = Vector2i(1280, 720)
 	main = load("res://scenes/Main.tscn").instantiate()
 	get_tree().root.add_child(main)

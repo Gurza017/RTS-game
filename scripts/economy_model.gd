@@ -131,9 +131,22 @@ static func forge_node_cost(d: Dictionary, with_sink: bool = true) -> Dictionary
 		Constants.RESOURCE_FOOD: float(src.get("cost_food", 0.0))}
 
 ## Полное древо всех вкладок; max_row — только ряды 1..max_row
+## Вкладки, которые модель партии считает развитием (ТЗ 09.11.2026): древа
+## двуручника, всадника и катапульты — АЛЬТЕРНАТИВА основному составу, а не
+## добавка к нему; посчитай их — и «половина кузницы» выросла бы на три
+## древа, а бригада — с 74 до 89 рабочих
+const FORGE_ALT_TABS := ["swordsman", "horseman", "catapult"]
+
+static func forge_model_nodes() -> Array:
+	var out: Array = []
+	for u in _Forge.UNIT_TABS:
+		if not (String(u) in FORGE_ALT_TABS):
+			out.append_array(_Forge.tree(String(u)))
+	return out
+
 static func forge_cost_full(with_sink: bool = true, max_row: int = 99) -> Dictionary:
 	var acc := _zero()
-	for n in _Forge.all_nodes():
+	for n in forge_model_nodes():
 		var d: Dictionary = n
 		if int(d.get("row", 0)) <= max_row:
 			_add(acc, forge_node_cost(d, with_sink))
@@ -227,9 +240,10 @@ static func farmers_for_squads(n: int) -> int:
 
 ## Еды в секунду с одного фермера при долях ветки: темп ножа (bonus_gather_food) и выход с туши
 ## (bonus_meat_pct) — та же формула, что Worker.farmer_meat_per_sec × meat_yield_mult
-static func meat_rate(cut_pct: float = 0.0, meat_pct: float = 0.0) -> float:
+## eco_pct — итог ветки загона «Мясо» (множитель при сдаче, ТЗ 05.11.2026): кузница × загон
+static func meat_rate(cut_pct: float = 0.0, meat_pct: float = 0.0, eco_pct: float = 0.0) -> float:
 	return _UCfg.MEAT_PER_SEC_TARGET / maxf(1.0 - clampf(cut_pct, 0.0, _UCfg.GATHER_PCT_CAP), 0.1) \
-		* (1.0 + maxf(meat_pct, 0.0))
+		* (1.0 + maxf(meat_pct, 0.0)) * (1.0 + maxf(eco_pct, 0.0))
 
 ## Строка таблицы «приход / содержание» при n отрядах и изученных рядах 1..rows ветки рабочего
 static func food_balance_row(n: int, rows: int) -> Dictionary:
@@ -267,18 +281,23 @@ static func passive_income() -> Dictionary:
 ## ── ТЕМП ОДНОГО РАБОЧЕГО ──
 ## Единиц в секунду на плече NOMINAL_ARM. Бонусы — доли, как в Worker:
 ## gather (доля долой с цикла; у еды — темп ножа), carry (доля к грузу), walk_loaded (к ходу с ношей),
-## meat (выход мяса с туши — только еда)
+## meat (выход мяса с туши — только еда), eco (итог ступеней склада/загона по ЭТОМУ ресурсу —
+## множитель СДАННОГО, ТЗ 05.11.2026: приток = груз (база × кузница) × склад / рейс)
 static func worker_rate(res: int, gather_pct: float = 0.0, carry_pct: float = 0.0,
-		walk_loaded_pct: float = 0.0, meat_pct: float = 0.0) -> float:
+		walk_loaded_pct: float = 0.0, meat_pct: float = 0.0, eco_pct: float = 0.0) -> float:
 	if res == Constants.RESOURCE_FOOD:
-		return meat_rate(gather_pct, meat_pct)
+		return meat_rate(gather_pct, meat_pct, eco_pct)
 	var cyc: float = _UCfg.stat("worker", "gather_time", 5.0) * _UCfg.gather_time_mult(res)
 	cyc *= 1.0 - minf(gather_pct, _UCfg.GATHER_PCT_CAP)
 	var ve: float = _UCfg.stat("worker", "walk_speed_empty", 3.2)
 	var vl: float = _UCfg.stat("worker", "walk_speed_loaded", 2.2) * (1.0 + walk_loaded_pct)
 	var trip: float = NOMINAL_ARM / ve + NOMINAL_ARM / vl
 	var carry: float = _UCfg.stat("worker", "gather_amount", 10.0) * (1.0 + carry_pct)
-	return carry / maxf(cyc + trip, 0.5)
+	return carry * (1.0 + maxf(eco_pct, 0.0)) / maxf(cyc + trip, 0.5)
+
+## Итог ступеней склада/загона по ресурсу на ступени lvl (0 — не куплено)
+static func eco_store_pct(res: int, lvl: int) -> float:
+	return _UCfg.eco_bonus_at(_UCfg.eco_res_key(res), lvl)
 
 ## Сумма бонусов ветки рабочего по рядам 1..rows
 static func econ_bonuses(rows: int) -> Dictionary:

@@ -149,6 +149,14 @@ func _run() -> void:
 	# Босс и отряды ставятся на точку стенда: вход орды из-за кромки (ТЗ
 	# 31.10.2026, стережёт qa_tz1031c) увёл бы их к краю карты
 	_Opt.horde_edge_entry = false
+	# ТЗ 02.11.2026 развернуло босса (Hit & Run, урон ×2, железная мораль, без
+	# бегства и отхода) — новое стережёт qa_pig_hitrun; здесь — прежние механики
+	# под своими ручками
+	_Opt.boss_hit_run = false
+	_Opt.boss_dmg_x2 = false
+	_Opt.boss_iron_morale = false
+	_Opt.boss_flee_base = true
+	_Opt.boss_withdraw = true
 	main = load("res://scenes/Main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	GameManager.call_deferred("thaw_lairs_now")
@@ -270,8 +278,9 @@ func _a_spawn() -> void:
 	var gt_tex: Texture2D = _BannerArt.goblin_tongue_texture(maxi(blvl, 1))
 	# РАЗВОРОТ ТЗ 31.10.2026: знамёна орды — только зелёные; у Свинобосса —
 	# зелёные язычки ранга отряда, не ниже BOSS_BANNER_MIN_TIER
-	var want: Texture2D = _BannerArt.goblin_tongue_texture(maxi(blvl, _BannerArt.BOSS_BANNER_MIN_TIER))
-	verdict("A10 знамя полководца: узел есть, shown_boss, текстура — зелёные язычки орды (gt %s)" % str(gt_tex != null),
+	# РАЗВОРОТ ТЗ 02.11.2026: вернуть рваный зелёный штандарт полководца (рисунок 29.10)
+	var want: Texture2D = _BannerArt.goblin_rag_texture(maxi(blvl, _BannerArt.BOSS_BANNER_MIN_TIER), false, true)
+	verdict("A10 знамя полководца: узел есть, shown_boss, текстура — рваный зелёный штандарт (gt %s)" % str(gt_tex != null),
 		ban_ok and bt_tex != null and bt_tex == want and (banner.mesh != null if ban_ok else false))
 	var img_b: Image = (bt_tex as ImageTexture).get_image()
 	var n_blue := 0
@@ -292,7 +301,7 @@ func _a_spawn() -> void:
 	var b8: Texture2D = _BannerArt.boss_texture(8)
 	verdict("A11 знамя полководца — зелёное орды (%d синих, %d белых, зелёного %d), ранг %d" % [
 		n_blue, n_white, n_green, blvl], bt_tex == want and n_green > 200 and n_blue < 20
-		and b0 == _BannerArt.goblin_tongue_texture(3) and b8 == _BannerArt.goblin_tongue_texture(8))
+		and b0 == _BannerArt.goblin_rag_texture(3, false, true) and b8 == _BannerArt.goblin_rag_texture(8, false, true))
 	var sid2: int = int(main.spawn_boss_squad(_base + Vector3(30.0, 0.0, 0.0)))
 	verdict("A12 второго живого босса не бывает: повторный спавн вернул %d" % sid2, sid2 == 0)
 	# Ручка: без pig_boss босс не рождается
@@ -321,7 +330,7 @@ func _b_aura() -> void:
 		if m != _boss:
 			(m as Unit).set_tick(false)
 	_immortal(_boss)
-	var near: Unit = _spawn("spearman", F, _base + Vector3(28.0, 0.0, 0.0))
+	var near: Unit = _spawn("spearman", F, _base + Vector3(_GobCfg.BOSS_AURA_R * 0.7, 0.0, 0.0))
 	var far: Unit = _spawn("spearman", F, _base + Vector3(70.0, 0.0, 0.0))
 	near.set_tick(false)
 	far.set_tick(false)
@@ -339,11 +348,11 @@ func _b_aura() -> void:
 	verdict("B3 бонус атаки ауры снят только у подавленного: %.1f (было %.1f) против %.1f у дальнего" % [d_near, d_near0, d_far],
 		absf(d_far - d_near - 5.0) < 1e-3 and absf(d_near0 - d_far) < 1e-3)
 	# Монах не раздаёт ауру подавленному: прямой вызов раздачи с бонусом отряда
-	var mk: Array = _squad("monk", F, _base + Vector3(24.0, 0.0, 6.0), 1, 1, 1.0)
+	var mk: Array = _squad("monk", F, _base + Vector3(_GobCfg.BOSS_AURA_R * 0.6, 0.0, 6.0), 1, 1, 1.0)
 	var monk: Unit = mk[1][0]
 	monk.set_tick(false)
 	GameManager.squads[int(mk[0])]["bonuses"]["aura_attack"] = 4.0
-	var ally2: Unit = _spawn("spearman", F, _base + Vector3(24.0, 0.0, 9.0))
+	var ally2: Unit = _spawn("spearman", F, _base + Vector3(_GobCfg.BOSS_AURA_R * 0.6, 0.0, 9.0))
 	ally2.set_tick(false)
 	await pframes(60)
 	monk._tick_aura(0.0, true)
@@ -373,7 +382,7 @@ func _c_screech() -> void:
 			if rider == null:
 				rider = m
 	_immortal(_boss)
-	var near: Unit = _spawn("spearman", F, _base + Vector3(28.0, 0.0, 0.0))
+	var near: Unit = _spawn("spearman", F, _base + Vector3(_GobCfg.BOSS_AURA_R * 0.7, 0.0, 0.0))
 	var far: Unit = _spawn("spearman", F, _base + Vector3(70.0, 0.0, 0.0))
 	var victim: Unit = _spawn("spearman", F, _base + Vector3(70.0, 0.0, 10.0))
 	for u in [near, far, victim]:

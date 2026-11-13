@@ -19,6 +19,7 @@ extends Node
 ## Запуск: godot --headless --path . res://qa_squad_leash_test/Test.tscn [-- only=abcdef]
 
 const _UCfgT := preload("res://scripts/unit_stats_config.gd")
+const _OptL := preload("res://scripts/perf_config.gd")
 const F := Constants.FACTION_PLAYER
 const G := Constants.FACTION_GOBLIN
 
@@ -141,10 +142,12 @@ func _case_g(kind: String) -> void:
 	var max_x := -INF
 	for m in _alive(men):
 		max_x = maxf(max_x, (m as Node3D).global_position.x)
-	var g := _spawn("goblin_spearman", Vector3(max_x + 6.5, 0, at.z - 24.0), G)
+	# Прохожий — между радиусом агро и радиусом «Вольно» (ТЗ 11.11.2026: 12 → 6 м)
+	var gd: float = (Unit.AGGRO_RADIUS + Unit.EASE_SEEK_RADIUS) * 0.5 if _OptL.ease_seek else 6.5
+	var g := _spawn("goblin_spearman", Vector3(max_x + gd, 0, at.z - 24.0), G)
 	g.max_health *= 3.0
 	g.current_health = g.max_health
-	g.command_move(GameManager.land_target(Vector3(max_x + 6.5, 0, at.z + 30.0)), false, Vector3.ZERO, false, true)
+	g.command_move(GameManager.land_target(Vector3(max_x + gd, 0, at.z + 30.0)), false, Vector3.ZERO, false, true)
 	var moved := 0.0
 	var took := 0
 	var closest := INF
@@ -161,8 +164,17 @@ func _case_g(kind: String) -> void:
 			if u.attack_target != null and is_instance_valid(u.attack_target):
 				took += 1
 	print("  G %s: ближе всего враг прошёл %.1f м, худший уход с поста %.2f м, брали цель %d раз" % [kind, closest, moved, took])
-	verdict("G %s: [C] держит пост при враге в 6+ м" % kind, closest >= 6.0 and moved <= 1.0 and took == 0,
-		"враг %.1f м, уход %.2f м, целей %d" % [closest, moved, took])
+	# РАЗВОРОТ (ТЗ 03.11.2026, п. 3, ручка ease_seek): «Вольно» ищет цель сам —
+	# прохожий в 6.5 м попадает в радиус поиска (Unit.EASE_SEEK_RADIUS), отряд
+	# берёт его целью и выходит с постов. Прежнее «держит пост при враге в 6 м»
+	# (ТЗ 22.10) снято владельцем: «активно выискивали цели, срывались с места»
+	if _OptL.ease_seek:
+		verdict("G %s: «вольно» берёт прохожего в 6.5 м целью и выходит с поста (разворот ТЗ 03.11)" % kind,
+			took > 0 and moved > 1.0,
+			"враг %.1f м, уход %.2f м, целей %d" % [closest, moved, took])
+	else:
+		verdict("G %s: [C] держит пост при враге в 6+ м" % kind, closest >= 6.0 and moved <= 1.0 and took == 0,
+			"враг %.1f м, уход %.2f м, целей %d" % [closest, moved, took])
 	_free(men)
 	if is_instance_valid(g):
 		g.queue_free()

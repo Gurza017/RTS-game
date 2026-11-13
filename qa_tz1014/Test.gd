@@ -189,12 +189,32 @@ func _run() -> void:
 		_finish()
 		return
 	if "a" in _only:
+		# Движок рейдов — без перемирия: с ним (ТЗ 04.11.2026, строгое
+		# перемирие) сроки 10:00 и 12:00 пропускаются — это стережёт A10
+		GameManager.truce_override = 0
 		await _block_a(castle)
+		GameManager.truce_override = -1
+		await _block_a_truce()
 	if "b" in _only:
 		await _block_b()
 	if "c" in _only:
 		await _block_c()
 	_finish()
+
+## A10. Перемирие идёт — срок рейда пропускается, волна не выходит (ТЗ 04.11.2026)
+func _block_a_truce() -> void:
+	GameManager.truce_override = 1
+	var on: bool = GameManager.truce_active()
+	var sk0: int = int(ev.get("truce_raids_skipped"))
+	var w0: int = (ev.wave_ids() as Array).size()
+	ev.set_schedule([{"t": ev.clock + 0.1, "kind": "raid", "comp": {"goblin_rider": 1}, "label": "стенд-рейд в перемирие", "pair_i": 0}])
+	await pframes(90)
+	var sk1: int = int(ev.get("truce_raids_skipped"))
+	var w1: int = (ev.wave_ids() as Array).size()
+	verdict("A11 перемирие идёт (%s) — рейд пропущен (+%d), волн не прибавилось (%d → %d)" % [str(on), sk1 - sk0, w0, w1],
+		on and sk1 == sk0 + 1 and w1 == w0)
+	GameManager.truce_override = -1
+	ev._rebuild_schedule()
 
 # ═════════════════════════════════════════════════════════════════════════════
 # A. РЕЙДЫ ПО ЧАСАМ

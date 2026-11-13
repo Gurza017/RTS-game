@@ -161,6 +161,10 @@ static func _load_texture(res_path: String) -> ImageTexture:
 	if _tex_cache.has(res_path):
 		return _tex_cache[res_path]
 	var result: ImageTexture = _load_texture_uncached(res_path)
+	# Путь исходника — метой: у ImageTexture resource_path пуст, а по нему
+	# ищется центровка тени ленты (FarUnitRenderer, shadow_table)
+	if result != null:
+		result.set_meta("src_path", res_path)
 	_tex_cache[res_path] = result    # null тоже кэшируем — не искать файл снова
 	return result
 

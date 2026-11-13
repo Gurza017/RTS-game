@@ -796,8 +796,12 @@ func _b3_siege() -> void:
 	verdict("B3-3 под ударом оказалось больше одной хижины", hit >= 2,
 		"домов под ударом %d из 3" % hit)
 	for u2 in all:
+		# Правило 5: проверка на СЫРОЙ ссылке до приведения — погибший
+		# (утонувший у хижин) к уборке уже освобождён
+		if u2 == null or not is_instance_valid(u2):
+			continue
 		var uu := u2 as Unit
-		if is_instance_valid(uu) and not uu.is_dead():
+		if not uu.is_dead():
 			uu.take_damage(uu.max_health * 10.0, null)
 	await pf(4)
 

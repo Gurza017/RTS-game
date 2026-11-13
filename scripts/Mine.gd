@@ -29,6 +29,7 @@ class_name Mine
 ## не считает.
 
 const _UCfg := preload("res://scripts/unit_stats_config.gd")
+const _Opt := preload("res://scripts/perf_config.gd")
 const _BannerArtM := preload("res://scripts/BannerArt.gd")
 const _SquadBannerM := preload("res://scripts/SquadBanner.gd")
 const _GSM := preload("res://scripts/game_settings.gd")
@@ -103,9 +104,17 @@ func has_room() -> bool:
 	return workers.size() < WORKER_CAP
 
 func income_per_sec() -> float:
-	if is_neutral():
+	if is_neutral() or broken:
 		return 0.0
-	return INCOME_BASE + INCOME_PER_WORKER * float(workers.size())
+	# Улучшение склада «Золото» растит и выработку рабочих рудника (ТЗ 04.11.2026).
+	# ТЗ 05.11.2026, п. 2: та же модель, что у сдачи на склад — выработка рабочих
+	# базовая, множитель эффективности склада — к сданному (Worker.eco_deposit_mult);
+	# пассивный INCOME_BASE владельца складом не множится
+	var k: float = 1.0
+	if _Opt.eco_carry:
+		k = Worker.eco_deposit_mult(faction, Constants.RESOURCE_GOLD) if _Opt.eco_deposit \
+			else 1.0 + GameManager.eco_bonus(faction, "gold")
+	return INCOME_BASE + INCOME_PER_WORKER * float(workers.size()) * k
 
 func _needs_tick() -> bool:
 	return true
@@ -116,7 +125,9 @@ func _process(delta: float) -> void:
 		return
 	_tick_t += delta
 	if _tick_t >= CAPTURE_TICK:
-		_tick_capture(_tick_t)
+		# Сломанный рудник не захватывается: сначала ремонт
+		if not broken:
+			_tick_capture(_tick_t)
 		_tick_t = 0.0
 	# Доход капает и орде (спринт 17): «условно золото капает гоблинам» —
 	# в банк третьей стороны, игроку он не показывается
@@ -234,6 +245,8 @@ func flag_visible() -> bool:
 ## ── КАРТИНКА ПО СОСТОЯНИЮ ──────────────────────────────────────────────────
 func _refresh_sprite() -> void:
 	var want: String = SPRITE_ACTIVE if is_active() else SPRITE_INACTIVE
+	if broken and ResourceLoader.exists(SPRITE_DESTROYED):
+		want = SPRITE_DESTROYED
 	if want == _state_sprite:
 		return
 	var spr := get_node_or_null("BuildingSprite") as MeshInstance3D
@@ -252,7 +265,9 @@ func state_sprite() -> String:
 	return _state_sprite
 
 func _refresh_name() -> void:
-	if is_neutral():
+	if broken:
+		display_name = "%s (разрушен — нужен ремонт)" % _base_name
+	elif is_neutral():
 		display_name = "%s (ничей)" % _base_name
 	else:
 		display_name = "%s — рабочих %d/%d" % [_base_name, workers.size(), WORKER_CAP]
@@ -275,20 +290,43 @@ func add_builder(w: Node) -> void:
 	var u := w as Worker
 	if u == null or not is_instance_valid(u) or u.garrisoned or _dead:
 		return
+	# Сломанный или раненый — сначала ремонт у стены (контракт Building), а
+	# не вход внутрь: рабочий зовёт add_builder каждый такт, пока стоит у
+	# стены, и на полном запасе тот же вызов заводит его внутрь сам (ТЗ
+	# 03.11.2026, пятое письмо: «сначала чинят, потом садятся»)
+	if needs_repair():
+		super.add_builder(w)
+		return
 	if int(u.faction) != faction or not has_room():
+		# ── ЛИШНИЙ У ЦЕЛОГО РУДНИКА СВОБОДЕН (ТЗ 11.11.2026, пятое письмо) ──
+		# Жалоба: «рудник достроен на 100 %, а рабочие бесконечно стоят у
+		# стенки с молотком». Чинить приходят артелью больше WORKER_CAP;
+		# починили — первые зашли внутрь, остальным места нет, а repair_done()
+		# у целого рудника всегда false (иначе рабочего гнало бы прочь от
+		# входа) — и они стояли в BUILDING вечно. Работы у стены больше нет:
+		# задача снимается тем же путём, что «достроено» (очередь Shift жива)
+		if _Opt.mine_full_release:
+			_repairers.erase(w)
+			mine_full_releases += 1
+			u.on_construction_finished()
 		return
 	_absorb(u)
 
-func remove_builder(_w: Node) -> void:
-	pass
+## Стендам: сколько рабочих отпущено от целого рудника без места
+static var mine_full_releases: int = 0
+
+func remove_builder(w: Node) -> void:
+	_repairers.erase(w)
 
 ## У рудника «работа кончилась» — только руина: базовый repair_done по
 ## полному запасу гнал бы рабочего прочь от целого рудника (ТЗ 19.09, ремонт)
 func repair_done() -> bool:
+	if broken:
+		return false
 	return _dead
 
 func builder_count() -> int:
-	return workers.size()
+	return _repairers.size() if needs_repair() else workers.size()
 
 ## Вход: тот же приём, что Castle.absorb_unit — боец снят с карты целиком
 ## (слот отрисовки, кольцо, сетка, группы, строка ядра — off-map)
@@ -361,6 +399,8 @@ func _raise_alarm(by: int) -> void:
 
 ## Удар по руднику орды — тревога владельцу (см. attacked)
 func take_damage(amount: float, attacker: Node = null) -> void:
+	if broken:
+		return
 	if not _dead and faction == Constants.FACTION_GOBLIN and attacker != null \
 			and is_instance_valid(attacker):
 		var afv: Variant = attacker.get("faction")
@@ -411,16 +451,26 @@ func _recolor_worker(u: Unit, f: int) -> void:
 ## узел, а не новый рудник на месте руины. queue_free у рудника не зовётся
 ## НИГДЕ, и _dead у него не взводится никогда
 const MINE_RESTORE_SEC := 60.0
+const MINE_RESTORE_RETRY_SEC := 20.0
 ## Стендам: сколько раз рудник был «снесён» (сброшен в ничейный)
 var razed: int = 0
 
 func _die() -> void:
-	if _dead:
+	if _dead or broken:
 		return
 	release_all()
 	var f: int = faction
 	razed += 1
-	current_health = max_health
+	# ── САМОВОССТАНОВЛЕНИЯ НЕТ (ТЗ 03.11.2026, четвёртое письмо) ───────────
+	# Снесённый рудник остаётся РАЗРУШЕННЫМ: ноль запаса, картинка руины, ни
+	# дохода, ни захвата — пока рабочие не починят его до полного (ремонт
+	# забирает рудник стороне ремонтников). Прежний сброс в ничейный с полным
+	# запасом — под ручкой mine_breakable = false
+	if _Opt.mine_breakable:
+		broken = true
+		current_health = 0.0
+	else:
+		current_health = max_health
 	_update_hp_bar()
 	# ── АТАКУЮЩИЕ ОТПУСКАЮТ РУДНИК (ТЗ 14.10.2026, п. 9) ──────────────────
 	# Рудник не умирает, а сбрасывается в ничейный с полным запасом — и
@@ -431,6 +481,8 @@ func _die() -> void:
 	died.emit(self)
 	if f != Constants.FACTION_NEUTRAL:
 		_capture(Constants.FACTION_NEUTRAL)
+	_refresh_sprite()
+	_refresh_name()
 	if f == Constants.FACTION_ENEMY or f == Constants.FACTION_GOBLIN:
 		GameManager.mine_restore_pending += 1
 		get_tree().create_timer(MINE_RESTORE_SEC).timeout.connect(_restore_owner.bind(f))
@@ -440,8 +492,64 @@ func _restore_owner(f: int) -> void:
 	GameManager.mine_restore_pending = maxi(GameManager.mine_restore_pending - 1, 0)
 	if not is_inside_tree() or not is_neutral():
 		return
+	# Свой рабочий отряд ИИ/орды чинит рудник за то же время (у ИИ нет
+	# ветки ремонта; игроку рудник сам не чинится)
+	if broken:
+		# Рудник прямо сейчас чинит ЧУЖАЯ артель (ТЗ 11.11.2026, пятое письмо):
+		# прежний хозяин не забирает его из-под молотков — он целым доставался
+		# врагу, а наши рабочие оставались стоять у чужой стены. Повтор позже
+		if _Opt.mine_full_release:
+			for w in _repairers:
+				if w != null and is_instance_valid(w) and int((w as Unit).faction) != f \
+						and not (w as Unit).is_dead():
+					GameManager.mine_restore_pending += 1
+					get_tree().create_timer(MINE_RESTORE_RETRY_SEC).timeout.connect(_restore_owner.bind(f))
+					return
+		_finish_repair(f)
+		GameManager.mine_restores += 1
+		return
 	set_owner_faction(f)
 	GameManager.mine_restores += 1
+
+## ── РЕМОНТ СЛОМАННОГО (ТЗ 03.11.2026, четвёртое письмо) ────────────────
+## Запас растёт тактом Building._tick_repair; на полном — рудник цел и
+## переходит стороне ремонтников
+var broken: bool = false
+
+## Сломанный рудник — не цель (ТЗ 13.11.2026, «хоровод у руин»): урон он не
+## принимает, died шлёт один раз, и атакующие били его без конца
+func target_gone() -> bool:
+	return _dead or broken
+## Стендам: сколько раз рудник починили
+var repairs_done: int = 0
+
+func needs_repair() -> bool:
+	return broken or (not _dead and current_health < max_health - 0.01)
+
+func _tick_repair(delta: float) -> void:
+	if not broken:
+		# Раненый целый — обычный ремонт Building
+		super._tick_repair(delta)
+		return
+	var who: int = -1
+	for w in _repairers:
+		if w != null and is_instance_valid(w):
+			who = int((w as Unit).faction)
+			break
+	super._tick_repair(delta)
+	if current_health >= max_health - 0.01 and who >= 0:
+		_finish_repair(who)
+
+func _finish_repair(f: int) -> void:
+	broken = false
+	current_health = max_health
+	repairs_done += 1
+	_repairers.clear()
+	_update_hp_bar()
+	if f != faction:
+		_capture(f)
+	_refresh_sprite()
+	_refresh_name()
 
 func ruin_sprite_override() -> String:
 	return SPRITE_DESTROYED

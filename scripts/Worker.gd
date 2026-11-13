@@ -1260,7 +1260,7 @@ func _process_sheep(delta: float) -> void:
 				_finish_sheep_job(_sheep_spot)
 				return
 			carrying_type = Constants.RESOURCE_FOOD
-			carrying_amount = MEAT_PER_TRIP * meat_yield_mult(faction)
+			carrying_amount = MEAT_PER_TRIP * meat_cut_mult(faction)
 			_sheep_phase = SheepPhase.HAUL
 			state = State.RETURNING
 			_wake_process()
@@ -1284,8 +1284,10 @@ func _process_sheep(delta: float) -> void:
 			var edgeh: float = _dest_edge(_sheep_dest_node, dh)
 			if disth <= edgeh + SHEEP_STAND_PAD or _at_dest(_sheep_dest_node):
 				velocity = Vector3.ZERO
-				ResourceManager.gather_resource(faction, Constants.RESOURCE_FOOD, carrying_amount)
-				meat_delivered += carrying_amount
+				# Множитель загона «Мясо» — ПРИ СДАЧЕ (ТЗ 05.11.2026, п. 2)
+				var meat_in: float = carrying_amount * eco_deposit_mult(faction, Constants.RESOURCE_FOOD)
+				ResourceManager.gather_resource(faction, Constants.RESOURCE_FOOD, meat_in)
+				meat_delivered += meat_in
 				carrying_amount = 0.0
 				_sheep_trips += 1
 				# ТУША ВЫРАБОТАНА — запас у неё кончился (артель) либо это
@@ -1785,6 +1787,12 @@ func _cycle_time() -> float:
 		if pct > 0.0:
 			t *= 1.0 - minf(pct, _UCfgW.GATHER_PCT_CAP)
 	t -= GameManager.unit_bonus(faction, stat_id, "bonus_gather") + vet_gather
+	# Улучшение склада (ТЗ 02.11.2026): +доля ТЕМПА, то есть цикл делится
+	var eco_k: String = _UCfgW.eco_speed_key(res)
+	if not eco_k.is_empty() and not _PerfW.eco_carry:
+		var eb: float = GameManager.eco_bonus(faction, eco_k)
+		if eb > 0.0:
+			t /= 1.0 + eb
 	# ── АГРЕССИВНЫЙ СБОР КРАСНОГО (ТЗ 14.10.2026, п. 2) ─────────────────────
 	# Рабочие ИИ собирают быстрее — множитель к циклу, а не вторая таблица
 	# темпов: ветки кузницы и ветеранство действуют поверх него как у всех
@@ -1839,7 +1847,8 @@ func nominal_income_per_sec() -> float:
 	var wk: float = 1.0 + GameManager.unit_bonus(faction, stat_id, "bonus_walk_pct")
 	var wkl: float = wk + GameManager.unit_bonus(faction, stat_id, "bonus_walk_loaded_pct")
 	var trip: float = arm / maxf(walk_speed_empty * wk, 0.5) + arm / maxf(walk_speed_loaded * wkl, 0.5)
-	return carry_capacity() / maxf(_cycle_time() + trip, 0.5)
+	# Приток — то, что приходит на СКЛАД: груз (база × кузница) × склад
+	return carry_capacity() * eco_deposit_mult(faction, res) / maxf(_cycle_time() + trip, 0.5)
 
 ## РАСЧЁТНОЕ МЯСО С ОДНОГО ФЕРМЕРА в секунду с учётом кузницы (ТЗ 12.10.2026):
 ## ветка «Мясо» (bonus_gather_food) срезает время разделки долей — темп растёт
@@ -1854,9 +1863,35 @@ static func farmer_meat_per_sec(f: int) -> float:
 ## ходку, а не темп ножа — с той же овцы (Sheep.MEAT_TRIPS кусков) уносят больше.
 ## Читают разделка (SheepPhase.BUTCHER), расчётный темп фермера и модель партии
 static func meat_yield_mult(f: int) -> float:
+	# Улучшение загона (ТЗ 02.11.2026): +доля куска, поверх кузницы. С ТЗ 05.11.2026
+	# (ручка eco_deposit) — множителем при сдаче: итог = кузница × загон
+	var eco: float = GameManager.eco_bonus(f, "meat")
+	if _PerfW.eco_carry and _PerfW.eco_deposit:
+		return meat_cut_mult(f) * (1.0 + eco)
+	if not _PerfW.meat_yield_bonus:
+		return 1.0 + eco
+	return 1.0 + eco + maxf(GameManager.unit_bonus(f, "worker", "bonus_meat_pct"), 0.0)
+
+## КУСОК В РУКАХ фермера (доля от MEAT_PER_TRIP): только кузница (bonus_meat_pct).
+## При выключенной eco_deposit — прежний кусок с загоном внутри (meat_yield_mult)
+static func meat_cut_mult(f: int) -> float:
+	if not (_PerfW.eco_carry and _PerfW.eco_deposit):
+		return meat_yield_mult(f)
 	if not _PerfW.meat_yield_bonus:
 		return 1.0
 	return 1.0 + maxf(GameManager.unit_bonus(f, "worker", "bonus_meat_pct"), 0.0)
+
+## ── СКЛАД — МНОЖИТЕЛЬ ЭФФЕКТИВНОСТИ РАБОЧЕГО ПРИ СДАЧЕ (ТЗ 05.11.2026, п. 2) ──
+## Склад не меняет добычу на жиле: рабочий добыл базовые 20 дерева (× кузница),
+## а на склад сдаёт 20 × (1 + итог ступеней склада). Мясо — ветка загона «Мясо».
+## Ручка perf_config.eco_deposit (при выключенной — 1.0: множитель сидит в грузе)
+static func eco_deposit_mult(f: int, res: int) -> float:
+	if not (_PerfW.eco_carry and _PerfW.eco_deposit):
+		return 1.0
+	var k: String = _UCfgW.eco_res_key(res)
+	if k.is_empty():
+		return 1.0
+	return 1.0 + GameManager.eco_bonus(f, k)
 
 ## Сколько ресурса рабочий уносит за одну ходку. База из конфига плюс ветка
 ## вместимости в кузнице (bonus_carry)
@@ -1869,6 +1904,13 @@ func carry_capacity() -> float:
 	# Рабочие красного носят больше (ТЗ 14.10.2026, п. 2; см. _cycle_time)
 	if faction == Constants.FACTION_ENEMY:
 		cap *= _SpawnW.AI_GATHER_CARRY_MULT
+	# Улучшение склада — +доля ГРУЗА (ТЗ 04.11.2026, ручка eco_carry). С ТЗ 05.11.2026
+	# (ручка eco_deposit) груз — только база × кузница, склад множит СДАННОЕ
+	# (eco_deposit_mult); здесь множитель остаётся лишь при выключенной ручке
+	if _PerfW.eco_carry and not _PerfW.eco_deposit:
+		var eco_k: String = _UCfgW.eco_speed_key(_work_res_type())
+		if not eco_k.is_empty():
+			cap *= 1.0 + GameManager.eco_bonus(faction, eco_k)
 	return maxf(1.0, cap)
 
 ## Время одного удара ножом при разделке: ветка «Мясо» — доля долой
@@ -2090,7 +2132,10 @@ func _process_return(delta: float) -> void:
 		velocity = Vector3.ZERO
 		# gather_resource, а не add_resource: сдача груза — это ДОБЫЧА, и она
 		# обязана попасть в счётчик, по которому HUD считает постоянный приток
-		ResourceManager.gather_resource(faction, carrying_type, carrying_amount)
+		# Множитель склада — ПРИ СДАЧЕ (ТЗ 05.11.2026, п. 2): груз в руках — база ×
+		# кузница, на склад приходит груз × (1 + ступени склада по ЭТОМУ ресурсу)
+		ResourceManager.gather_resource(faction, carrying_type,
+			carrying_amount * eco_deposit_mult(faction, carrying_type))
 		carrying_amount = 0.0
 		if gather_target and is_instance_valid(gather_target) and gather_target.remaining > 0.0:
 			# ОБРАТНО — В СВОЙ СЛОТ НА КОЛЬЦЕ, А НЕ В ЦЕНТР ЖИЛЫ.

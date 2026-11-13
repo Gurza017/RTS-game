@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://cx34ds5rwt4fw"
+path="res://.godot/imported/cav_gallop_lone.wav-b9330bbe83a2a795f00fa9c2e5b80e11.sample"
+
+[deps]
+
+source_file="res://assets/factions/humans/Sounds Human/cav_gallop_lone.wav"
+dest_files=["res://.godot/imported/cav_gallop_lone.wav-b9330bbe83a2a795f00fa9c2e5b80e11.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

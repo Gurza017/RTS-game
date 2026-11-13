@@ -771,10 +771,13 @@ func _f_music_timer() -> void:
 	verdict("F7 повторное подмешивание не накладывает тему саму на себя"
 		+ " (это один плеер, трек просто начинается заново)",
 		pos_b <= pos_a + 0.5)
-	verdict("F8 подмешанная тема тише эмбиента",
-		AudioManager._music.volume_db < AudioManager._ambience.volume_db,
-		"тема %.1f дБ, лес %.1f дБ" % [
-			AudioManager._music.volume_db, AudioManager._ambience.volume_db])
+	# ТЗ 13.11.2026: у трека бывает личная прибавка (MUSIC_TRACK_DB, background 2
+	# +6 дБ по заказу) — тише эмбиента обязан быть БАЗОВЫЙ уровень подмешивания
+	var mus_base_db: float = AudioManager._music.volume_db - AudioManager._music_gain_db
+	verdict("F8 подмешанная тема (без личной прибавки трека) тише эмбиента",
+		mus_base_db < AudioManager._ambience.volume_db,
+		"тема %.1f дБ (прибавка %.1f), лес %.1f дБ" % [
+			mus_base_db, AudioManager._music_gain_db, AudioManager._ambience.volume_db])
 
 	# ЖЁСТКИЙ СЛУЧАЙ: трек кончился, а фазы затухания не было (например, поток
 	# оборвался). Таймер обязан отсчитать интервал заново, а не запустить тему

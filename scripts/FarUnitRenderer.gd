@@ -49,6 +49,9 @@ extends RefCounted
 const GROW_STEP := 128
 const _Opt := preload("res://scripts/perf_config.gd")
 const _SHADER := preload("res://shaders/mm_unit_sprite.gdshader")
+const _ShTab := preload("res://scripts/units/shadow_table.gd")
+## Ленты без записи в таблице тени (для стенда: путь → true)
+static var _sh_miss: Dictionary = {}
 const _GHOST_SHADER := preload("res://shaders/mm_unit_ghost.gdshader")
 ## Цвет силуэта сквозь постройку по фракции (ТЗ 14.10.2026, п. 1): игрок —
 ## синий, красный ИИ — красный, орда — зелёный
@@ -306,6 +309,20 @@ func _get_or_make_bucket(key: String, sheet: Texture2D, frames: int,
 	# 0.15, как у направленных спрайтов копейщика: порог 0.5 срезал полупрозрачные
 	# пиксели древка, и копьё пропадало местами
 	mat.set_shader_parameter("alpha_scissor", 0.15)
+	# Поворот корпуса в плоскости квада (катапульта) считается в нерастянутых
+	# координатах — шейдеру нужен тот же множитель, что растянул квад
+	mat.set_shader_parameter("v_stretch", _BB.V_STRETCH)
+	# Тень под центром корпуса (шейдер shadow_ell): лента без записи в таблице
+	# остаётся с тенью из арта
+	if _Opt.shadow_centre:
+		var src: String = sheet.resource_path
+		if src == "" and sheet.has_meta("src_path"):
+			src = String(sheet.get_meta("src_path"))
+		var ell: Variant = _ShTab.TABLE.get(src)
+		if ell == null:
+			_sh_miss[src] = true
+		if ell != null:
+			mat.set_shader_parameter("shadow_ell", ell)
 	# ПРИОРИТЕТ ОТРИСОВКИ ВЫШЕ НАЗЕМНОЙ ДЕКОРАЦИИ (см. BillboardUtil.make_material,
 	# приоритет 0 по умолчанию у травы/кустов/жил/пней). Без явного render_priority
 	# оба билборда сортировались по расстоянию камере от СВОЕГО начала координат,

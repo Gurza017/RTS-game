@@ -243,6 +243,21 @@ func _tab_game() -> Control:
 		"первые %d мин без атак ИИ" % int(round(_GobCfg.TRUCE_SEC / 60.0)), _GS.armistice())
 	_row(g, "Перемирие", truce)
 	truce.toggled.connect(func(on: bool): _GS.set_armistice(on))
+	# Баллисты на башнях (ТЗ 05.11.2026, второе письмо, п. 8) — действуют сразу
+	var bal := _check("BallistaeCheck", "тяжёлый арбалет на башне вместо лучников", _GS.ballistae())
+	_row(g, "Баллисты на башнях", bal)
+	bal.toggled.connect(func(on: bool): _GS.set_ballistae(on))
+	# Игра без монаха (ТЗ 09.11.2026, задача 1): по умолчанию включено.
+	# Найм и кузница читают тумблер вживую; монахи из сохранения — при загрузке
+	var nm := _check("NoMonkCheck", "монаха нет: ни найма, ни вкладки кузницы", _GS.no_monk())
+	_row(g, "Играть без монаха", nm)
+	nm.toggled.connect(func(on: bool): _GS.set_no_monk(on))
+
+	# Dev Sandbox (ТЗ 02.11.2026): только до начала партии — в партии карта уже собрана
+	if not in_game:
+		var sb := _check("SandboxCheck", "«Старт» — чистая тестовая карта с эквалайзером", _GS.sandbox())
+		_row(g, "Режим тестирования / Dev Sandbox", sb)
+		sb.toggled.connect(func(on: bool): _GS.set_sandbox(on))
 
 	var auto := _option(_GS.AUTOSAVE_LABELS)
 	auto.name = "AutosaveOption"
@@ -348,4 +363,22 @@ func _tab_video() -> Control:
 	var edge := _check("EdgePanCheck", "прокрутка мышью у кромки", _GS.edge_pan())
 	_row(g, "Камера от края экрана", edge)
 	edge.toggled.connect(func(on: bool): _GS.set_edge_pan(on))
+	# Экспериментальный режим (ТЗ 03.11.2026, третье письмо)
+	var mk := _check("FloatMarkersCheck", "опыт, меч атаки и щит стойки над отрядами",
+		_GS.float_markers())
+	_row(g, "Маркеры над отрядами (эксп.)", mk, "всплывающие значки со звуком")
+	mk.toggled.connect(func(on: bool): _GS.set_float_markers(on))
+	# Индикаторы состояний (ТЗ 05.11.2026, второе письмо, п. 4) — действуют сразу
+	var st := _check("StateMarkersCheck", "жёлтый «!» — отряд после бегства идёт в замок, красный «?» — застрял",
+		_GS.state_markers())
+	_row(g, "Индикаторы состояний", st, "постоянные значки над отрядами")
+	st.toggled.connect(func(on: bool): _GS.set_state_markers(on))
+	# Пыль и огонь (ТЗ 03.11.2026, четвёртое письмо) — действуют сразу
+	var du := _check("DustFxCheck", "пыль при рывке, натиске, беге и марше толпой",
+		_GS.dust_fx())
+	_row(g, "Эффект пыли", du)
+	du.toggled.connect(func(on: bool): _GS.set_dust_fx(on))
+	var fi := _check("FireFxCheck", "пламя на повреждённых зданиях", _GS.fire_fx())
+	_row(g, "Огонь на постройках", fi)
+	fi.toggled.connect(func(on: bool): _GS.set_fire_fx(on))
 	return g

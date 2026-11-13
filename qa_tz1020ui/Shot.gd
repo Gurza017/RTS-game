@@ -205,7 +205,7 @@ func _run() -> void:
 		print("  карточка мечника: %s" % txt)
 		verdict("C1 карточка мечника без «ветераном», «Содержание», «ЛКМ»",
 			not txt.is_empty() and not ("ветераном" in txt or "Содержание" in txt or "ЛКМ" in txt))
-		verdict("C2 «Тип / Умения / Особое умение»", "Тип:" in txt and "Умения:" in txt and "Особое умение:" in txt)
+		verdict("C2 «Умения / Особое умение» без «Тип» (ТЗ 04.11)", not ("Тип:" in txt) and "Умения:" in txt and "Особое умение:" in txt)
 		verdict("C3 столбик: Здоровье, Атака, Броня, Скорость", "Здоровье" in txt and "Атака" in txt
 			and "Броня" in txt and "Скорость" in txt)
 		var cr2: Rect2 = hud._stat_card.get_global_rect()
@@ -220,7 +220,7 @@ func _run() -> void:
 			(b as Button).mouse_entered.emit()
 			await frames(20)
 			print("  карточка башни: %s" % _card_text(hud))
-			verdict("C5 карточка здания — «Тип» и «Назначение»", "Тип:" in _card_text(hud) and "Назначение:" in _card_text(hud))
+			verdict("C5 карточка здания — «Назначение» без «Тип»", not ("Тип:" in _card_text(hud)) and "Назначение:" in _card_text(hud))
 			await _shot("c_card_tower")
 			(b as Button).mouse_exited.emit()
 			break

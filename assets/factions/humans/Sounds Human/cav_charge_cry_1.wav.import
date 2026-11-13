@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://dcqkjcdhaw5b4"
+path="res://.godot/imported/cav_charge_cry_1.wav-63a5fccd1e9be11d900538e005b9d5ae.sample"
+
+[deps]
+
+source_file="res://assets/factions/humans/Sounds Human/cav_charge_cry_1.wav"
+dest_files=["res://.godot/imported/cav_charge_cry_1.wav-63a5fccd1e9be11d900538e005b9d5ae.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

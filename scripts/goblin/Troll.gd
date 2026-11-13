@@ -116,9 +116,16 @@ func _tick_hunger(delta: float) -> bool:
 				_eat(_meal)
 				return true
 			_meal_t -= delta
-			if _meal_t <= 0.0 or state == State.IDLE:
+			# Переиздание хода к овце — раз в секунду; «встал — сразу приказ»
+			# давало command_move каждый такт у недостижимой овцы (живая партия
+			# 10.11.2026, ручка reissue_guard: 180-230 приказов в минуту на тролля)
+			if _meal_t <= 0.0 or (state == State.IDLE and not _Opt.reissue_guard):
 				_meal_t = 1.0
-				command_move(GameManager.land_target(_meal.global_position))
+				var mp: Vector3 = GameManager.land_target(_meal.global_position)
+				if _Opt.reissue_guard and state == State.MOVING and _march_pending \
+						and Vector2(_march_target.x - mp.x, _march_target.z - mp.z).length() <= 1.5:
+					return true
+				command_move(mp)
 			return true
 	if state != State.IDLE or attack_target != null or lair == null or not is_instance_valid(lair):
 		return false
@@ -304,6 +311,9 @@ func aim_miss_spread() -> float:
 ## строкам рисунка: у декорации низ квада лежит на грунте по построению, а
 ## пустое поле под ступнями (88 px = 2.7 м) поднимало бы тело в воздух
 const DEATH_FPS := 8.0
+## Кадр ленты гибели, на котором туша касается земли (облако пыли GroundFX)
+const FALL_TOUCH_FRAME := 5
+const _GSTroll := preload("res://scripts/game_settings.gd")
 const DEATH_LIFE_SEC := 900.0     # как у тел общего слоя (CorpseRenderer.LIFE_SEC)
 const CORPSE_NAME := "TrollCorpse"
 var _last_hit_from: Vector3 = Vector3.INF
@@ -397,13 +407,25 @@ func _leave_corpse() -> void:
 	tm.one_shot = false
 	mi.add_child(tm)
 	var step: Array = [0]
+	# ── ОБЛАКО ПЫЛИ В МИГ КАСАНИЯ ЗЕМЛИ (ТЗ 05.11.2026, второе письмо, п. 1) ──
+	# В ленте Troll_Dead туша ложится на кадре FALL_TOUCH_FRAME (на нём под ней
+	# появляется пыльный ореол рисунка). Точка, ширина и сторона снимаются
+	# СЕЙЧАС: к этому кадру узел тролля уже освобождён
+	var fall_at: Vector3 = Vector3(gp.x, gy, gp.z)
+	var fall_hw: float = q.size.x * 0.25
+	var fall_fac: int = faction
+	var touch: int = mini(FALL_TOUCH_FRAME, texs.size() - 1)
 	tm.timeout.connect(func():
 		step[0] += 1
 		if step[0] >= texs.size():
 			tm.stop()
 			return
 		mat.set_shader_parameter("albedo_tex", texs[step[0]])
-		mi.set_meta("frame", step[0]))
+		mi.set_meta("frame", step[0])
+		if step[0] == touch:
+			var fx = GameManager.ground_fx()
+			if fx != null and fx.has_method("giant_fall") and _GSTroll.dust_fx():
+				fx.giant_fall(fall_at, fall_hw, fall_fac))
 	tm.start()
 	var life := Timer.new()
 	life.wait_time = DEATH_LIFE_SEC

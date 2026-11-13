@@ -22,10 +22,13 @@ const RANK_ORDER := ["spearman", "archer", "warrior"]
 ## Три порядка по тому, кто впереди: копейщики (по умолчанию) → мечники →
 ## лучники. Монахи и прочие — по-прежнему последним общим эшелоном
 ## (см. group_by_rank). Прежний инвертор из двух состояний (спринт 17) снят
+## Новые рода (ТЗ 09.11.2026) — за тремя основными в каждом режиме: двуручники,
+## затем конница, катапульты замыкают (орудие не идёт впереди пехоты)
+const RANK_TAIL := ["swordsman", "horseman", "catapult"]
 const RANK_ORDERS := [
-	["spearman", "archer", "warrior"],   # 0: копейщики впереди
-	["warrior", "archer", "spearman"],   # 1: мечники впереди
-	["archer", "spearman", "warrior"],   # 2: лучники впереди
+	["spearman", "archer", "warrior", "swordsman", "horseman", "catapult"],   # 0: копейщики впереди
+	["warrior", "archer", "spearman", "swordsman", "horseman", "catapult"],   # 1: мечники впереди
+	["archer", "spearman", "warrior", "swordsman", "horseman", "catapult"],   # 2: лучники впереди
 ]
 
 static func rank_order(front: int = 0) -> Array:

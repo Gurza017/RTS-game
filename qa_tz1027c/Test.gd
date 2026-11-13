@@ -283,7 +283,9 @@ func _b_hud() -> void:
 func _c_river() -> void:
 	print("\n═════ C. РЕКА ═════")
 	var lin: float = db_to_linear(AudioManager.RIVER_DB) / db_to_linear(AudioManager.RIVER_DB_BASE)
-	verdict("C1 река громче на 15 %% (×%.3f по амплитуде)" % lin, absf(lin - 1.15) < 0.002)
+	# ТЗ 13.11.2026 подняло реку ещё на 40 % (итог ×1.61): заказ 27.10 — нижняя граница
+	verdict("C1 река громче базы не меньше чем на 15 %% (×%.3f по амплитуде)" % lin,
+		lin >= 1.15 - 0.002 and absf(lin - AudioManager.RIVER_VOL_MULT) < 0.002)
 	if not main.RIVER_ENABLED:
 		verdict("C2 река на карте", false, "RIVER_ENABLED = false")
 		return
@@ -295,8 +297,11 @@ func _c_river() -> void:
 	var g_old_edge: float = AudioManager.river_gain_at(Vector3(rx + zone_old + 0.5, 0.0, rz))
 	var g_left: float = AudioManager.river_gain_at(Vector3(rx - zone_old - 0.5, 0.0, rz))
 	var g_out: float = AudioManager.river_gain_at(Vector3(rx + zone_new + 0.3, 0.0, rz))
-	verdict("C2 зона слышимости ×1.2 в обе стороны (%.1f → %.1f м от оси)" % [zone_old, zone_new],
-		is_equal_approx(zone_new, zone_old * 1.2) and g_old_edge > 0.0 and g_left > 0.0 and is_zero_approx(g_out),
+	# ТЗ 13.11.2026: зона ×1.5 (было ×1.2 по 27.10) — проверяем свойство «не уже ×1.2»
+	verdict("C2 зона слышимости ×%.1f в обе стороны (%.1f → %.1f м от оси)" % [
+			AudioManager.RIVER_ZONE_MULT, zone_old, zone_new],
+		is_equal_approx(zone_new, zone_old * AudioManager.RIVER_ZONE_MULT)
+		and AudioManager.RIVER_ZONE_MULT >= 1.2 and g_old_edge > 0.0 and g_left > 0.0 and is_zero_approx(g_out),
 		"за прежней кромкой справа %.3f, слева %.3f, за новой %.3f" % [g_old_edge, g_left, g_out])
 
 # ─────────────────────────────────────────────────────────────────────────────

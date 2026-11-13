@@ -1,4 +1,5 @@
 extends RefCounted
+const _Opt := preload("res://scripts/perf_config.gd")
 ## ═══════════════════════════════════════════════════════════════════════════
 ## КУРСОРЫ КОНТЕКСТНОГО ДЕЙСТВИЯ (ТЗ 14.10.2026, п. 4)
 ## ═══════════════════════════════════════════════════════════════════════════
@@ -35,13 +36,17 @@ extends RefCounted
 ##   ARROW_FAR — оперение КРАСНОЕ: цель под курсором дальше их дальности
 ##               (SelectionManager.selection_reaches, опрос Main.CURSOR_POLL)
 ## ── ТЗ 29.10.2026, п. 2 ───────────────────────────────────────────────────
-##   ARROW_FAR — ещё и маленький КРАСНЫЙ КРЕСТИК на острие («не достанут»).
+##   ARROW_FAR — крестика на острие больше нет (ТЗ 03.11.2026): только оперение.
 ##   ARROWS_X / ARROWS_X_FAR — две скрещённые стрелы: курсор режима [A] у
 ##   одних стрелков (у пехоты и смешанного выделения — скрещённые мечи);
 ##   оперение по той же досягаемости, крестик — в перекрестии
 enum { NONE = 0, HAND = 1, DOOR = 2, FORBID = 3, SWORD = 4, HAMMER = 5,
 	AXE = 6, PICKAXE = 7, KNIFE = 8, FINGER = 9, MEDIC = 10, ARROW = 11,
-	ARROW_FAR = 12, ARROWS_X = 13, ARROWS_X_FAR = 14 }
+	ARROW_FAR = 12, ARROWS_X = 13, ARROWS_X_FAR = 14, CLEAVER = 15 }
+## ── Письмо 12.11.2026 ─────────────────────────────────────────────────────
+##   CLEAVER — тесак мясника: рабочий над овцой, овцефермой и тушей (вместо
+##             ножа Tool_03). Рисуется кодом: широкое прямоугольное лезвие с
+##             отверстием, обух вверху, рукоять вниз вправо; точка — угол кромки
 
 ## Остриё меча и наконечник стрелы (пиксели); горячая точка обоих курсоров
 const TIP := Vector2(3.0, 3.5)
@@ -66,6 +71,13 @@ static func texture(kind: int) -> ImageTexture:
 		if orig is ImageTexture:
 			_cache[kind] = orig
 			return orig
+	# ИНСТРУМЕНТЫ — АССЕТЫ ИЗ Tools (ТЗ 03.11.2026, четвёртое письмо):
+	# киянка — стройка и ремонт, топор — лес, нож — овцы и мясо, кирка — жила
+	# и рудник. Нет файла — прежний рисунок кодом
+	var tool_tex: ImageTexture = _tool_texture(kind)
+	if tool_tex != null:
+		_cache[kind] = tool_tex
+		return tool_tex
 	var img: Image = null
 	match kind:
 		DOOR: img = _door()
@@ -81,6 +93,7 @@ static func texture(kind: int) -> ImageTexture:
 		KNIFE: img = _knife()
 		FINGER: img = _finger()
 		MEDIC: img = _medic()
+		CLEAVER: img = _cleaver()
 	if img == null:
 		return null
 	_outline(img)
@@ -88,7 +101,64 @@ static func texture(kind: int) -> ImageTexture:
 	_cache[kind] = tex
 	return tex
 
+const TOOL_FILES := {
+	HAMMER: "res://assets/environment/resources/Tools/Tool_01.png",
+	AXE: "res://assets/environment/resources/Tools/Tool_02.png",
+	KNIFE: "res://assets/environment/resources/Tools/Tool_03.png",
+	PICKAXE: "res://assets/environment/resources/Tools/Tool_04.png",
+}
+## Какие инструменты зеркалить по горизонтали
+const TOOL_MIRROR := {HAMMER: true, KNIFE: true}
+## Во сколько раз увеличить рисунок инструмента (обрезка 20-29 px → курсор).
+## Нож — вдвое (ТЗ 05.11.2026, п. 5: «спрайт слишком мелкий»): у Tool_03
+## рисунка 20 px, под курсором он читался крошкой
+const TOOL_SCALE := 1
+const TOOL_SCALE_BY := {KNIFE: 2}
+static var _tool_hot: Dictionary = {}
+
+static func _tool_texture(kind: int) -> ImageTexture:
+	var path: Variant = TOOL_FILES.get(kind)
+	if path == null or not _Opt.tool_cursors or not ResourceLoader.exists(String(path)):
+		return null
+	var t := load(String(path)) as Texture2D
+	if t == null:
+		return null
+	var img: Image = t.get_image()
+	if img == null:
+		return null
+	if img.is_compressed():
+		img.decompress()
+	img = img.duplicate()
+	img.convert(Image.FORMAT_RGBA8)
+	var r: Rect2i = img.get_used_rect()
+	if r.size.x <= 0 or r.size.y <= 0:
+		return null
+	img = img.get_region(r)
+	var scale: int = int(TOOL_SCALE_BY.get(kind, TOOL_SCALE))
+	if scale > 1:
+		img.resize(img.get_width() * scale, img.get_height() * scale, Image.INTERPOLATE_NEAREST)
+	# Остриё — рабочая часть инструмента: рукоять у всех внизу слева, голова
+	# вверху справа, точка клика — самый верхне-правый непрозрачный пиксель
+	var best := Vector2.ZERO
+	var bs := -1e9
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).a > 0.5 and float(x - y) > bs:
+				bs = float(x - y)
+				best = Vector2(x, y)
+	# Киянка и нож — ЗЕРКАЛОМ слева направо (ТЗ 03.11.2026, пятое письмо):
+	# голова вверху слева, точка клика уходит вместе с ней
+	if TOOL_MIRROR.has(kind):
+		img.flip_x()
+		best.x = float(img.get_width() - 1) - best.x
+	_tool_hot[kind] = best
+	return ImageTexture.create_from_image(img)
+
 static func hotspot(kind: int) -> Vector2:
+	if TOOL_FILES.has(kind):
+		texture(kind)
+		if _tool_hot.has(kind):
+			return _tool_hot[kind]
 	match kind:
 		DOOR: return Vector2(16, 28)
 		MEDIC: return Vector2(16, 16)
@@ -102,6 +172,7 @@ static func hotspot(kind: int) -> Vector2:
 		AXE: return Vector2(AXE_EDGE)
 		PICKAXE: return Vector2(4, 9)
 		KNIFE: return Vector2(4, 4)
+		CLEAVER: return Vector2(CLEAVER_EDGE)
 		FINGER:
 			# у исходной перчатки остриё — кончик пальца (верхний левый пиксель)
 			var ui = load("res://scripts/UIAssets.gd")
@@ -302,9 +373,9 @@ static func _red_cross(img: Image, c: Vector2i, arm: int = 2) -> void:
 
 ## Стрела «не достанут»: красное оперение и крестик на острие
 static func _arrow_far() -> Image:
-	var img := _arrow(false)
-	_red_cross(img, Vector2i(int(TIP.x) + 2, int(TIP.y) + 2))
-	return img
+	# Крестик снят (ТЗ 03.11.2026, пятое письмо): закрывал наконечник —
+	# «не достанут» говорит красное оперение
+	return _arrow(false)
 
 ## Две скрещённые стрелы (курсор [A] у стрелков): стрела «на 10 часов» и
 ## её зеркало «на 2 часа», перекрестие в центре (горячая точка 16,16)
@@ -317,8 +388,7 @@ static func _arrows_x(in_range: bool) -> Image:
 			var cb: Color = b.get_pixel(x, y)
 			if cb.a > 0.5 and a.get_pixel(x, y).a <= 0.5:
 				a.set_pixel(x, y, cb)
-	if not in_range:
-		_red_cross(a, Vector2i(15, 16), 2)
+	# Крестик снят (ТЗ 03.11.2026, пятое письмо) — красное оперение
 	return a
 
 ## Топор: рукоять из правого нижнего угла, головка вверху слева, ЛЕЗВИЕ
@@ -488,4 +558,42 @@ static func _hammer() -> Image:
 			# Боёк: поперёк рукояти
 			if absf(u) <= 3.2 and absf(v) <= 8.0:
 				_put(img, x, y, iron if u < 1.0 else iron_dk)
+	return img
+
+## Тесак мясника (письмо 12.11.2026): прямоугольное лезвие наискось вверху
+## слева — обух сверху-справа, кромка снизу-слева, у обуха отверстие для
+## подвеса; рукоять с двумя заклёпками уходит вниз вправо. Горячая точка —
+## передний угол кромки (CLEAVER_EDGE)
+const CLEAVER_EDGE := Vector2i(3, 13)
+static func _cleaver() -> Image:
+	var img := _blank()
+	var steel := Color(0.86, 0.88, 0.93)
+	var steel_dk := Color(0.55, 0.58, 0.66)
+	var edge := Color(0.98, 0.99, 1.00)
+	var wood := Color(0.56, 0.33, 0.16)
+	var wood_dk := Color(0.40, 0.22, 0.10)
+	var rivet := Color(0.93, 0.80, 0.40)
+	var o := Vector2(9.0, 9.0)                # середина лезвия
+	var ax := Vector2(1, 1).normalized()      # к рукояти
+	var px := Vector2(-1, 1).normalized()     # к кромке (вниз-влево)
+	for y in range(SZ):
+		for x in range(SZ):
+			var d := Vector2(float(x) + 0.5, float(y) + 0.5) - o
+			var u: float = d.dot(ax)
+			var v: float = d.dot(px)
+			# Лезвие: u ∈ [-7, 6], v ∈ [-4.5, 6.5] — шире ножа втрое
+			if u >= -7.0 and u <= 6.0 and v >= -4.5 and v <= 6.5:
+				var c: Color = steel
+				if v > 5.0:
+					c = edge                         # заточенная кромка
+				elif v < -3.2 or u > 4.8:
+					c = steel_dk                     # обух и пятка
+				# Отверстие у обуха
+				if Vector2(u + 4.0, v + 1.5).length() < 1.3:
+					continue
+				_put(img, x, y, c)
+			# Рукоять: от пятки лезвия вниз-вправо
+			elif u > 6.0 and u <= 19.0 and absf(v - 0.5) <= 1.9:
+				var r: bool = (int(u) == 10 or int(u) == 16) and absf(v - 0.5) < 0.8
+				_put(img, x, y, rivet if r else (wood if v < 0.8 else wood_dk))
 	return img

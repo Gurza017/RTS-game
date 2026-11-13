@@ -206,6 +206,18 @@ func _kick_due(sid: int) -> bool:
 	_kick_ms[sid] = now
 	return true
 
+## Дожим ВСТАВШЕГО у двери (см. _process_garrison) — раз в IDLE_KICK_MS на
+## отряд; срок считается от прошлого дожима, кадр в кадр не идёт
+const IDLE_KICK_MS := 1000
+var _idle_kick_ms: Dictionary = {}
+func _idle_kick_due(sid: int) -> bool:
+	var now: int = Unit.game_ms()
+	var last: Variant = _idle_kick_ms.get(sid)
+	if last != null and now - int(last) < IDLE_KICK_MS:
+		return false
+	_idle_kick_ms[sid] = now
+	return true
+
 ## Сколько секунд отряд стоит в очереди ко входу (0 — не в очереди)
 func _queue_secs(squad_id: int) -> float:
 	var since: Variant = _incoming_at.get(squad_id)
@@ -661,6 +673,10 @@ func _process_garrison(delta: float) -> void:
 		# 25 отмен в партии — ровно 12.1-18 с. Пока отряд в очереди — продлеваем
 		# каждому идущему (потолок GARRISON_TRIP_MAX_SEC — не вечный отход)
 		var keep_lock: bool = _OptB.garrison_trip_lock and _queue_secs(sid) < GARRISON_TRIP_MAX_SEC
+		# Дожим вставших (reissue_guard): срок спрашивается один раз на отряд
+		# за кадр, ответ раздаётся всем вставшим (см. ниже)
+		var idle_kick_asked := false
+		var idle_kick_ok := false
 		# ── ПРИХОД СЧИТАЕТСЯ ОТ ВОРОТ, А НЕ ОТ ЦЕНТРА ЗДАНИЯ ──────────────────
 		# ЗДЕСЬ БЫЛ СОФТЛОК, И ОН БЫЛ ЧИСТО ГЕОМЕТРИЧЕСКИЙ. Бойца ведут в
 		# _gate_position(), то есть на GATE_DISTANCE = 6.5 м от центра замка, а
@@ -720,6 +736,28 @@ func _process_garrison(delta: float) -> void:
 					"player": u._player_run or u._move_lock > 0.0}
 				break
 			if u.state == Unit.State.IDLE:
+				# ── ДОЖИМ НЕ ЧАЩЕ РАЗА В СЕКУНДУ НА ОТРЯД (живая партия 10.11.2026,
+				# ручка reissue_guard). Вставший у двери в толпе (места нет, патруль
+				# терпения ещё идёт) получал отход и маршрут КАЖДЫЙ КАДР — 2.6-2.9
+				# тыс. приказов в минуту на отряд, 27 тыс. за партию, со сканом
+				# тел и дорогой у каждого. Сторожу хватает и секунды: он чинит
+				# сбой по дороге, а не ведёт бойца за руку.
+				# СРОК — НА ОТРЯД, ДОЖИМ — ВСЕМ ВСТАВШИМ В ЭТОМ КАДРЕ: первая
+				# редакция спрашивала срок у каждого бойца, и после первого
+				# остальные вставшие получали «не пора» — один боец в секунду
+				# на тридцать сбитых, отряд не собирался (qa_tz1021 D1: 51 с
+				# без ручки, 90 с и не дошёл с ней).
+				# ДРОССЕЛЬ — ТОЛЬКО У ДВЕРИ (dg ≤ crowd_r): петля 10.11 была у
+				# ВСТАВШЕГО В ТОЛПЕ у полного замка; сбитый чужим приказом в
+				# поле получает дожим сразу — иначе секунда задержки на каждый
+				# сбой съедала весь ход (внутренний приказ раз в 3 с: дорога
+				# 75 м не кончалась и за 90 с)
+				if _OptB.reissue_guard and dg <= crowd_r:
+					if not idle_kick_asked:
+						idle_kick_asked = true
+						idle_kick_ok = _idle_kick_due(sid)
+					if not idle_kick_ok:
+						continue
 				u.begin_retreat()
 				u.command_move(gate, false, Vector3.ZERO, true, false, true)
 			elif u.retreating and u.state == Unit.State.MOVING and u._stuck_streak >= 3 \
@@ -775,6 +813,7 @@ func _process_garrison(delta: float) -> void:
 			_incoming_at.erase(sid_key)
 			_incoming_roof.erase(sid_key)
 			_patience_told.erase(sid_key)
+			_idle_kick_ms.erase(sid_key)
 
 	# 2) лечение и пополнение тех, кто уже внутри
 	var keep: Array = []
@@ -892,7 +931,10 @@ func _shelter_tick() -> void:
 func _shelter_absorb(w: Unit) -> void:
 	var carry: float = float(w.get("carrying_amount"))
 	if carry > 0.0:
-		ResourceManager.gather_resource(faction, int(w.get("carrying_type")), carry)
+		# Сдача в убежище — та же сдача: множитель склада (ТЗ 05.11.2026, п. 2)
+		var rt: int = int(w.get("carrying_type"))
+		carry *= Worker.eco_deposit_mult(faction, rt)
+		ResourceManager.gather_resource(faction, rt, carry)
 		w.set("carrying_amount", 0.0)
 	absorb_unit(w)
 	w.remove_from_group("workers")
@@ -938,16 +980,30 @@ func _needs_tick() -> bool:
 		or not garrison.is_empty() or not _incoming.is_empty() or not _shelter_in.is_empty()
 
 func _process(delta: float) -> void:
+	# Часы подсистемы (perf_config.sys_meter, зонд qa_frame_split): гарнизон и
+	# крыша — по отдельности; выключено — одна проверка bool
+	var _sy: bool = _OptB.sys_meter
+	var _s0: int = Time.get_ticks_usec() if _sy else 0
 	super._process(delta)
 	if not _shelter_in.is_empty():
 		_shelter_tick()
+	if _sy:
+		var _s1: int = Time.get_ticks_usec()
+		_OptB.sys_add("bld_base", _s1 - _s0)
+		_s0 = _s1
 	if not garrison.is_empty() or not _incoming.is_empty():
 		_process_garrison(delta)
+	if _sy:
+		var _s2: int = Time.get_ticks_usec()
+		_OptB.sys_add("bld_garrison", _s2 - _s0)
+		_s0 = _s2
 	if _roof != null:
 		if not garrison.is_empty():
 			_roof.tick(delta)
 		elif _roof.shown() > 0:
 			_roof.sync()
+	if _sy:
+		_OptB.sys_add("bld_roof", Time.get_ticks_usec() - _s0)
 	if faction == Constants.FACTION_PLAYER and _gives_gold():
 		_gold_timer += delta
 		if _gold_timer >= GOLD_INTERVAL:

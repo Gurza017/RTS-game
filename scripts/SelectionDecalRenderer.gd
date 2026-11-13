@@ -243,6 +243,13 @@ func set_hover_units(units: Array, world_root: Node3D) -> void:
 	for u in keep:
 		if _hover_slot.has(u):
 			continue
+		# ── ОДНО КОЛЬЦО НА ЦЕЛЬ (письмо 12.11.2026, скриншоты 14:55) ────────
+		# Цель отданного приказа уже обведена красным кольцом приказа; второе,
+		# кольцо наведения, ложилось рядом со сдвигом и другим масштабом (у
+		# Свинобосса — два овала под ногами). Цель приказа кольца наведения
+		# не получает: «на кого навёлся» и так видно по кольцу приказа
+		if _Opt.single_target_ring and _order_slot.has(u):
+			continue
 		# «is_b» здесь означает «тонкий меш», а не «это здание»: крупный боец
 		# обводится тем же мешем и по той же причине (см. wants_fine_ring)
 		var is_b: bool = wants_fine_ring(u)
@@ -339,6 +346,8 @@ func set_order_targets(units: Array, world_root: Node3D) -> void:
 		var idx: int = lay.free.pop_back()
 		_order_slot[u] = idx
 		_order_in_b[u] = is_b
+		if _Opt.single_target_ring and _hover_slot.has(u):
+			_hover_drop(u)
 		lay.write(idx, Vector3(k * ov.x, 0.0, 0.0), _ID1,
 			Vector3(0.0, 0.0, k * ov.y), Vector3(pos.x, pos.y + _Vis.RING_Y, pos.z))
 

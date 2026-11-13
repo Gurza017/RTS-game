@@ -96,6 +96,12 @@ var _ram_stop_along: float = 0.0
 var _ram_breach_along: float = 0.0
 var _ram_deep_along: float = INF       ## ряд, в котором застревает: его таран не трогает
 var _ram_hit: Dictionary = {}
+## Расталкивание рядов: кого уже отодвинули в этом таране (BOSS_RAM_PART_*)
+var _ram_part: Dictionary = {}
+var ram_parted: int = 0
+## Растоптанные в средней клетке, вставшие после удара (BOSS_LANE_CENTER_DEATH)
+var lane_center_up: int = 0
+var _lane_c_acc: float = 0.0
 var _ram_internal: bool = false
 var ram_target_sid: int = 0
 var ram_rows: PackedFloat32Array = PackedFloat32Array()
@@ -113,6 +119,11 @@ var ram_end_ms: int = 0
 ## ── Выжившие под копытами, срок бега, рывки (ТЗ 30.10.2026) ─────────────────
 var _ram_run_t: float = 0.0
 var _ram_surv_acc: float = 0.0
+## Удары на бегу (BOSS_RAM_SWING_SEC): до следующего взмаха, с; счётчики — стендам
+var _ram_swing_t: float = 0.0
+var _ram_swing_mult: float = 1.0
+var ram_swings: int = 0
+var ram_swing_hits: int = 0
 var ram_trampled: int = 0              ## накрыто полосой гибели за таран (и выжившие)
 var ram_survived: int = 0              ## из них выжили с BOSS_RAM_SURVIVE_HP
 var ram_survived_total: int = 0
@@ -124,6 +135,30 @@ var _surge_armed: bool = false         ## конец боя после тара�
 var surges: int = 0
 var surge_exits: int = 0
 var surge_hits: int = 0
+## ── HIT & RUN (ТЗ 02.11.2026) ──────────────────────────────────────────────
+## Налёт: таран насквозь → драка на точке → рывок к следующей (2-3 точки в
+## глубине) → по сроку или после последней точки отход бегом от стрелков.
+## Рывки — тот же RAM_RUN (_surge 4 — к точке, 5 — прорыв на отходе)
+const HR_NONE := 0
+const HR_FIGHT := 1
+const HR_DASH := 2
+const HR_OUT := 3
+var _hr: int = HR_NONE
+var _hr_until_ms: int = 0
+var _hr_out_until_ms: int = 0
+var _hr_point_t: float = 0.0
+var _hr_points: int = 0
+var _hr_home: Vector3 = Vector3.INF
+var _hr_last_sid: int = 0
+var _hr_dash_t: float = 0.0
+var _lane_acc: float = 0.0
+var hr_raids: int = 0
+var hr_points_total: int = 0
+var hr_retreats: int = 0
+var hr_home_reached: int = 0
+var lane_center_kills: int = 0
+var lane_side_kills: int = 0
+var lane_side_hurt: int = 0
 ## ── Ярость, исступление, бегство (ТЗ 29.10.2026, 2В) ──────────────────────
 const RAGE_NONE := 0
 const RAGE_ON := 1
@@ -305,6 +340,13 @@ func target_weight() -> float:
 func snipe_one_shot() -> bool:
 	return false
 
+## Пыль (ТЗ 03.11.2026): таран — всегда облако ускорения (шкала 05.11:
+## 4 — GroundFX.KICK_CHARGE), в остальном как все
+func dust_kick() -> int:
+	if _ram_phase == RAM_RUN:
+		return 4
+	return super.dust_kick()
+
 func giant_class() -> bool:
 	return true
 
@@ -317,16 +359,26 @@ func pursuit_limit() -> float:
 func target_prio_mode() -> int:
 	return 2
 
-## В ярости — басовые рыки тролля и туши вперемешку (ТЗ 29.10.2026, 2В)
+## В ярости — басовые рыки тролля и туши вперемешку (ТЗ 29.10.2026, 2В).
+## ТЗ 13.11.2026: рык босса — первые три рыка пака voicebosch (boss_grunt)
+## вместо troll_growl, и на 20 % чаще (goblin_config.BOSS_GROWL_RATE_MULT)
 func _sfx_shout() -> String:
 	if _rage != RAGE_NONE and (rage_growls & 1) == 1:
 		return "big_grunt"
-	return "troll_growl"
+	return "boss_grunt"
 
 func _sfx_grunt() -> String:
 	if _rage != RAGE_NONE:
 		return "big_grunt"
-	return "troll_growl"
+	return "boss_grunt"
+
+func _shout_chance() -> float:
+	return SHOUT_CHANCE * _GobCfgP.BOSS_GROWL_RATE_MULT
+
+func _grunt_attack() -> void:
+	var k: float = _GobCfgP.BOSS_GROWL_RATE_MULT
+	AudioManager.squad_voice(_sfx_grunt(), _voice_key(), global_position,
+		minf(AudioManager.GRUNT_CHANCE * k, 1.0), AudioManager.GRUNT_SQUAD_GAP / k)
 
 func hit_flash_peak() -> float:
 	return _GobCfgP.BOSS_FRENZY_GLOW_PEAK if _rage == RAGE_FRENZY else _GobCfgP.BOSS_FLASH_PEAK
@@ -352,7 +404,7 @@ func command_attack(target: Node3D, forced: bool = true, charge: bool = false,
 		lock: bool = false) -> void:
 	if _withdrawing:
 		return
-	if _ram_phase != RAM_NONE and not _ram_internal:
+	if (_ram_phase != RAM_NONE or _hr != HR_NONE) and not _ram_internal:
 		return
 	super.command_attack(target, forced, charge, lock)
 
@@ -364,7 +416,7 @@ func command_move(target_pos: Vector3, slow_march: bool = false, face_dir: Vecto
 		keep_retreat: bool = false, player_order: bool = false, run: bool = false) -> void:
 	if _withdrawing and not keep_retreat and state != State.DEAD:
 		return
-	if _ram_phase != RAM_NONE and not _ram_internal and state != State.DEAD:
+	if (_ram_phase != RAM_NONE or _hr != HR_NONE) and not _ram_internal and state != State.DEAD:
 		return
 	super.command_move(target_pos, slow_march, face_dir, keep_retreat, player_order, run)
 
@@ -373,6 +425,7 @@ func command_move(target_pos: Vector3, slow_march: bool = false, face_dir: Vecto
 ## тоже ставит, но SaveLoadManager.apply переписывает его из файла
 func _die() -> void:
 	GameManager.pig_boss_fallen = true
+	GameManager.pig_boss_fallen_at = Unit.game_sec
 	var killer: String = ""
 	if _slain_by != null and is_instance_valid(_slain_by) and _slain_by is Unit:
 		killer = String((_slain_by as Unit).stat_id)
@@ -392,6 +445,7 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		super.tick_physics(delta, prof, bm, bonus_ver)
 	if state == State.DEAD:
 		_ram_phase = RAM_NONE
+		_hr = HR_NONE
 		_hide_ring()
 		return
 	_aura_t -= delta
@@ -399,6 +453,7 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		_aura_t = _GobCfgP.BOSS_AURA_TICK
 		_tick_aura()
 	_tick_brawl(delta)
+	_tick_hit_run(delta)
 	_tick_flee_break(delta)
 	_tick_rage(delta)
 	if _regen and current_health < max_health:
@@ -477,7 +532,7 @@ func screech() -> bool:
 	_flash_until_ms = now_ms + _GobCfgP.BOSS_RING_FLASH_MS
 	screeches += 1
 	var mp: Vector3 = position if _local_xform else global_position
-	AudioManager.play_3d("boss_screech", mp)
+	AudioManager.play_3d(_GobCfgP.BOSS_CRY_SFX if _OptPB.boss_goblin_cry else "boss_screech", mp)
 	_aura_t = 0.0
 	_roar_pending = _OptPB.boss_horn
 	_roar_pts.clear()
@@ -506,6 +561,7 @@ func is_withdrawing() -> bool:
 
 ## Отход: билет выхода из тел (begin_retreat), точка — от мозга
 func withdraw_to(p: Vector3) -> void:
+	_hr_cancel()
 	if _ram_phase != RAM_NONE:
 		_ram_end("withdraw")
 	_withdrawing = true
@@ -527,6 +583,7 @@ func resume_command() -> void:
 ## БЕГСТВО НА БАЗУ (ТЗ 29.10.2026, 2В): таран прерван, отход с билетом
 ## выхода из тел, бегом ×BOSS_FLEE_SPEED_MULT; лечения в пути нет — на базе
 func flee_to(p: Vector3) -> void:
+	_hr_cancel()
 	if _ram_phase != RAM_NONE:
 		_ram_end("withdraw")
 	_brawl_until_ms = 0
@@ -619,6 +676,8 @@ func _speed_mult() -> float:
 		RAGE_ON: k = _GobCfgP.BOSS_RAGE_SPEED
 	if _fleeing:
 		k *= _GobCfgP.BOSS_FLEE_SPEED_MULT
+	elif _hr == HR_OUT:
+		k *= _GobCfgP.BOSS_HR_RETREAT_SPEED
 	return k
 
 ## Скорость и перезарядка от базовых (снимаются при первом обращении: кузница
@@ -653,9 +712,10 @@ func _tick_rage(delta: float) -> void:
 	# Рыки чаще: в ярости раз в BOSS_RAGE_GROWL_SEC, в исступлении вдвое чаще
 	_growl_t -= delta
 	if _growl_t <= 0.0:
-		_growl_t = _GobCfgP.BOSS_RAGE_GROWL_SEC * (0.5 if _rage == RAGE_FRENZY else 1.0)
+		_growl_t = _GobCfgP.BOSS_RAGE_GROWL_SEC * (0.5 if _rage == RAGE_FRENZY else 1.0) \
+			/ _GobCfgP.BOSS_GROWL_RATE_MULT
 		rage_growls += 1
-		AudioManager.play_3d("troll_growl" if (rage_growls & 1) == 1 else "big_grunt", global_position)
+		AudioManager.play_3d("boss_grunt" if (rage_growls & 1) == 1 else "big_grunt", global_position)
 	# Исступление: красный накал — вспышка попадания (подтон BOSS_FLASH_COLOR) без перерыва
 	if _rage == RAGE_FRENZY:
 		_glow_t -= delta
@@ -690,9 +750,34 @@ func _strike_damage() -> float:
 		var to := Vector3(tp.x - mp0.x, 0.0, tp.z - mp0.z)
 		if to.length_squared() > 1e-4:
 			_facing = to.normalized()
+	var sw0: int = swept_total
 	_sweep_now()
 	_hit_building()
+	if swept_total > sw0:
+		_attack_advance()
 	return attack_damage
+
+## ── ДВИЖЕНИЕ В УДАРЕ (ТЗ 02.11.2026, BOSS_ATTACK_ADVANCE) ──────────────────
+## Удар, задевший кого-то, — шаг вперёд по взгляду: босс давит строй, накрытых
+## уже отбросило свипом. Не в воду и не в непроходимое; ход пишется как у
+## тарана (координата + строка ядра)
+var attack_advances: int = 0
+func _attack_advance() -> void:
+	var adv: float = _GobCfgP.BOSS_ATTACK_ADVANCE
+	if adv <= 0.0 or _ram_phase != RAM_NONE:
+		return
+	var f: Vector3 = _facing
+	if f.length_squared() < 1e-6:
+		return
+	f = f.normalized()
+	var mp: Vector3 = global_position
+	var np: Vector3 = mp + f * adv
+	if GameManager.is_water(np.x, np.z) or not GameManager.is_passable(np.x, np.z):
+		return
+	var lim: Vector2 = GameManager.clamp_to_map(np.x, np.z)
+	global_position = Vector3(lim.x, GameManager.get_terrain_height(lim.x, lim.y), lim.y)
+	sync_row()
+	attack_advances += 1
 
 func _damage_on_strike() -> bool:
 	return false          # урон несёт свип
@@ -706,20 +791,25 @@ func _hit_building() -> void:
 	var r: float = attack_range + _pad_of(t) + MELEE_HIT_MISS_SLACK + _sw_half()
 	if Vector2(tp.x - mp.x, tp.z - mp.z).length_squared() > r * r:
 		return
-	(t as Building).take_damage((attack_damage + _upgrade_damage_bonus()) * _GobCfgP.BOSS_BUILDING_DMG_MULT, self)
+	(t as Building).take_damage((attack_damage + _upgrade_damage_bonus()) * _GobCfgP.BOSS_BUILDING_DMG_MULT * _dmg_mult(), self)
 
 ## Сектор взмаха: у туши (ТЗ 29.10.2026, boss_big_weapon) или свой
+## Урон всех атак ×BOSS_DMG_MULT (ТЗ 02.11.2026, ручка boss_dmg_x2)
+func _dmg_mult() -> float:
+	return _GobCfgP.BOSS_DMG_MULT if _OptPB.boss_dmg_x2 else 1.0
+
+## Оружие — статики BOSS_WEAPON_* (по умолчанию числа туши, крутит песочница)
 func _sw_half() -> float:
-	return _GobCfgP.BIG_SWEEP_HALF_W if _OptPB.boss_big_weapon else _GobCfgP.BOSS_SWEEP_HALF_W
+	return _GobCfgP.BOSS_WEAPON_HALF_W if _OptPB.boss_big_weapon else _GobCfgP.BOSS_SWEEP_HALF_W
 
 func _sw_arc() -> float:
-	return _GobCfgP.BIG_SWEEP_ARC_COS if _OptPB.boss_big_weapon else _GobCfgP.BOSS_SWEEP_ARC_COS
+	return _GobCfgP.BOSS_WEAPON_ARC_COS if _OptPB.boss_big_weapon else _GobCfgP.BOSS_SWEEP_ARC_COS
 
 func _sw_max() -> int:
-	return _GobCfgP.BIG_SWEEP_MAX if _OptPB.boss_big_weapon else _GobCfgP.BOSS_SWEEP_MAX
+	return _GobCfgP.BOSS_WEAPON_MAX if _OptPB.boss_big_weapon else _GobCfgP.BOSS_SWEEP_MAX
 
 func _sw_kb() -> float:
-	return _GobCfgP.BIG_KNOCKBACK if _OptPB.boss_big_weapon else _GobCfgP.BOSS_KNOCKBACK
+	return _GobCfgP.BOSS_WEAPON_KNOCK if _OptPB.boss_big_weapon else _GobCfgP.BOSS_KNOCKBACK
 
 func _sweep_now() -> void:
 	var dir: Vector3 = _facing
@@ -753,6 +843,7 @@ func _sweep_now() -> void:
 	# Исступление: сокрушительные удары — прорваться из окружения
 	if _rage == RAGE_FRENZY:
 		dmg *= _GobCfgP.BOSS_FRENZY_DMG_MULT
+	dmg *= _dmg_mult() * _ram_swing_mult
 	var n_hit := 0
 	for row in picked:
 		if n_hit >= _sw_max():
@@ -785,7 +876,7 @@ func _sweep_now() -> void:
 ## копья его не держат — в этом и суть способности. Вода и непроходимое — стоп
 func ram_ready() -> bool:
 	return _OptPB.boss_ram and _ram_phase == RAM_NONE and not _withdrawing \
-		and now_ms >= _ram_ready_ms
+		and _hr == HR_NONE and now_ms >= _ram_ready_ms
 
 func ram_phase() -> int:
 	return _ram_phase
@@ -813,7 +904,8 @@ func ram_begin(target_sid: int) -> bool:
 		return false
 	_ram_dir = to.normalized()
 	ram_target_sid = target_sid
-	_ram_ready_ms = now_ms + int(_GobCfgP.BOSS_RAM_CD_SEC * _cd_mult() * 1000.0)
+	var cd: float = _GobCfgP.BOSS_HR_RAM_CD_SEC if _OptPB.boss_hit_run else _GobCfgP.BOSS_RAM_CD_SEC
+	_ram_ready_ms = now_ms + int(cd * _cd_mult() * 1000.0)
 	_ram_phase = RAM_PREP
 	_ram_t = _GobCfgP.BOSS_RAM_PREP_SEC
 	ram_breached = false
@@ -826,6 +918,7 @@ func ram_begin(target_sid: int) -> bool:
 	_surge = 0
 	_surge_armed = false
 	_ram_hit.clear()
+	_ram_part.clear()
 	rams += 1
 	_halt_here()
 	_facing = _ram_dir
@@ -895,6 +988,11 @@ func _ram_plan() -> void:
 	else:
 		_ram_stop_along = _GobCfgP.BOSS_RAM_MAX_DIST * 0.5
 		_ram_breach_along = _ram_stop_along
+	# HIT & RUN: забег ЗА строй — насквозь, третий ряд тоже давится полосой
+	if _OptPB.boss_hit_run and not ram_rows.is_empty():
+		_ram_stop_along = ram_rows[ram_rows.size() - 1] + _GobCfgP.BOSS_HR_THROUGH
+		_ram_breach_along = ram_rows[ram_rows.size() - 1] + 0.3
+		_ram_deep_along = INF
 	_ram_stop_along = minf(_ram_stop_along, _GobCfgP.BOSS_RAM_MAX_DIST)
 	_ram_breach_along = minf(_ram_breach_along, _ram_stop_along)
 
@@ -908,8 +1006,9 @@ func _tick_ram(delta: float) -> bool:
 			_ram_plan()
 			_ram_phase = RAM_RUN
 			_ram_run_t = 0.0
+			_ram_swing_t = 0.0
 			_play_attack_anim("attack", 420)
-			AudioManager.play_3d("boss_screech", global_position)
+			AudioManager.play_3d(_GobCfgP.BOSS_CRY_SFX if _OptPB.boss_goblin_cry else "boss_screech", global_position)
 		return true
 	if _ram_phase != RAM_RUN:
 		return false
@@ -943,6 +1042,7 @@ func _tick_ram(delta: float) -> bool:
 	sync_row()
 	_facing = _ram_dir
 	_ram_hits(np)
+	_ram_swing(delta)
 	if not ram_breached and along_to >= _ram_breach_along:
 		ram_breached = true
 		ram_breach_at = np
@@ -954,12 +1054,44 @@ func _tick_ram(delta: float) -> bool:
 			_ram_end("rows" if ram_rows.size() > _GobCfgP.BOSS_RAM_PIERCE_ROWS else "through")
 	return true
 
+## ── УДАРЫ НА БЕГУ (ТЗ 02.11.2026, ручка boss_ram_swing) ─────────────────────
+## Полоса давления (_ram_hits) — это туша, а не оружие: накрытые гибли и
+## отлетали без единого замаха, и в песочнице таран выглядел «прокатился
+## сквозь строй». Теперь каждые BOSS_RAM_SWING_SEC босс машет — анимация
+## удара, свип по сектору впереди (_sweep_now: полный урон × множители
+## босса × BOSS_RAM_SWING_DMG, отброс), звук. Первый взмах — в шаг старта
+func _ram_swing(delta: float) -> void:
+	var per: float = _GobCfgP.BOSS_RAM_SWING_SEC
+	if not _OptPB.boss_ram_swing or per <= 0.0:
+		return
+	_ram_swing_t -= delta
+	if _ram_swing_t > 0.0:
+		return
+	_ram_swing_t += per
+	if _ram_swing_t < 0.0:
+		_ram_swing_t = per
+	_play_attack_anim("attack", mini(420, int(per * 1000.0)))
+	var before: int = swept_total
+	_ram_swing_mult = _GobCfgP.BOSS_RAM_SWING_DMG
+	_sweep_now()
+	_ram_swing_mult = 1.0
+	ram_swings += 1
+	ram_swing_hits += swept_total - before
+	if swept_total == before:
+		AudioManager.play_3d(_sfx_swing(), global_position)
+
 ## Накрытые бегом: полоса гибели по оси, остальные — урон долей запаса, отлёт
 ## вбок и падение. Ряд, перед которым босс встанет, не трогается
 func _ram_hits(mp: Vector3) -> void:
 	var side := Vector3(-_ram_dir.z, 0.0, _ram_dir.x)
 	var deep: float = minf(_ram_deep_along, _ram_stop_along + _GobCfgP.BOSS_RAM_STOP_GAP * 0.5)
-	for n in GameManager.unit_grid.query_radius(mp, _GobCfgP.BOSS_RAM_HIT_R):
+	var lane3: bool = _lane_rules()
+	var hit_r: float = _GobCfgP.BOSS_RAM_HIT_R
+	if lane3:
+		hit_r = maxf(hit_r, _GobCfgP.BOSS_LANE_CELL * float(_GobCfgP.BOSS_LANE_CELLS) * 0.5 + 0.3)
+	var part_w: float = _GobCfgP.BOSS_RAM_PART_W if (lane3 and _GobCfgP.BOSS_RAM_PART_KNOCK > 0.0) else 0.0
+	var lane_half: float = _GobCfgP.BOSS_LANE_CELL * float(_GobCfgP.BOSS_LANE_CELLS) * 0.5
+	for n in GameManager.unit_grid.query_radius(mp, hit_r + part_w):
 		if n == null or not is_instance_valid(n):
 			continue
 		var u := n as Unit
@@ -968,6 +1100,20 @@ func _ram_hits(mp: Vector3) -> void:
 		var iid: int = u.get_instance_id()
 		if _ram_hit.has(iid):
 			continue
+		if part_w > 0.0:
+			# ── РАСТАЛКИВАНИЕ РЯДОВ (BOSS_RAM_PART_*): за краем полосы — без
+			# урона вбок, строй расступается перед тушей
+			var pp: Vector3 = u.global_position
+			var lat_p: float = (pp.x - _ram_origin.x) * side.x + (pp.z - _ram_origin.z) * side.z
+			var al_p: float = absf(lat_p)
+			if al_p > lane_half:
+				var rel_p: float = (pp.x - mp.x) * _ram_dir.x + (pp.z - mp.z) * _ram_dir.z
+				if al_p <= lane_half + part_w and rel_p > -0.8 and rel_p < 2.5 and not _ram_part.has(iid):
+					_ram_part[iid] = true
+					ram_parted += 1
+					u.apply_knockback((side * signf(lat_p) * 0.95 + _ram_dir * 0.15).normalized(),
+						_GobCfgP.BOSS_RAM_PART_KNOCK, mp)
+				continue
 		var up: Vector3 = u.global_position
 		var rel_a: float = (up.x - mp.x) * _ram_dir.x + (up.z - mp.z) * _ram_dir.z
 		if rel_a < -0.8:
@@ -977,6 +1123,9 @@ func _ram_hits(mp: Vector3) -> void:
 			continue
 		_ram_hit[iid] = true
 		var lat: float = (up.x - _ram_origin.x) * side.x + (up.z - _ram_origin.z) * side.z
+		if lane3:
+			_lane_hit(u, lat, side, mp)
+			continue
 		var surv: bool = _OptPB.boss_ram_survive
 		var lane_cap: int = ram_trampled if surv else ram_kills
 		if _surge == 0 and absf(lat) <= _GobCfgP.BOSS_RAM_KILL_LANE and lane_cap < _GobCfgP.BOSS_RAM_KILL_MAX:
@@ -1005,10 +1154,10 @@ func _ram_hits(mp: Vector3) -> void:
 			ram_survived += 1
 			ram_survived_total += 1
 		elif _surge == 3:
-			u.take_frac_damage(_GobCfgP.BOSS_FLEE_DASH_FRAC, self)
+			u.take_frac_damage(_GobCfgP.BOSS_FLEE_DASH_FRAC * _dmg_mult(), self)
 		elif _surge != 0:
 			surge_hits += 1
-			u.take_frac_damage(_GobCfgP.BOSS_SURGE_FRAC, self)
+			u.take_frac_damage(_GobCfgP.BOSS_SURGE_FRAC * _dmg_mult(), self)
 		else:
 			u.take_frac_damage(_GobCfgP.BOSS_RAM_SIDE_FRAC, self)
 		if not is_instance_valid(u) or u.is_dead():
@@ -1036,6 +1185,9 @@ func _ram_end(reason: String) -> void:
 	_ram_phase = RAM_NONE
 	ram_end_ms = now_ms
 	if reason == "withdraw":
+		return
+	if _OptPB.boss_hit_run:
+		_hr_begin(mp)
 		return
 	_brawl_until_ms = now_ms + int(_GobCfgP.BOSS_BRAWL_SEC * 1000.0)
 	if _OptPB.boss_surge:
@@ -1092,6 +1244,12 @@ func _surge_end(reason: String) -> void:
 	if reason == "withdraw":
 		return
 	var mp: Vector3 = global_position
+	if kind == 4:
+		_hr_arrive_point(mp)
+		return
+	if kind == 5:
+		_hr_move_home()
+		return
 	if kind == 3:
 		# Прорвался — бег к базе дальше тем же приказом
 		if _fleeing and _flee_goal.x != INF:
@@ -1110,8 +1268,10 @@ func _surge_end(reason: String) -> void:
 ## Бой после тарана: окружили — тело пробивает чужие тела шагом (как у
 ## тролля, бит прохода) и раз в TROLL_SHOVE_SEC раздвигает кольцо
 func _tick_brawl(delta: float) -> void:
+	if _hr == HR_OUT:
+		return
 	if not brawling():
-		if breaks_bodies:
+		if breaks_bodies and _hr == HR_NONE:
 			breaks_bodies = false
 		if _surge_armed:
 			_surge_armed = false
@@ -1124,7 +1284,7 @@ func _tick_brawl(delta: float) -> void:
 	var reach: float = attack_range + _GobCfgP.TROLL_SWEEP_REACH_PAD
 	var foes: int = GameManager.unit_grid.enemy_count(mp, reach, faction)
 	breaks_bodies = foes >= _GobCfgP.TROLL_SURROUND_FOES
-	if _OptPB.boss_surge and _ram_phase == RAM_NONE and _surge_n < _GobCfgP.BOSS_SURGE_MAX:
+	if _OptPB.boss_surge and _hr == HR_NONE and _ram_phase == RAM_NONE and _surge_n < _GobCfgP.BOSS_SURGE_MAX:
 		_surge_t -= delta
 		if _surge_t <= 0.0 and breaks_bodies:
 			_surge_t = _GobCfgP.BOSS_SURGE_EVERY_SEC
@@ -1145,6 +1305,264 @@ func _tick_brawl(delta: float) -> void:
 			var d: float = off.length()
 			var dirn: Vector3 = off / d if d > 0.05 else _ram_dir
 			v.apply_knockback(dirn, _GobCfgP.TROLL_SHOVE_PUSH, mp)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# HIT & RUN (ТЗ 02.11.2026): налёт сквозь строй и обязательный отход
+# ─────────────────────────────────────────────────────────────────────────────
+## Полоса в 3 клетки — у тарана налёта и у рывков налёта (4 — к точке,
+## 5 — прорыв на отходе); прежние рывки боя и бегства — по старым правилам
+func _lane_rules() -> bool:
+	return _OptPB.boss_hit_run and (_surge == 0 or _surge == 4 or _surge == 5)
+
+## Накрытый полосой. Средняя клетка — гибнет (гарантированно, без потолка);
+## боковые — BOSS_LANE_SIDE_FRAC запаса, гибнет BOSS_LANE_SIDE_DEATH из них
+## (накопитель, а не жребий — сеяные лотереи партии не сдвигаются),
+## выжившие отлетают в сторону и лежат
+func _lane_hit(u: Unit, lat: float, side: Vector3, mp: Vector3) -> void:
+	var cell: float = _GobCfgP.BOSS_LANE_CELL
+	var al: float = absf(lat)
+	if al > cell * float(_GobCfgP.BOSS_LANE_CELLS) * 0.5:
+		return
+	if al <= cell * 0.5:
+		ram_trampled += 1
+		# ПОЛОВИНА РАСТОПТАННЫХ ВСТАЁТ (BOSS_LANE_CENTER_DEATH): накопитель,
+		# а не жребий — доля держится в каждом таране
+		_lane_c_acc += _GobCfgP.BOSS_LANE_CENTER_DEATH
+		if _lane_c_acc >= 1.0:
+			_lane_c_acc -= 1.0
+			ram_kills += 1
+			ram_kills_total += 1
+			lane_center_kills += 1
+			u.take_damage(u.max_health * 100.0, self)
+			return
+		lane_center_up += 1
+		u.take_frac_damage(_GobCfgP.BOSS_LANE_CENTER_FRAC, self)
+		if not is_instance_valid(u) or u.is_dead():
+			ram_kills_total += 1
+			return
+		var sgc: float = signf(lat)
+		if absf(lat) < 0.05:
+			sgc = 1.0 if (u.get_instance_id() & 1) == 0 else -1.0
+		u.apply_knockback((side * sgc * 0.9 + _ram_dir * 0.25).normalized(),
+			_GobCfgP.BOSS_RAM_SIDE_KNOCK, mp)
+		u.knock_down(_GobCfgP.BOSS_RAM_KNOCKDOWN_SEC)
+		ram_flung += 1
+		return
+	_lane_acc += _GobCfgP.BOSS_LANE_SIDE_DEATH
+	if _lane_acc >= 1.0:
+		_lane_acc -= 1.0
+		ram_kills += 1
+		ram_kills_total += 1
+		lane_side_kills += 1
+		u.take_damage(u.max_health * 100.0, self)
+		return
+	lane_side_hurt += 1
+	u.take_frac_damage(_GobCfgP.BOSS_LANE_SIDE_FRAC, self)
+	if not is_instance_valid(u) or u.is_dead():
+		ram_kills_total += 1
+		return
+	var sgn: float = signf(lat)
+	if sgn == 0.0:
+		sgn = 1.0 if (u.get_instance_id() & 1) == 0 else -1.0
+	var away: Vector3 = (side * sgn * 0.9 + _ram_dir * 0.25).normalized()
+	u.apply_knockback(away, _GobCfgP.BOSS_RAM_SIDE_KNOCK, mp)
+	u.knock_down(_GobCfgP.BOSS_RAM_KNOCKDOWN_SEC)
+	ram_flung += 1
+
+func hit_run_phase() -> int:
+	return _hr
+
+func hit_run_home() -> Vector3:
+	return _hr_home
+
+## Таран кончился за строем — налёт: срок, точка отхода, драка на первой точке
+func _hr_begin(mp: Vector3) -> void:
+	hr_raids += 1
+	_hr_until_ms = now_ms + int(_GobCfgP.BOSS_HR_RAID_SEC * 1000.0)
+	_hr_points = 1
+	hr_points_total += 1
+	_hr_last_sid = ram_target_sid
+	_hr_home = _ram_origin - _ram_dir * _GobCfgP.BOSS_HR_HOME_BACK
+	_hr_fight_here(mp)
+
+func _hr_fight_here(mp: Vector3) -> void:
+	_hr = HR_FIGHT
+	_hr_point_t = _GobCfgP.BOSS_HR_POINT_SEC
+	_brawl_until_ms = now_ms + int(_GobCfgP.BOSS_HR_POINT_SEC * 1000.0)
+	_brawl_engage(mp)
+
+## Дошёл рывком до точки — драка на ней
+func _hr_arrive_point(mp: Vector3) -> void:
+	if _hr == HR_NONE:
+		_brawl_engage(mp)
+		return
+	_hr_fight_here(mp)
+
+func _hr_cancel() -> void:
+	if _hr == HR_NONE:
+		return
+	_hr = HR_NONE
+	_brawl_until_ms = 0
+	if _ram_phase != RAM_NONE and (_surge == 4 or _surge == 5):
+		_surge = 0
+		_ram_phase = RAM_NONE
+	_apply_pace()
+
+func _tick_hit_run(delta: float) -> void:
+	if _hr == HR_NONE:
+		return
+	if not _OptPB.boss_hit_run:
+		_hr_cancel()
+		return
+	match _hr:
+		HR_DASH:
+			# Рывок ведёт RAM_RUN; кончился не через _surge_end — драка здесь
+			if _ram_phase == RAM_NONE:
+				_hr_fight_here(global_position)
+		HR_FIGHT:
+			_hr_point_t -= delta
+			if now_ms >= _hr_until_ms:
+				_hr_retreat()
+				return
+			if _hr_point_t > 0.0:
+				return
+			if _hr_points >= _GobCfgP.BOSS_HR_POINTS:
+				_hr_retreat()
+				return
+			var nxt: Vector3 = _hr_next_point()
+			if nxt.x == INF:
+				_hr_retreat()
+				return
+			var mp: Vector3 = global_position
+			var to := Vector3(nxt.x - mp.x, 0.0, nxt.z - mp.z)
+			_ram_dir = to.normalized()
+			_hr_points += 1
+			hr_points_total += 1
+			_hr = HR_DASH
+			_brawl_until_ms = 0
+			_surge_begin(4, minf(to.length() + _GobCfgP.BOSS_HR_DASH_OVER, _GobCfgP.BOSS_HR_DASH_MAX))
+		HR_OUT:
+			_tick_hr_out(delta)
+
+## Следующая точка: центр чужого отряда в BOSS_HR_SCAN_R, не позади курса
+## налёта; вес — живые (стрелки ×BOSS_HR_ARCHER_W), прошлую цель не берём.
+## Обход реестра отрядов раз на точку (раз в BOSS_HR_POINT_SEC)
+func _hr_next_point() -> Vector3:
+	var mp: Vector3 = global_position
+	var r2: float = _GobCfgP.BOSS_HR_SCAN_R * _GobCfgP.BOSS_HR_SCAN_R
+	var best := Vector3.INF
+	var best_w: float = 0.0
+	var best_sid := 0
+	for key in GameManager.squads.keys():
+		var sid: int = int(key)
+		if sid == _hr_last_sid:
+			continue
+		var sq: Dictionary = GameManager.squads[key]
+		if int(sq.get("faction", faction)) == faction:
+			continue
+		var c: Vector2 = GameManager.squad_centre_xz(sid)
+		if c == Vector2.INF:
+			continue
+		var to := Vector3(c.x - mp.x, 0.0, c.y - mp.z)
+		var dd: float = to.length_squared()
+		if dd > r2 or dd < 4.0:
+			continue
+		if to.normalized().dot(_ram_dir) < _GobCfgP.BOSS_HR_BACK_COS:
+			continue
+		var alive := 0
+		for raw in (sq["members"] as Array):
+			if is_instance_valid(raw) and not (raw as Unit).is_dead():
+				alive += 1
+		if alive <= 0:
+			continue
+		var w: float = float(alive)
+		if String(sq.get("type", "")) == "archer":
+			w *= _GobCfgP.BOSS_HR_ARCHER_W
+		if w > best_w:
+			best_w = w
+			best = Vector3(c.x, 0.0, c.y)
+			best_sid = sid
+	if best_sid > 0:
+		_hr_last_sid = best_sid
+	return best
+
+## ОТХОД: точка — за стартом тарана, отодвинутая от стрелков на BOSS_HR_SAFE_R;
+## бегом ×BOSS_HR_RETREAT_SPEED, с билетом выхода из тел и прорывами (_surge 5)
+func _hr_retreat() -> void:
+	hr_retreats += 1
+	_hr = HR_OUT
+	_hr_out_until_ms = now_ms + int(_GobCfgP.BOSS_HR_RETREAT_SEC * 1000.0)
+	_brawl_until_ms = 0
+	_hr_dash_t = 0.0
+	var home: Vector3 = _hr_home
+	if home.x == INF:
+		home = global_position - _ram_dir * _GobCfgP.BOSS_HR_HOME_BACK
+	_hr_home = _hr_away_from_archers(home)
+	_apply_pace()
+	begin_retreat()
+	_hr_move_home()
+
+func _hr_away_from_archers(home: Vector3) -> Vector3:
+	var mp: Vector3 = global_position
+	var sum := Vector3.ZERO
+	var n := 0
+	for raw in GameManager.unit_grid.query_radius(mp, _GobCfgP.BOSS_HR_SAFE_R):
+		if raw == null or not is_instance_valid(raw):
+			continue
+		var u := raw as Unit
+		if u == null or u.is_dead() or u.faction == faction or not u._is_ranged():
+			continue
+		sum += u.global_position
+		n += 1
+	if n == 0:
+		return home
+	var ac: Vector3 = sum / float(n)
+	var away := Vector3(home.x - ac.x, 0.0, home.z - ac.z)
+	if away.length() >= _GobCfgP.BOSS_HR_SAFE_R:
+		return home
+	var dir: Vector3 = -_ram_dir
+	if away.length_squared() > 0.01:
+		dir = away.normalized()
+	return Vector3(ac.x, home.y, ac.z) + dir * _GobCfgP.BOSS_HR_SAFE_R
+
+func _hr_move_home() -> void:
+	if _hr != HR_OUT or _hr_home.x == INF:
+		return
+	breaks_bodies = true
+	_ram_internal = true
+	command_move(GameManager.land_target(_hr_home), false, Vector3.ZERO, true, false, true)
+	_ram_internal = false
+
+func _tick_hr_out(delta: float) -> void:
+	var mp: Vector3 = global_position
+	var to := Vector3(_hr_home.x - mp.x, 0.0, _hr_home.z - mp.z)
+	var home_now: bool = to.length() <= _GobCfgP.BOSS_HR_ARRIVE_R
+	if home_now or now_ms >= _hr_out_until_ms:
+		if home_now:
+			hr_home_reached += 1
+		_hr = HR_NONE
+		breaks_bodies = false
+		if retreating:
+			end_retreat(true)
+		_apply_pace()
+		_halt_here()
+		return
+	if _ram_phase != RAM_NONE:
+		return
+	breaks_bodies = true
+	# Чужие впереди — прорыв насквозь (как у бегства, полосой в 3 клетки)
+	_hr_dash_t -= delta
+	if _hr_dash_t > 0.0:
+		return
+	var dir: Vector3 = to.normalized()
+	var probe: Vector3 = mp + dir * _GobCfgP.BOSS_FLEE_PROBE_AHEAD
+	if GameManager.unit_grid.enemy_count(probe, _GobCfgP.BOSS_FLEE_PROBE_R, faction) <= 0:
+		if state != State.MOVING:
+			_hr_move_home()
+		return
+	_hr_dash_t = _GobCfgP.BOSS_FLEE_DASH_CD_SEC
+	_ram_dir = dir
+	_surge_begin(5, minf(_GobCfgP.BOSS_FLEE_DASH_DIST, to.length()))
 
 # ─────────────────────────────────────────────────────────────────────────────
 # КОЛЬЦО АУРЫ: ВИДНО ПОД КУРСОРОМ, КАК ЦЕЛЬ ПРИКАЗА И НА ВСПЫШКЕ КЛИЧА

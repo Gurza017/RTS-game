@@ -185,7 +185,9 @@ func _run() -> void:
 	for u in gob[1]:
 		(u as Unit).set_tick(false)
 	await pframes(4)
-	var a0: int = _cnt("knight_angry")
+	# ТЗ 12.11.2026 (разворот 24.10): при ручке knight_roar выкрик — рык angry1-4
+	var ang_cat: String = "knight_roar" if load("res://scripts/perf_config.gd").knight_roar else "knight_angry"
+	var a0: int = _cnt(ang_cat)
 	# ── СЧЁТЧИКИ ПОБЕДЫ СНИМАЮТСЯ ДО РЫВКА (24.10.2026) ────────────────────
 	# Снимались после блока C1, а «Яростная атака» с рассечением выбивает три
 	# гоблина ещё внутри его цикла: отряд погибал раньше снимка, и C3 читал
@@ -218,7 +220,7 @@ func _run() -> void:
 	verdict("C1 выкрик взведён рывком и снят первым ударом (у ударивших — по одному)", shouts >= 1 and shouts <= 8,
 		"взведений снято %d, кадр %d" % [shouts, shout_at])
 	verdict("C2 «Angry» прозвучал ровно один раз на отряд (окно %.1f с)" % AudioManager.KNIGHT_ANGRY_GAP,
-		_cnt("knight_angry") - a0 == 1, "прозвучало %d" % (_cnt("knight_angry") - a0))
+		_cnt(ang_cat) - a0 == 1, "%s прозвучал %d" % [ang_cat, _cnt(ang_cat) - a0])
 	# Победа: добиваем отряд гоблинов до последнего
 	for f in range(60 * 30):
 		await get_tree().physics_frame

@@ -295,6 +295,12 @@ func _c_aggro() -> void:
 	foe.sync_row()
 	foe.set_tick(false)
 	var men: Array = _squad("warrior", Constants.FACTION_PLAYER, foot, 10)
+	# Блок про недостижимость за обрывом, а не про радиус поиска: «вольно»
+	# (ТЗ 03.11.2026, ease_seek, 12 м) при снятом рельефе законно гонится за
+	# врагом в 9.5 м — на время блока прежний радиус AGGRO_RADIUS
+	var _OptN := preload("res://scripts/perf_config.gd")
+	var was_seek: bool = _OptN.ease_seek
+	_OptN.ease_seek = false
 	await pframes(3)
 	var d0: float = _xz(foot, edge)
 	print("  враг на кромке в %.1f м от отряда (агро %.0f м)" % [d0, (men[0] as Unit).aggro_radius()])
@@ -308,6 +314,7 @@ func _c_aggro() -> void:
 	var moved: float = _xz(_centre(men), start)
 	verdict("C1 враг над обрывом виден (%.1f м), но за него никто не пошёл: гонятся %d, центр сдвинулся на %.1f м" % [d0, chased, moved],
 		chased == 0 and moved < 3.0)
+	_OptN.ease_seek = was_seek
 	var cliff_hits := 0
 	for u in men:
 		if GameManager.is_cliff((u as Unit).global_position.x, (u as Unit).global_position.z):

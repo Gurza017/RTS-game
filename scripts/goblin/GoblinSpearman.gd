@@ -1,4 +1,5 @@
 extends Unit
+const _GSOpt := preload("res://scripts/perf_config.gd")
 
 ## ═══════════════════════════════════════════════════════════════════════════
 ## ГОБЛИН-КОПЕЙЩИК
@@ -183,4 +184,6 @@ func _apply_goblin_scale(asp: AnimatedSprite3D) -> void:
 ## С фланга и с тыла не работает вовсе, и это главное: копья смотрят в одну
 ## сторону, обойти строй конница по-прежнему обязана уметь
 func repels_charge() -> bool:
-	return true
+	# ТЗ 13.11.2026: у гоблинов-копейщиков стоппера конницы нет — конница
+	# сминает и топчет их, как любую пехоту (ручка goblin_spear_no_stop)
+	return not _GSOpt.goblin_spear_no_stop

@@ -359,6 +359,14 @@ func graze_radius() -> float:
 	return maxf(build_size.x, build_size.z) * 0.5 * ROAM_FACTOR
 
 ## Сколько ЖИВЫХ овец в загоне (туши место не держат — ТЗ 24.09.2026)
+## Подсветка под курсором (письмо 12.11.2026): светлеет ограда (Building)
+## И её овцы — тем же мягким осветлением
+func set_hover_glow(on: bool) -> void:
+	super.set_hover_glow(on)
+	for s in get_tree().get_nodes_in_group("sheep"):
+		if s != null and is_instance_valid(s) and s.get("pen") == self and s.has_method("set_hover_glow"):
+			s.call("set_hover_glow", on)
+
 func live_count() -> int:
 	var n := 0
 	for s in get_tree().get_nodes_in_group("sheep"):

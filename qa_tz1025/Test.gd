@@ -284,12 +284,24 @@ func _press_fight(spot: Vector3, boost: float, secs: int) -> Array:
 
 func _block_b() -> void:
 	print("\n═════ B. НАТИСК КОРОБОК ═════")
+	# Замес «вольно» (ТЗ 02.11.2026, ease_melee_mix) смешивает передние ряды
+	# обеих сторон — «линии фронта» как медианы чужих вдоль курса больше нет.
+	# Натиск коробок меряется ИЗОЛИРОВАННО (замес снят на время B1-B3), а с
+	# замесом проверяется только то, что сильная сторона не пятится (B4)
 	var was: bool = _Opt.box_press
+	var was_mix: bool = _Opt.ease_melee_mix
+	_Opt.ease_melee_mix = false
 	_Opt.box_press = true
 	var on: Array = await _press_fight(_spot(40.0, -30.0), 4.0, 15)
 	_Opt.box_press = false
 	var off: Array = await _press_fight(_spot(40.0, -30.0), 4.0, 15)
+	_Opt.ease_melee_mix = true
+	_Opt.box_press = true
+	var mix: Array = await _press_fight(_spot(40.0, -30.0), 4.0, 15)
 	_Opt.box_press = was
+	_Opt.ease_melee_mix = was_mix
+	verdict("B4 с замесом сильная коробка не пятится (сдвиг ≥ −0.5 м)",
+		float(mix[0]) >= -0.5, "сдвиг %.2f м" % float(mix[0]))
 	verdict("B1 сильная коробка теснит: линия фронта уехала к врагу ≥ 1 м за 15 с",
 		float(on[0]) >= 1.0, "сдвиг %.2f м" % float(on[0]))
 	verdict("B2 натиск сработал (presses > 0)", int(on[1]) > 0, "натисков %d" % int(on[1]))

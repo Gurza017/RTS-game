@@ -289,7 +289,14 @@ func _block_wall() -> void:
 	var foe_hp := 0.0
 	for f in _alive(_foe_men):
 		foe_hp += (f as Unit).current_health
-	var lost: float = float(_foe_men.size()) * (_foe_men[0] as Unit).max_health - foe_hp
+	# Правило 5: первый в списке мог погибнуть и быть освобождён — запас
+	# берём у живого (11.11.2026: с Mass-Push рыцарь гибнет и за 24 с)
+	var foe_max := 0.0
+	for f0 in _foe_men:
+		if f0 != null and is_instance_valid(f0):
+			foe_max = (f0 as Unit).max_health
+			break
+	var lost: float = float(_foe_men.size()) * foe_max - foe_hp
 	verdict("A3 бой состоялся (у противника потери или снятый запас)", foe_dead > 0 or lost > 500.0,
 		"выбито %d из %d, снято %.0f HP" % [foe_dead, _foe_men.size(), lost])
 

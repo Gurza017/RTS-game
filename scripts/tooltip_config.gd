@@ -126,6 +126,46 @@ static var TOOLTIPS: Dictionary = {
 		],
 		"show_cost": true,
 	},
+	# ── НОВЫЕ РОДА ВОЙСК (ТЗ 09.11.2026) ──
+	"swordsman": {
+		"display_name": "Двуручник",
+		"role": "Ударная пехота",
+		"skills": "Широкий взмах (до трёх врагов), отброс строя",
+		"special": "Каждый третий взмах — мощный",
+		"icon": "res://assets/factions/humans/units/new units/Swordsman/Swordsman Avatar/Swordsman_Avatar_1.png",
+		"description": "Тяжёлая пехота с двуручным мечом. Рубит сразу нескольких врагов и отбрасывает их строй. Медленнее мечника в беге, но держит удар как туша.",
+		"visible_stats": [
+			{"key": "hp"}, {"key": "attack"}, {"key": "armor"},
+			{"key": "move_speed"},
+		],
+		"show_cost": true,
+	},
+	"horseman": {
+		"display_name": "Всадник",
+		"role": "Тяжёлая конница",
+		"skills": "Разгон и таран, затаптывание первого ряда",
+		"special": "Охота на стрелков и мечников",
+		"icon": "res://assets/factions/humans/units/new units/Horseman/Horseman Avatar/Horseman_Avatar_01.png",
+		"description": "Тяжёлая ударная конница. С разгона проламывает первый ряд и отбрасывает второй. Лучше не бросать в лоб на копья фаланги.",
+		"visible_stats": [
+			{"key": "hp"}, {"key": "attack"}, {"key": "armor"},
+			{"key": "move_speed"},
+		],
+		"show_cost": true,
+	},
+	"catapult": {
+		"display_name": "Катапульта",
+		"role": "Осадное орудие",
+		"skills": "Навесной бросок ядра, урон по площади",
+		"special": "Урон по постройкам ×4",
+		"icon": "res://assets/factions/humans/units/new units/Catapult/Catapult Avatar/Cataput_Avatar_01.png",
+		"description": "Осадное орудие. Бросает каменные ядра на 34 м: ядро бьёт по площади и крушит постройки. Медленное и беззащитное вблизи — держите за строем.",
+		"visible_stats": [
+			{"key": "hp"}, {"key": "attack"}, {"key": "armor"},
+			{"key": "move_speed"},
+		],
+		"show_cost": true,
+	},
 	"worker": {
 		"display_name": "Рабочий",
 		"role": "Хозяйство",

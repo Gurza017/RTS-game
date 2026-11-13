@@ -161,7 +161,13 @@ func _check_runup() -> void:
 	verdict("B2 перед ударом всадник ПРОБЕЖАЛ не меньше 10 м", impacted and ran >= runup - 0.5,
 		"пробег %.1f при пороге %.1f" % [ran, runup])
 	# ── DOUBLE CHARGE: из упора второго удара нет ─────────────────────────
-	var kills0: int = rider._trample_kills
+	# ТЗ 11.11.2026: после удара всадник ещё едет прорывом и топчет встречных
+	# (Unit._tick_trample) — счёт растоптанных снимаем, когда прорыв кончился
+	for _w in range(60 * 4):
+		if not is_instance_valid(rider) or not rider.in_breakthrough():
+			break
+		await get_tree().physics_frame
+	var kills0: int = rider._trample_kills if is_instance_valid(rider) else 0
 	var alive_before: int = 0
 	for u in men:
 		if is_instance_valid(u) and not (u as Unit).is_dead():
@@ -276,17 +282,23 @@ func _check_rows() -> void:
 		"погибло %d, лежат %d" % [dead_r[2], down_r[2]])
 	# Плавный толчок третьего ряда — смещение назад за время разлёта
 	await pframes(int(Unit.FLING_SEC * 60.0) + 10)
+	# ТЗ 11.11.2026: всадник после удара едет прорывом сквозь третий ряд —
+	# кого не оттолкнуло, того он растоптал, сбил или раздвинул в стороны
 	var pushed := 0
+	var smashed := 0
 	for i in range(COLS * 2, COLS * 3):
 		var raw3 = men[i]
 		if raw3 == null or not is_instance_valid(raw3) or (raw3 as Unit).is_dead():
+			smashed += 1
 			continue
 		var u: Unit = raw3
-		var dz: float = u.global_position.z - (pos0[u] as Vector3).z
-		if dz > 0.25:
+		var d3: Vector3 = u.global_position - (pos0[u] as Vector3)
+		if d3.z > 0.25:
 			pushed += 1
-	verdict("C5 третий ряд плавно оттолкнут назад", pushed >= 1,
-		"сдвинуто назад %d из %d" % [pushed, COLS])
+		elif u._down_until_ms > 0 or Vector2(d3.x, d3.z).length() > 0.25:
+			smashed += 1
+	verdict("C5 третий ряд оттолкнут назад либо смят прорывом", pushed + smashed >= 1,
+		"сдвинуто назад %d, смято прорывом %d из %d" % [pushed, smashed, COLS])
 	# Второй ряд встаёт и возвращается в бой
 	for u in men:
 		if is_instance_valid(u):

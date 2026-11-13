@@ -1,4 +1,5 @@
 extends Node
+const _SysM := preload("res://scripts/perf_config.gd")
 
 ## ═══════════════════════════════════════════════════════════════════════════
 ## ВОЖАК ОРДЫ — ЭКОНОМИКА, ВОЛНЫ, ОХРАНА (ТЗ 11.10.2026, часть 2: снос и новая)
@@ -198,7 +199,16 @@ var _gclk = preload("res://scripts/GameClockStep.gd").new()
 ## scripts/economy/goblin_forge/GoblinForgeAI.gd; ручка perf_config.goblin_forge
 var _gforge = preload("res://scripts/economy/goblin_forge/GoblinForgeAI.gd").new()
 
+## Замер подсистемы (perf_config.sys_meter, зонд qa_log_1103): одна проверка bool
 func _process(delta: float) -> void:
+	if not _SysM.sys_meter:
+		_process_sysm(delta)
+		return
+	var _t0: int = Time.get_ticks_usec()
+	_process_sysm(delta)
+	_SysM.sys_add("goblin_ai", Time.get_ticks_usec() - _t0)
+
+func _process_sysm(delta: float) -> void:
 	delta = _gclk.step()   # игровое время вместо delta отрисовки (GameClockStep)
 	if main == null:
 		return
@@ -209,6 +219,9 @@ func _process(delta: float) -> void:
 	var dt: float = _t
 	_t = 0.0
 	clock += dt
+	if _SysM.sys_meter:
+		_think_metered(dt)
+		return
 	_prune()
 	if not _reserve_done:
 		_spawn_start_reserve()
@@ -221,6 +234,35 @@ func _process(delta: float) -> void:
 	_maybe_launch()
 	_check_first_contact()
 	_reflect()
+
+## Тот же такт вожака по веткам (только при sys_meter — атрибуция пиков кадра)
+func _think_metered(dt: float) -> void:
+	var t: int = Time.get_ticks_usec()
+	_prune()
+	if not _reserve_done:
+		_spawn_start_reserve()
+	t = _sm_lap("go_prune", t)
+	_economy_tick(dt)
+	_gforge.tick(self, dt)
+	t = _sm_lap("go_economy", t)
+	_production_tick()
+	t = _sm_lap("go_production", t)
+	_guards_tick(dt)
+	t = _sm_lap("go_guards", t)
+	_camp_tick(dt)
+	t = _sm_lap("go_camp", t)
+	_waves_tick(dt)
+	t = _sm_lap("go_waves", t)
+	_maybe_launch()
+	t = _sm_lap("go_launch", t)
+	_check_first_contact()
+	_reflect()
+	_sm_lap("go_reflect", t)
+
+func _sm_lap(b: String, t0: int) -> int:
+	var t1: int = Time.get_ticks_usec()
+	_SysM.sys_add(b, t1 - t0)
+	return t1
 
 ## ── СТАРТОВЫЙ РЕЗЕРВ (spawn_config.START_RESERVE) ─────────────────────────
 ## Один раз, на первом такте вожака (лагерь и охрана уже стоят): по отряду в
@@ -245,7 +287,11 @@ func _spawn_start_reserve() -> void:
 		var base: Vector3 = _slot_pos(slot)
 		if main.has_method("_clear_trees"):
 			main.call("_clear_trees", base, 9.0)
-		var sid: int = int(main.call("spawn_goblin_squad", want, n, base, false, 0, false))
+		# ── ОЧЕРЕДЬЮ ПО КАДРАМ (живая партия 10.11.2026, ручка reissue_guard):
+		# десять отрядов (≈450 бойцов) одним кадром — 450-480 мс стены на первом
+		# такте вожака. Опоздавшие приходят через очередь Main._horde_q и
+		# перенимают спячку у старшего (_horde_late_join: ref.dormant)
+		var sid: int = int(main.call("spawn_goblin_squad", want, n, base, _OptGA.reissue_guard, 0, false))
 		if sid <= 0:
 			continue
 		field_units += n
@@ -977,6 +1023,14 @@ func _wave_centre(w: Dictionary) -> Vector3:
 
 ## Развёртывание: фронт бьёт сразу, фланг/тыл сначала заходит на свою точку
 func _deploy(w: Dictionary) -> void:
+	# Штаб (ТЗ 02.11.2026): развёртывание и бой волны — по плану ArmyHQ
+	if _OptGA.army_hq:
+		if String(w["name"]) == "ford_patrol" or String(w["name"]) == "ford_assault":
+			w["hold_t"] = clock
+		_set_stage(w, "engage")
+		w["engage_t"] = clock
+		_hq_tick(w)
+		return
 	# Чужие отряды у волны — подача дозами (WaveFeed), а не все разом
 	if _OptGA.wave_feed and _WaveFeed.tick(self, w):
 		if String(w["name"]) == "ford_patrol" or String(w["name"]) == "ford_assault":
@@ -1044,11 +1098,14 @@ func _wave_engage(w: Dictionary, dt: float) -> void:
 			_set_stage(w, "feint")
 			return
 	var idle := 0
-	var fed: bool = _OptGA.wave_feed and _WaveFeed.tick(self, w)
-	for sid3 in live:
-		if not fed and _squad_idle(sid3):
-			idle += 1
-			_engage_squad(sid3, w)
+	if _OptGA.army_hq:
+		_hq_tick(w)
+	else:
+		var fed: bool = _OptGA.wave_feed and _WaveFeed.tick(self, w)
+		for sid3 in live:
+			if not fed and _squad_idle(sid3):
+				idle += 1
+				_engage_squad(sid3, w)
 	# Цель и окрестности чисты?
 	var foes: int = _foes_count(w["pos"], ENGAGE_R)
 	var node = w.get("node")
@@ -1369,6 +1426,9 @@ func _nearest_foe(from: Vector3, radius: float) -> Node3D:
 		if seen == null:
 			continue
 		var nd := seen as Node3D
+		# Сквозь глухой лес орда не видит (ТЗ 03.11.2026, письмо 4, п. 5)
+		if GameManager.forest_between(from, nd.global_position):
+			continue
 		var d: float = from.distance_squared_to(nd.global_position)
 		if d < bd:
 			bd = d
@@ -1445,6 +1505,365 @@ func _sleep_squad(sid: int) -> void:
 		if not u.dormant:
 			u.set_dormant(true)
 
+## ═══ ШТАБ ОРДЫ (ТЗ 02.11.2026, ручка perf_config.army_hq) ══════════════════
+## План волны в бою пишет общий планировщик scripts/ai/ArmyHQ.gd; здесь —
+## исполнение через свою очередь приказов. Приказ отряду уходит ОДИН раз на
+## задачу (ключ задачи в hq.issued) и повторно — только если отряд встал без
+## дела. Пересмотр плана — по событию: задача исчерпана, сила чужих сменилась
+## на HQ_REPLAN_SHIFT, страховочный срок HQ_REPLAN_MAX_SEC.
+const _HQ := preload("res://scripts/ai/ArmyHQ.gd")
+const _FordHold := preload("res://scripts/goblin/FordHold.gd")
+## Приказов отряду от вожака (стендам: частота приказов, qa_ford_hold)
+var squad_orders_n: Dictionary = {}
+const HQ_SCAN_R := 90.0           # чужие отряды и постройки — в этом радиусе от волны, м
+const HQ_SNAP_SEC := 3.0          # снимок поля не чаще, с
+const HQ_REPLAN_MIN_SEC := 4.0    # пересмотр по событию не чаще, с
+const HQ_REPLAN_MAX_SEC := 45.0   # страховочный пересмотр, с
+const HQ_REPLAN_SHIFT := 0.35     # доля смены силы чужих, после которой план пересматривается
+const HQ_ECH1_DELAY := 3.0        # второй эшелон кулака идёт за тушами через, с
+const HQ_FLANK_RELEASE_M := 22.0  # конница в обходе отдаётся командиру конницы ближе, м
+const HQ_HOLD_THREAT_M := 18.0    # заслон просыпается, если чужой отряд ближе, м
+var _hq_rng := RandomNumberGenerator.new()
+var _hq_rng_seeded := false
+## Последний план (для зонда и стенда): {mode, side, why, n: {задача: число}}
+var hq_last: Dictionary = {}
+var hq_plans: int = 0
+## Прощупывание (ТЗ 10.11.2026): задач выдано / дошли без встречи / встретили
+var hq_probes: int = 0
+## Стендам: отрядов, введённых порциями (ArmyHQ.stage)
+var hq_doses: int = 0
+var hq_probe_done: int = 0
+var hq_probe_hits: int = 0
+const HQ_PROBE_ENGAGE_M := 26.0   # щупающий отряд отвечает чужому ближе, м
+
+## Штаб ведёт этот отряд (командир конницы и полководец его не трогают)
+func hq_owns(sid: int) -> bool:
+	if not _OptGA.army_hq:
+		return false
+	for w in waves:
+		var hq: Variant = (w as Dictionary).get("hq")
+		if hq == null:
+			continue
+		var t: Variant = ((hq as Dictionary)["tasks"] as Dictionary).get(sid)
+		if t == null:
+			continue
+		# Конница в обходе — штабная, пока не дошла; дальше — командира конницы
+		return not bool((t as Dictionary).get("rel", false))
+	return false
+
+func _hq_escort_sid() -> int:
+	var pbc = main.get("pig_boss_cmd") if main != null else null
+	if pbc == null or not is_instance_valid(pbc):
+		return 0
+	var r: Dictionary = pbc.get("ram")
+	return int(r.get("escort", 0)) if not r.is_empty() else 0
+
+func _hq_buildings(around: Vector3) -> Array:
+	var out: Array = []
+	for f in [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY]:
+		for b in get_tree().get_nodes_in_group(Constants.building_group(f)):
+			if b == null or not is_instance_valid(b) or not (b is Building) or (b as Building).is_dead():
+				continue
+			var id: String = String((b as Building).building_id)
+			if id != "tower" and not (b is Mine):
+				continue
+			var p: Vector3 = (b as Node3D).global_position
+			if Vector2(p.x - around.x, p.z - around.z).length() > HQ_SCAN_R:
+				continue
+			out.append({"node": b, "c": Vector3(p.x, 0.0, p.z), "kind": "tower" if id == "tower" else "mine"})
+	return out
+
+func _hq_replan(w: Dictionary, hq: Dictionary, foes: Array) -> void:
+	if not _hq_rng_seeded:
+		var ws: Variant = main.get("world_seed") if main != null else null
+		_hq_rng.seed = (int(ws) if ws != null else 1) ^ 0x4851
+		_hq_rng_seeded = true
+	var boss_sid: int = 0
+	var esc: int = _hq_escort_sid()
+	var mine: Array = []
+	for s in (w["sids"] as Array):
+		var sid: int = int(s)
+		if _is_boss_sid(sid):
+			boss_sid = sid
+			continue
+		if sid == esc:
+			continue
+		var e: Dictionary = _HQ.entry(sid)
+		if not e.is_empty():
+			mine.append(e)
+	var my_c: Vector3 = _wave_centre(w)
+	if my_c.x == INF:
+		my_c = w["pos"]
+	var fc := Vector3.ZERO
+	for f in foes:
+		fc += (f["c"] as Vector3)
+	var dir: Vector3 = (w.get("dir", Vector3.FORWARD) as Vector3)
+	if not foes.is_empty():
+		fc /= float(foes.size())
+		dir = Vector3(fc.x - my_c.x, 0.0, fc.z - my_c.z)
+	var blds: Array = _hq_buildings(fc if not foes.is_empty() else (w["pos"] as Vector3))
+	var p: Dictionary = _HQ.plan(mine, foes, blds, {"dir": dir, "my_c": my_c,
+		"rng": _hq_rng, "boss": boss_sid != 0, "probe": _OptGA.hq_probe, "groups": _OptGA.hq_groups})
+	hq_probes += int(p.get("probe_n", 0))
+	# Волна у брода: якорь держит выход брода, остальные — крыльями (ТЗ 05.11.2026, п. 7)
+	if _FordHold.applies(w, mine):
+		_FordHold.reshape(self, w, p, mine, foes)
+	# Группы по 2-3 отряда и свой сектор захода у каждой (ТЗ 12.11.2026, п. 1)
+	if _OptGA.hq_groups:
+		hq_groups_made += _HQ.spread_groups(p["tasks"], mine, foes, {"my_c": my_c})
+	# Поэтапный ввод (ТЗ 11.11.2026): порции, резерв, конница отдельно
+	var st: Dictionary = {}
+	if _OptGA.hq_staged:
+		if not hq.has("commit"):
+			hq["commit"] = {}
+		var engaged: Dictionary = {}
+		for e2 in mine:
+			if GameManager.squad_in_combat(int(e2["sid"])):
+				engaged[int(e2["sid"])] = true
+		for f2 in foes:
+			if GameManager.squad_in_combat(int(f2["sid"])):
+				engaged[int(f2["sid"])] = true
+		st = _HQ.stage(p["tasks"], mine, foes, {"dir": dir, "my_c": my_c,
+			"offensive": [_FordHold.T_WING]}, hq["commit"], engaged, clock)
+		hq["reserve_n"] = int(st.get("reserve", 0)) + int(st.get("cav_wait", 0))
+		hq_doses += int(st.get("new", 0))
+	hq["tasks"] = p["tasks"]
+	hq["issued"] = {}
+	hq["slept"] = {}
+	hq["plan_t"] = clock
+	hq["foe_p"] = _HQ._sum(foes)
+	hq["mode"] = p["mode"]
+	var n: Dictionary = {}
+	for k in (p["tasks"] as Dictionary):
+		var t: String = String(p["tasks"][k]["t"])
+		n[t] = int(n.get(t, 0)) + 1
+	hq_last = {"mode": p["mode"], "side": p["side"], "why": p["why"], "n": n, "wave": int(w["id"])}
+	hq_plans += 1
+	if _OptGA.hq_log:
+		print("[ШТАБ ОРДЫ] волна %d: %s — %s; задачи %s; своих %d, чужих %d%s" % [int(w["id"]),
+			String(p["mode"]), String(p["why"]), str(n), mine.size(), foes.size(),
+			("; порция +%d, в деле %d, резерв %d, конница ждёт %d, в прорыв %d" % [int(st["new"]), int(st["active"]),
+				int(st["reserve"]), int(st["cav_wait"]), int(st["cav_strike"])]) if not st.is_empty() else ""])
+
+func _hq_tick(w: Dictionary) -> void:
+	var hq: Dictionary = w.get("hq", {})
+	if hq.is_empty():
+		hq = {"tasks": {}, "issued": {}, "slept": {}, "plan_t": -1.0e9, "snap_t": -1.0e9, "foes": [], "foe_p": 0.0}
+		w["hq"] = hq
+	var around: Vector3 = _wave_centre(w)
+	if around.x == INF:
+		around = w["pos"]
+	if clock - float(hq["snap_t"]) >= HQ_SNAP_SEC:
+		hq["foes"] = _HQ.snapshot_foes(around, HQ_SCAN_R, [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY])
+		hq["snap_t"] = clock
+	var foes: Array = hq["foes"]
+	var tasks: Dictionary = hq["tasks"]
+	# Событие: отряд без задачи / задача исчерпана / сила чужих сменилась
+	var free := false
+	for s in (w["sids"] as Array):
+		var sid: int = int(s)
+		if _is_boss_sid(sid):
+			continue
+		var t: Variant = tasks.get(sid)
+		if t == null:
+			free = true
+			break
+		var foe: int = int((t as Dictionary).get("foe", 0))
+		if foe > 0 and _HQ.alive_of(foe) == 0:
+			free = true
+			break
+		var node: Variant = (t as Dictionary).get("node")
+		if String((t as Dictionary)["t"]) == _HQ.T_TOWER and (node == null or not is_instance_valid(node) or (node as Building).is_dead()):
+			free = true
+			break
+		# Прощупал пусто — задача исчерпана, план пересмотреть
+		if String((t as Dictionary)["t"]) == _HQ.T_PROBE and bool((t as Dictionary).get("done", false)):
+			free = true
+			break
+	# Порция вступила в бой, а резерв ещё есть — пересмотр (следующая порция)
+	if not free and _OptGA.hq_staged and int(hq.get("reserve_n", 0)) > 0 and hq.has("commit"):
+		var waiting := false
+		for k in (hq["commit"] as Dictionary):
+			if _HQ.alive_of(int(k)) > 0 and not GameManager.squad_in_combat(int(k)) \
+					and clock - float(hq["commit"][k]) < _HQ.HQ_DOSE_WAIT_SEC:
+				waiting = true
+				break
+		if not waiting:
+			free = true
+	var fp: float = _HQ._sum(foes)
+	var shift: float = absf(fp - float(hq["foe_p"])) / maxf(float(hq["foe_p"]), 1.0)
+	var age: float = clock - float(hq["plan_t"])
+	if age >= HQ_REPLAN_MAX_SEC or (age >= HQ_REPLAN_MIN_SEC and (free or shift >= HQ_REPLAN_SHIFT)):
+		_hq_replan(w, hq, foes)
+		tasks = hq["tasks"]
+	_hq_execute(w, hq, foes)
+
+func _hq_execute(w: Dictionary, hq: Dictionary, foes: Array) -> void:
+	var tasks: Dictionary = hq["tasks"]
+	var issued: Dictionary = hq["issued"]
+	var slept: Dictionary = hq["slept"]
+	var esc: int = _hq_escort_sid()
+	for s in (w["sids"] as Array):
+		var sid: int = int(s)
+		if _is_boss_sid(sid) or sid == esc:
+			continue
+		var tv: Variant = tasks.get(sid)
+		if tv == null:
+			if _squad_idle(sid):
+				_engage_squad(sid, w)
+			continue
+		var t: Dictionary = tv
+		var kind: String = String(t["t"])
+		var foe: int = int(t.get("foe", 0))
+		var key: String = "%s:%d" % [kind, foe]
+		var c: Vector3 = _centre(sid)
+		match kind:
+			_HQ.T_HOLD:
+				var pt: Vector3 = t["pt"]
+				# Угроза у заслона — проснуться и встретить ближайшего
+				var near: Dictionary = {}
+				var nd := HQ_HOLD_THREAT_M
+				for f in foes:
+					var d: float = (f["c"] as Vector3).distance_to(pt)
+					if d < nd and _HQ.alive_of(int(f["sid"])) > 0:
+						nd = d; near = f
+				if not near.is_empty():
+					_hq_wake(sid)
+					slept.erase(sid)
+					tasks[sid] = {"t": _HQ.T_PRESS, "foe": int(near["sid"])}
+					_order_attack_squad(sid, int(near["sid"]))
+					issued[sid] = "%s:%d" % [_HQ.T_PRESS, int(near["sid"])]
+					continue
+				if issued.get(sid, "") != key:
+					_hq_wake(sid)
+					_order_move(sid, GameManager.land_target(pt), false)
+					issued[sid] = key
+				elif not slept.has(sid) and c.x != INF \
+						and Vector2(c.x - pt.x, c.z - pt.z).length() <= ARRIVE_M and _squad_idle(sid):
+					_sleep_squad(sid)
+					slept[sid] = true
+			_HQ.T_TOWER:
+				var node: Variant = t.get("node")
+				if node == null or not is_instance_valid(node) or (node as Building).is_dead():
+					continue
+				key = "%s:%d" % [kind, (node as Node).get_instance_id()]
+				var bp: Vector3 = (node as Node3D).global_position
+				if _hq_via(sid, t, c, Vector3(bp.x, 0.0, bp.z), issued, key):
+					continue
+				if issued.get(sid, "") != key or _squad_idle(sid):
+					_order_attack_node(sid, node)
+					issued[sid] = key
+			_HQ.T_FLANK:
+				if foe <= 0 or _HQ.alive_of(foe) == 0:
+					continue
+				var fc2: Vector2 = GameManager.squad_centre_xz(foe)
+				if fc2.x == INF:
+					continue
+				var fpos := Vector3(fc2.x, 0.0, fc2.y)
+				if bool(t.get("rel", false)):
+					continue
+				if c.x != INF and c.distance_to(fpos) <= HQ_FLANK_RELEASE_M:
+					# Дошёл — удар и отдать отряд командиру конницы
+					t["rel"] = true
+					_order_attack_squad(sid, foe)
+					issued[sid] = key + ":hit"
+				elif issued.get(sid, "") != key or _squad_idle(sid):
+					# Обход: заход сбоку от лучников, мимо фронта (точка — дальше по оси)
+					var away: Vector3 = (fpos - c) if c.x != INF else Vector3.FORWARD
+					away.y = 0.0
+					var lat := Vector3(-away.z, 0.0, away.x).normalized()
+					var side: float = 1.0 if (sid % 2) == 0 else -1.0
+					_order_move(sid, GameManager.land_target(fpos + lat * side * 14.0), true)
+					issued[sid] = key
+			_HQ.T_PROBE:
+				var ppt: Vector3 = t["pt"]
+				if bool(t.get("done", false)):
+					continue
+				# Чужой рядом с точкой или с отрядом — встретили: в нажим
+				var near_p: Dictionary = {}
+				var ndp := HQ_PROBE_ENGAGE_M
+				for f in foes:
+					var fc3: Vector3 = f["c"]
+					var dd: float = minf(fc3.distance_to(ppt), fc3.distance_to(c) if c.x != INF else INF)
+					if dd < ndp and _HQ.alive_of(int(f["sid"])) > 0:
+						ndp = dd; near_p = f
+				if not near_p.is_empty():
+					hq_probe_hits += 1
+					tasks[sid] = {"t": _HQ.T_PRESS, "foe": int(near_p["sid"])}
+					_order_attack_squad(sid, int(near_p["sid"]))
+					issued[sid] = "%s:%d" % [_HQ.T_PRESS, int(near_p["sid"])]
+					continue
+				if issued.get(sid, "") != key:
+					_hq_wake(sid)
+					_order_move(sid, GameManager.land_target(ppt), false)
+					issued[sid] = key
+				elif c.x != INF and Vector2(c.x - ppt.x, c.z - ppt.z).length() <= ARRIVE_M and _squad_idle(sid):
+					t["done"] = true
+					hq_probe_done += 1
+			_FordHold.T_ANCHOR:
+				_FordHold.exec_anchor(self, w, sid, t, foes)
+			_FordHold.T_WING:
+				_FordHold.exec_wing(self, w, sid, t, foes)
+			_FordHold.T_REJOIN:
+				_FordHold.exec_rejoin(self, w, sid, t)
+			_:
+				# KULAK / PIN / PRESS — атака отряда
+				if foe <= 0 or _HQ.alive_of(foe) == 0:
+					continue
+				if kind == _HQ.T_KULAK and int(t.get("ech", 0)) == 1 \
+						and clock - float(hq["plan_t"]) < HQ_ECH1_DELAY:
+					continue
+				var fc4: Vector2 = GameManager.squad_centre_xz(foe)
+				if _hq_via(sid, t, c, Vector3(fc4.x, 0.0, fc4.y) if fc4.x != INF else Vector3.INF, issued, key):
+					continue
+				if issued.get(sid, "") != key or _squad_idle(sid):
+					_hq_wake(sid)
+					_order_attack_squad(sid, foe)
+					issued[sid] = key
+
+## ── ЗАХОД ГРУППЫ ЧЕРЕЗ СВОЙ СЕКТОР (ТЗ 12.11.2026, п. 1, ручка hq_groups) ──
+## true — отряд ещё идёт к точке захода via (марш выдан), атаку не выдавать.
+## Заход окончен: дошёл до via, уже ближе к цели, чем via, в бою или идёт
+## дольше HQ_VIA_MAX_SEC — дальше обычная атака
+const HQ_VIA_ARRIVE_M := 7.0
+const HQ_VIA_MAX_SEC := 40.0
+var hq_groups_made: int = 0
+var hq_via_done: int = 0
+var hq_via_orders: int = 0
+
+func _hq_via(sid: int, t: Dictionary, c: Vector3, tgt: Vector3, issued: Dictionary, key: String) -> bool:
+	if not _OptGA.hq_groups or not t.has("via") or bool(t.get("via_ok", false)):
+		return false
+	var via: Vector3 = t["via"]
+	if not t.has("via_t"):
+		t["via_t"] = clock
+	var done := false
+	if c.x == INF or tgt.x == INF:
+		done = true
+	elif Vector2(c.x - via.x, c.z - via.z).length() <= HQ_VIA_ARRIVE_M:
+		done = true
+	elif Vector2(c.x - tgt.x, c.z - tgt.z).length() <= Vector2(via.x - tgt.x, via.z - tgt.z).length() * 0.8:
+		done = true
+	elif GameManager.squad_in_combat(sid):
+		done = true
+	elif clock - float(t["via_t"]) >= HQ_VIA_MAX_SEC:
+		done = true
+	if done:
+		t["via_ok"] = true
+		hq_via_done += 1
+		return false
+	if issued.get(sid, "") != key + ":via":
+		_hq_wake(sid)
+		_order_move(sid, GameManager.land_target(via), false)
+		issued[sid] = key + ":via"
+		hq_via_orders += 1
+	return true
+
+func _hq_wake(sid: int) -> void:
+	for m in _alive(sid):
+		if (m as Unit).dormant:
+			(m as Unit).set_dormant(false)
+
 func _is_boss_sid(sid: int) -> bool:
 	var b = GameManager.pig_boss
 	return b != null and is_instance_valid(b) and not (b as Unit).is_dead() and (b as Unit).squad_id == sid
@@ -1506,13 +1925,27 @@ func _set_horde_formation(sid: int, goal: Vector3, n: int, course: Vector3) -> A
 		hk = maxf(1.0, GameManager._block_slot_step((sq as Dictionary)["members"]) / _GobCfg.HORDE_SPOT)
 		if hk > 1.0:
 			hk *= _GobCfg.big_wide()
+	# ── ТОЛПА ЦЕЛИКОМ НА ОТКРЫТОМ МЕСТЕ (ТЗ 03.11.2026, пятое письмо) ──────
+	# Центр толпы у лесного языка давал разметку смыкания в лесу: бойцов
+	# land_target выносил на сушу, а смыкание тянуло их обратно на места в
+	# стволах — «cliff»-вызволения пачками (партия 03.11: 133 у одной кромки).
+	# Диск радиуса R — прямоугольник 2R×2R от фронта (goal + course·R)
+	if _OptGA.ai_fit_forest:
+		var rr: float = _GobCfg.horde_radius(n) * hk
+		var crs: Vector3 = course if course.length_squared() > 1e-6 else Vector3.FORWARD
+		var front: Vector3 = goal + crs.normalized() * rr
+		goal = GameManager.squad_fit_open(front, crs, rr, rr * 2.0) - crs.normalized() * rr
 	for k in range(n):
 		var ho: Vector2 = _GobCfg.horde_offset(k, n, sid) * hk
-		slots.append(Vector3(goal.x + ho.x, 0.0, goal.z + ho.y))
+		var sp := Vector3(goal.x + ho.x, 0.0, goal.z + ho.y)
+		if _OptGA.ai_fit_forest:
+			sp = GameManager.slot_open(sp)
+		slots.append(sp)
 	GameManager.squad_set_formation(sid, slots, course, false)
 	return slots
 
 func _order_move(sid: int, goal: Vector3, run: bool, retreat: bool = false) -> void:
+	squad_orders_n[sid] = int(squad_orders_n.get(sid, 0)) + 1
 	_drop_orders(sid)
 	_oq.append({"k": "move", "sid": sid, "goal": goal, "run": run, "retreat": retreat, "i": 0})
 
@@ -1521,10 +1954,12 @@ func _order_attack_squad(sid: int, foe_sid: int) -> void:
 	GameManager.squad_attack_squad(sid, foe_sid, true, sink)
 	if sink.is_empty():
 		return
+	squad_orders_n[sid] = int(squad_orders_n.get(sid, 0)) + 1
 	_drop_orders(sid)
 	_oq.append({"k": "pairs", "sid": sid, "pairs": sink, "i": 0})
 
 func _order_attack_node(sid: int, node: Node3D) -> void:
+	squad_orders_n[sid] = int(squad_orders_n.get(sid, 0)) + 1
 	_drop_orders(sid)
 	_oq.append({"k": "node", "sid": sid, "node": node, "i": 0})
 

@@ -123,6 +123,10 @@ func _run() -> void:
 		get_tree().root.add_child(main)
 	await frames(30)
 	_Opt.squad_probes = false
+	# Строгое перемирие (ТЗ 04.11.2026) отказывает приказу атаки на постройку в
+	# мирной фазе: туша блока C стояла без цели, волна блока B не крушила —
+	# стенд проверяет механику удара, а не перемирие (разворот, 10.11.2026)
+	_Opt.truce_strict = false
 	var base: Vector3 = _flat_spot(Vector3(0.0, 0.0, 40.0))
 	main._clear_trees(base, 60.0)
 	_kill_area(base, 90.0)

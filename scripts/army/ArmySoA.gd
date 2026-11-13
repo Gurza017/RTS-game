@@ -231,6 +231,10 @@ func forest_cells() -> int:
 func forest_at(x: float, z: float) -> bool:
 	return bool(_c.ForestAt(x, z))
 
+## Сплошная полоса глухого леса не короче min_run по отрезку (ТЗ 03.11.2026)
+func forest_line_blocked(x0: float, z0: float, x1: float, z1: float, min_run: float) -> bool:
+	return bool(_c.ForestLineBlocked(x0, z0, x1, z1, min_run))
+
 func set_cliff_enabled(on: bool) -> void:
 	_c.SetCliffEnabled(on)
 
@@ -250,6 +254,13 @@ func set_nav_enabled(on: bool) -> void:
 ## Отступ у скал и скругление углов нити (ТЗ 20.09.2026, п. 1): ручка A/B
 func set_nav_arc(on: bool) -> void:
 	_c.SetNavArc(on)
+
+## Точки узкости и сжатие колонны по ширине прохода (ТЗ 05.11.2026, п. 1)
+func set_nav_pinch(on: bool) -> void:
+	_c.SetNavPinch(on)
+
+func nav_pinches() -> int:
+	return _c.NavPinches
 
 func nav_free(x: float, z: float) -> bool:
 	return bool(_c.NavFree(x, z))
@@ -322,8 +333,16 @@ func set_river(on: bool, half_w: float, meander: float, k: float, ford_z: float,
 	_c.SetRiver(on, half_w, meander, k, ford_z, ford_half, depth, ford_depth, bank,
 		margin, half_z, wet_depth)
 
+## Излучина русла — вторая гармоника оси (Main.RIVER_MEANDER2)
+func set_river_shape2(meander2: float, k2: float) -> void:
+	_c.SetRiverShape2(meander2, k2)
+
 func set_sep_radius(i: int, r: float) -> void:
 	_c.SetSepRadius(i, r)
+
+## Личный обзор строки, м (0 — от дальности): туман из ядра (ТЗ 09.11.2026)
+func set_vision_radius(i: int, r: float) -> void:
+	_c.SetVisionRadius(i, r)
 
 ## Тело гиганта: добавка к радиусу блокировки чужого шага (ТЗ 19.09.2026-3)
 func set_body_radius(i: int, r: float) -> void:
@@ -390,6 +409,11 @@ func atk_snooze_clear(i: int) -> float:
 ## при ненулевом счёте — в тихий кадр ни одной аллокации
 func tick_snooze(delta: float, spare: float) -> int:
 	return _c.TickSnooze(delta, spare)
+
+## Нарастающие счётчики причин пробуждения дрёмы [срок вышел, цель потеряна,
+## цель за досягаемостью] — аудит стенда берёт разность (ТЗ 09.11.2026)
+func snooze_wake_report() -> PackedInt32Array:
+	return PackedInt32Array(_c.SnoozeWakeReport())
 
 ## Пары [строка, остаток кулдауна] плоско (без Godot-обёртки — этап 4)
 func take_woken_f() -> PackedFloat32Array:
@@ -484,6 +508,46 @@ func rear_press_clear(i: int) -> void:
 func rear_press_pass(delta: float, shards: int, phase: int) -> int:
 	return _c.RearPressPass(delta, shards, phase)
 
+## ── Mass-Push: снос фронта (ТЗ 10.11.2026) ──────────────────────────────────
+## Скорость сноса строки, м/с (ноль — снять); дельта кадра ставится раз в
+## кадр перед пакетным шагом (ноль — прохода нет)
+func mass_drift_set(i: int, vx: float, vz: float) -> void:
+	_c.MassDriftSet(i, vx, vz)
+
+func set_mass_drift_delta(delta: float) -> void:
+	_c.MassDriftDelta = delta
+
+func mass_drift_rows() -> int:
+	return _c.MassDriftRows
+
+## ── Утопление давлением толпы (ТЗ 10.11.2026) ──────────────────────────────
+## Секунды сильного давления в воду подряд до гибели; 0 — выключено
+func set_drown_press(sec: float) -> void:
+	_c.DrownPressSec = sec
+
+func drowned_by_sep() -> int:
+	return _c.DrownedBySep
+
+## Наибольшая сырая поправка разведения, ушедшая в воду (м) с прошлого чтения
+func wet_press_max_take() -> float:
+	var v: float = sqrt(maxf(float(_c.WetPressMax), 0.0))
+	_c.WetPressMax = 0.0
+	return v
+
+func wet_press_rows() -> int:
+	return _c.WetPressRows
+
+## Упёршихся в воду шагом за кадр и утонувших из них (ТЗ 10.11.2026)
+func wade_stuck() -> int:
+	return _c.WadeStuck
+
+func drowned_by_wade() -> int:
+	return _c.DrownedByWade
+
+## Запасная дорога шага (Unit._move_blocked): шаг в воду не прошёл
+func wade_mark(i: int) -> void:
+	_c.WadeMark(i)
+
 ## Автопилот подхода (этап D1): дальняя дорога к назначенной цели без входа
 ## в GDScript-автомат; направление — на живую строку цели каждый такт
 const F_AUTOPILOT := 1 << 22
@@ -511,8 +575,16 @@ func charge_track_take(i: int) -> Vector3:
 
 ## Аренда марша (ручка march_core): к точке, стоп за stop, срок cadence
 func autopilot_arm_march(i: int, speed: float, gx: float, gz: float, stop: float,
-		cadence: float, scan_r: float, stuck: bool) -> void:
-	_c.AutopilotArmMarch(i, speed, gx, gz, stop, cadence, scan_r, stuck)
+		cadence: float, scan_r: float, stuck: bool, quiet: bool = false) -> void:
+	_c.AutopilotArmMarch(i, speed, gx, gz, stop, cadence, scan_r, stuck, quiet)
+
+## Аренда марша ко входу в брод: событие «вход пройден» (см. ArmyCore)
+func autopilot_march_ford(i: int, px: float, pz: float, dx: float, dz: float, s_thr: float,
+		ax: float, aw: float) -> void:
+	_c.AutopilotMarchFord(i, px, pz, dx, dz, s_thr, ax, aw)
+
+func march_ford_wakes() -> int:
+	return _c.MarchFordWakes
 
 func set_march_stuck(sec: float, prog: float) -> void:
 	_c.SetMarchStuck(sec, prog)
@@ -730,6 +802,11 @@ func row_look_force(i: int, strip: int) -> void:
 func row_look_mirror(i: int, mirror: bool) -> void:
 	_c.RowLookMirror(i, mirror)
 
+## Поворот спрайта строки в плоскости билборда, радианы (катапульта, ТЗ
+## 11.11.2026); no_mirror — ядро не ставит этой строке зеркало
+func row_turn(i: int, ang: float, no_mirror: bool = true) -> void:
+	_c.RowTurn(i, ang, no_mirror)
+
 ## Текущий бакет/слот строки (после переезда ядром GDScript-копия устарела)
 func row_rb_b(i: int) -> int:
 	return _c.RowRbB(i)
@@ -743,6 +820,16 @@ func look_grow_take() -> PackedInt32Array:
 
 func set_idle_state(s: int) -> void:
 	_c.SetIdleState(s)
+
+## Предохранитель качания ленты шага (ТЗ 12.11.2026, «бег на месте»)
+func set_look_jitter(on: bool, ms: int, gross: float, net_frac: float) -> void:
+	_c.SetLookJitter(on, ms, gross, net_frac)
+
+func row_jitter(i: int) -> bool:
+	return _c.RowJitter(i)
+
+func look_jitter_sets() -> int:
+	return _c.LookJitterSets
 
 ## Все слоты бакета — снова свободны (сброс партии)
 func rb_reset_free(b: int) -> void:
@@ -803,6 +890,26 @@ func vis_wake_why() -> PackedInt32Array:
 func set_ally_queue(gap: float, cos_ahead: float, reach_pad: float) -> void:
 	_c.SetAllyQueue(gap, cos_ahead, reach_pad)
 
+## Глубина очереди: ждёт только тот, кому до цели ≤ дальности + depth; 0 — без предела
+func set_ally_queue_depth(depth: float) -> void:
+	_c.SetAllyQueueDepth(depth)
+
+## Поток подходящих (ArmyCore.SetAllyFlow, ТЗ 11.11.2026): узкий пол к своему,
+## который сам ещё идёт к цели; 0 — выключено
+func set_ally_flow(tight: float) -> void:
+	_c.SetAllyFlow(tight)
+
+func ally_flow_passed() -> int:
+	return _c.BmAllyFlow
+
+## Обход своего при лобовом упоре под полом сближения: доля шага по касательной; 0 — стоять
+func set_ally_detour(frac: float) -> void:
+	_c.SetAllyDetour(frac)
+
+## Стендам: сколько шагов ушло в обход своего (накопительно)
+func ally_detours() -> int:
+	return int(_c.BmAllyDetour)
+
 ## Стендам: сколько шагов встало в очередь (накопительно)
 func queue_holds() -> int:
 	return int(_c.BmQueueHold)
@@ -825,6 +932,11 @@ func ally_floor_blocked() -> int:
 ## Измерительная ручка: проверка чужих тел на шаге выключена (потолок хака №2)
 func set_skip_body_scan(on: bool) -> void:
 	_c.SkipBodyScan = on
+
+## Пересмотр подтягивания: раз в n окон строка подтягивания уходит в автомат
+## GDScript (скан заслона). 0 — выключено. ТЗ 03.11.2026, п. 5
+func set_pull_rescan(n: int) -> void:
+	_c.PullRescan = n
 
 ## ax_k — масштаб оси: единица у стрелы, меньше у кости гнолла (признак
 ## кувырка в полёте, разбор — в ArmyCore._afAxK и mm_arrow.gdshader)
@@ -1046,6 +1158,11 @@ func nearest_enemy_offset(row: int, radius: float) -> Vector3:
 
 func best_enemy(row: int, radius: float, crowd_penalty: float):
 	return _c.BestEnemy(row, radius, crowd_penalty)
+
+## Чужое живое тело, в которое упёрся последний заблокированный шаг строки
+## (ядро запомнило при блокировке); null — нет или устарело (09.11.2026)
+func contact_unit(row: int):
+	return _c.ContactUnit(row)
 
 func best_enemy_w(row: int, radius: float, crowd_penalty: float, use_prio: bool):
 	return _c.BestEnemyW(row, radius, crowd_penalty, use_prio)

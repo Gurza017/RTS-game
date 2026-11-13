@@ -63,7 +63,7 @@ func add_xp(n: float) -> void:
 	if n <= 0.0:
 		return
 	var was: bool = charged()
-	pool = minf(pool + n * _RCfg.POOL_PER_KILL, _RCfg.POOL_COST * 9.0)
+	pool = minf(pool + n * _RCfg.POOL_PER_KILL * _RCfg.PLAYER_POOL_MULT, _RCfg.POOL_COST * 9.0)
 	pool_changed.emit(pool)
 	if charged() and not was:
 		# Свой светлый перезвон (ТЗ 24.10.2026, второе письмо): прежний
@@ -174,7 +174,7 @@ func grant_to_squad(sid: int, force: bool = false) -> int:
 ## (elite / elite_lvl), реликвия — носитель ауры, переходит к соседу
 func _grant_standard(sid: int, alive: Array, force: bool) -> int:
 	var cur: int = standard_level(sid)
-	if cur >= _RCfg.STANDARD_MAX_LEVEL:
+	if cur >= _RCfg.STANDARD_MAX_LEVEL or not GameManager.squads.has(sid):
 		return -1
 	if not force:
 		pool -= _RCfg.POOL_COST
@@ -555,6 +555,10 @@ func _process(_delta: float) -> void:
 			node = d["node"]
 			if node == null:
 				continue
+		# Узел вне дерева (лог 12.11.2026: выход в песочницу — 5 ошибок
+		# get_global_transform за кадр): позицию не пишем, пока его не вернут
+		if not (node as Node3D).is_inside_tree():
+			continue
 		var c = d["carrier"]
 		if c != null and is_instance_valid(c) and not (c as Unit).is_dead():
 			var u := c as Unit

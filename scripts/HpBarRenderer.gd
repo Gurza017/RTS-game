@@ -24,6 +24,11 @@ extends RefCounted
 const _SHADER := preload("res://shaders/mm_hp_bar.gdshader")
 const _Opt := preload("res://scripts/perf_config.gd")
 const _FarR := preload("res://scripts/FarUnitRenderer.gd")
+const _UIA := preload("res://scripts/UIAssets.gd")
+
+## Высота квада полоски: со стилизованной рамкой толще прежней на рамку, чтобы
+## красная заливка осталась толщиной Unit.HP_BAR_THICKNESS
+var _bar_h: float = Unit.HP_BAR_THICKNESS
 
 const GROW_STEP := 256
 
@@ -77,9 +82,18 @@ func _ensure(world_root: Node3D) -> void:
 	# а UV.x от 0 до 1 нужен шейдеру для отсечки по доле жизни
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
-	var mat := ShaderMaterial.new()
-	mat.shader = _SHADER
-	mat.set_shader_parameter("bar_color", Color(0.86, 0.12, 0.12))
+	# ── РАМКА И ЗАЛИВКА ИЗ АССЕТОВ menu ui (ТЗ 03.11.2026, п. 2) ──────────
+	# Деревянная рамка BigBar_Base с заливкой BigBar_Fill (hp_bar_tex). Доля
+	# жизни едет тем же float 12 слота, раскладка буфера ядра не менялась.
+	# Нет ассетов (стенд без импорта) — прежняя гладкая красная полоска
+	var mat: ShaderMaterial = _UIA.styled_bar_material(true, 4)
+	_bar_h = Unit.HP_BAR_THICKNESS
+	if mat != null:
+		_bar_h = Unit.HP_BAR_THICKNESS / _UIA.bar_fill_share("BigBar_Base", "BigBar_Fill")
+	else:
+		mat = ShaderMaterial.new()
+		mat.shader = _SHADER
+		mat.set_shader_parameter("bar_color", Color(0.86, 0.12, 0.12))
 	# Тот же приоритет, что был у одиночной полоски (UnitVisuals.hp_bar_material):
 	# она не должна тонуть в спрайте бойца
 	mat.render_priority = 4
@@ -144,7 +158,7 @@ func _write(unit: Unit) -> void:
 		frac = clampf(unit.current_health / unit.max_health, 0.0, 1.0)
 	_layer.write(idx,
 		Vector3(p.x, p.y + Unit.HP_BAR_HEIGHT, p.z),
-		Unit.HP_BAR_WIDTH, Unit.HP_BAR_THICKNESS, frac)
+		Unit.HP_BAR_WIDTH, _bar_h, frac)
 	_last[unit] = Vector3(p.x, p.z, frac)
 
 ## Подтянуть полоски за бойцами и за их здоровьем. Зовётся раз в кадр из

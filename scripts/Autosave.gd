@@ -98,23 +98,33 @@ func trigger() -> String:
 		# этот такт пропускаем, следующий придёт по часам
 		saves_skipped += 1
 		return "предыдущее автосохранение ещё пишется"
+	load("res://scripts/BlackBox.gd").mark("autosave_begin")
 	var t0: int = Time.get_ticks_usec()
 	var state: Dictionary = _Save.capture(_main)
+	# ВЫЛЕТ 02.11.2026 (.exe, 0xc0000005 в движке ровно на autosave_begin):
+	# var_to_bytes в фоновом потоке обходил словарь слепка, пока главный поток
+	# продолжал партию, — любой контейнер, общий с живыми данными, читался
+	# двумя потоками сразу. Байты собираются ЗДЕСЬ, на главном потоке; в поток
+	# уходит только готовый PackedByteArray (его больше никто не пишет)
+	load("res://scripts/BlackBox.gd").mark("autosave_captured")
+	var bytes: PackedByteArray = _Save.encode_state(state)
+	state = {}
+	load("res://scripts/BlackBox.gd").mark("autosave_encoded %d KB" % (bytes.size() >> 10))
 	last_capture_usec = Time.get_ticks_usec() - t0
 	_write_started_ms = Time.get_ticks_msec()
 	_thread = Thread.new()
-	var err: int = _thread.start(_worker.bind(state))
+	var err: int = _thread.start(_worker.bind(bytes))
 	if err != OK:
 		# Поток не поднялся (редкость: лимит потоков) — пишем на месте, это
 		# лучше потерянной партии
 		_thread = null
-		var e: String = _Save.write_bytes(_Save.AUTOSAVE_PATH, _Save.encode_state(state))
+		var e: String = _Save.write_bytes(_Save.AUTOSAVE_PATH, bytes)
 		_finish(e)
 	return ""
 
 ## Тело фонового потока: только чистые данные и файловая система
-func _worker(state: Dictionary) -> String:
-	return _Save.write_bytes(_Save.AUTOSAVE_PATH, _Save.encode_state(state))
+func _worker(bytes: PackedByteArray) -> String:
+	return _Save.write_bytes(_Save.AUTOSAVE_PATH, bytes)
 
 func _poll_thread() -> void:
 	if _thread == null or _thread.is_alive():
@@ -125,6 +135,7 @@ func _poll_thread() -> void:
 	_finish(err)
 
 func _finish(err: String) -> void:
+	load("res://scripts/BlackBox.gd").mark("autosave_end " + ("ok" if err.is_empty() else err))
 	last_error = err
 	if err.is_empty():
 		saves_done += 1

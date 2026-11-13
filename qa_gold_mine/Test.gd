@@ -271,15 +271,87 @@ func _run() -> void:
 	verdict("F1 снесённый рудник НЕ удалён: тот же узел, не мёртв, руины нет",
 		is_instance_valid(m) and m.get_instance_id() == mid0 and not m.is_dead()
 		and not m.is_queued_for_deletion() and mine_ruins == 0)
-	verdict("F2 снос сбросил рудник в ничейный с полным запасом прочности",
-		m.is_neutral() and is_equal_approx(m.current_health, m.max_health) and not m.flag_visible(),
-		"сторона %d, прочность %.0f/%.0f" % [m.faction, m.current_health, m.max_health])
-	var blue3: Array = _spawn_squad("spearman", Constants.FACTION_PLAYER, mp + Vector3(4.0, 0.0, 0.0), 6)
-	var g5: int = await _wait_faction(m, Constants.FACTION_PLAYER, 60 * 12)
-	verdict("F3 ничейный рудник снова захватывается пехотой",
-		m.faction == Constants.FACTION_PLAYER and m.flag_visible(), "физкадров %d" % g5)
-	_kill(blue3)
-	await pframes(2)
+	# РАЗВОРОТ ТЗ 03.11.2026 (четвёртое письмо): самовосстановления нет —
+	# снесённый рудник РАЗРУШЕН (0 запаса, картинка Destroyed, ни дохода, ни
+	# захвата) до ремонта рабочими; прежнее «ничейный с полным запасом» —
+	# под ручкой mine_breakable = false
+	var _OptF = load("res://scripts/perf_config.gd")
+	if bool(_OptF.mine_breakable):
+		verdict("F2 снос оставил рудник РАЗРУШЕННЫМ: ничей, запас 0, Destroyed, дохода нет",
+			m.is_neutral() and m.broken and m.current_health <= 0.01 and not m.flag_visible()
+				and m.state_sprite() == _MineS.SPRITE_DESTROYED and m.income_per_sec() == 0.0,
+			"сторона %d, прочность %.0f/%.0f, картинка %s" % [m.faction, m.current_health, m.max_health, m.state_sprite().get_file()])
+		var blue3: Array = _spawn_squad("spearman", Constants.FACTION_PLAYER, mp + Vector3(4.0, 0.0, 0.0), 6)
+		await pframes(60 * 6)
+		verdict("F3 разрушенный рудник пехота НЕ захватывает и сам он не чинится",
+			m.is_neutral() and m.broken and m.current_health <= 0.01,
+			"сторона %d, прочность %.0f" % [m.faction, m.current_health])
+		_kill(blue3)
+		await pframes(2)
+		var fix_crew: Array = []
+		# Артель больше вместимости (ТЗ 11.11.2026, пятое письмо): лишние после
+		# ремонта не должны остаться у стены с молотком
+		var crew_n: int = int(_MineS.WORKER_CAP) + 2
+		for k in range(crew_n):
+			var wr: Unit = (Building.PRELOAD_SCENES["worker"] as PackedScene).instantiate()
+			wr.faction = Constants.FACTION_PLAYER
+			main.world_add(wr)
+			var wrp: Vector3 = mp + Vector3(-2.0 + float(k) * 2.0, 0.0, 7.0)
+			wr.global_position = Vector3(wrp.x, GameManager.get_terrain_height(wrp.x, wrp.z), wrp.z)
+			wr.sync_row()
+			GameManager.add_to_squad(GameManager.new_squad(Constants.FACTION_PLAYER, "worker"), wr)
+			fix_crew.append(wr)
+		await pframes(2)
+		var fl0: int = m.accept_flashes
+		var ord0: int = sm.mine_repair_orders
+		sm.selected_units = fix_crew.duplicate()
+		var ok_rep: bool = sm._try_repair(m)
+		sm.selected_units = []
+		verdict("F3b ПКМ рабочими по разрушенному: приказ ремонта, рудник моргнул, «гоу»",
+			ok_rep and m.accept_flashes == fl0 + 1 and sm.mine_repair_orders == ord0 + 1,
+			"приказ %s, морганий +%d" % [str(ok_rep), m.accept_flashes - fl0])
+		var g7 := 0
+		var hp_mid := -1.0
+		while g7 < 60 * 60 and m.broken:
+			await get_tree().physics_frame
+			g7 += 1
+			if hp_mid < 0.0 and m.current_health > 0.3 * m.max_health:
+				hp_mid = m.current_health
+		verdict("F3c рабочие чинят до полного: рудник цел и переходит игроку",
+			not m.broken and is_equal_approx(m.current_health, m.max_health)
+				and m.faction == Constants.FACTION_PLAYER and m.repairs_done >= 1 and hp_mid > 0.0,
+			"физкадров %d, сторона %d, прочность %.0f/%.0f" % [g7, m.faction, m.current_health, m.max_health])
+		# Починившие сами заходят добытчиками (рудник цел и свой) — F5 мерит
+		# маршрут одного рабочего, выпускаем их
+		await pframes(60 * 3)
+		var in_mine := 0
+		var hammering := 0
+		for wr3 in fix_crew:
+			if wr3 == null or not is_instance_valid(wr3):
+				continue
+			if (wr3 as Unit).garrisoned:
+				in_mine += 1
+			elif (wr3 as Unit).state == Unit.State.BUILDING:
+				hammering += 1
+		verdict("F3d артель %d на рудник в %d мест: внутри %d, у стены с молотком никого (%d), остальные свободны" % [
+				crew_n, int(_MineS.WORKER_CAP), in_mine, hammering],
+			in_mine == int(_MineS.WORKER_CAP) and hammering == 0)
+		sm._try_release_mine(m)
+		await pframes(4)
+		for wr2 in fix_crew:
+			if wr2 != null and is_instance_valid(wr2):
+				(wr2 as Unit).take_damage(1.0e9)
+		await pframes(2)
+	else:
+		verdict("F2 снос сбросил рудник в ничейный с полным запасом прочности",
+			m.is_neutral() and is_equal_approx(m.current_health, m.max_health) and not m.flag_visible(),
+			"сторона %d, прочность %.0f/%.0f" % [m.faction, m.current_health, m.max_health])
+		var blue3b: Array = _spawn_squad("spearman", Constants.FACTION_PLAYER, mp + Vector3(4.0, 0.0, 0.0), 6)
+		var g5: int = await _wait_faction(m, Constants.FACTION_PLAYER, 60 * 12)
+		verdict("F3 ничейный рудник снова захватывается пехотой",
+			m.faction == Constants.FACTION_PLAYER and m.flag_visible(), "физкадров %d" % g5)
+		_kill(blue3b)
+		await pframes(2)
 	var w2: Unit = (Building.PRELOAD_SCENES["worker"] as PackedScene).instantiate()
 	w2.faction = Constants.FACTION_PLAYER
 	main.world_add(w2)

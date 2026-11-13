@@ -61,6 +61,8 @@ const BAKE_ROWS_PER_FRAME := 12
 
 const C_GRASS := Color(0.29, 0.47, 0.21)
 const C_GRASS2 := Color(0.25, 0.42, 0.18)
+const C_ORC := Color(0.50, 0.30, 0.17)
+const C_ORC2 := Color(0.45, 0.26, 0.15)
 const C_WATER := Color(0.20, 0.40, 0.66)
 const C_SAND := Color(0.66, 0.60, 0.40)
 const C_TREE := Color(0.13, 0.29, 0.12)
@@ -172,6 +174,7 @@ func _bake_rows(count: int) -> void:
 	var m = GameManager.main
 	var has_water: bool = m != null and m.has_method("is_water")
 	var has_sand: bool = m != null and m.has_method("ford_sand")
+	var has_biome: bool = m != null and m.has_method("orc_biome")
 	var mx: float = 2.0 * _half_x / MAP_W
 	var mz: float = 2.0 * _half_z / MAP_H
 	var end: int = mini(_bake_row + count, MAP_H)
@@ -180,6 +183,9 @@ func _bake_rows(count: int) -> void:
 		for x in range(MAP_W):
 			var wx: float = -_half_x + (x + 0.5) * mx
 			var c: Color = C_GRASS if ((x / 6 + y / 6) & 1) == 0 else C_GRASS2
+			# Правый берег — выжженная земля зоны орды (Main.orc_biome, ТЗ 13.11.2026)
+			if has_biome and float(m.orc_biome(wx, wz)) > 0.5:
+				c = C_ORC if ((x / 6 + y / 6) & 1) == 0 else C_ORC2
 			if has_water and m.is_water(wx, wz):
 				c = C_WATER
 			elif has_sand and m.ford_sand(wx, wz):

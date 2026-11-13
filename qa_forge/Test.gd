@@ -14,6 +14,7 @@ extends Node
 
 const _Forge := preload("res://scripts/forge_config.gd")
 const _UCfg  := preload("res://scripts/unit_stats_config.gd")
+const _OptF := preload("res://scripts/perf_config.gd")
 
 var main = null
 var hud = null
@@ -350,9 +351,9 @@ func _d_panel() -> void:
 
 	# D2 — вкладок ровно столько, сколько родов войск в конфиге
 	verdict("D2 вкладок по числу родов войск",
-		hud._forge_tabs.get_child_count() == _Forge.UNIT_TABS.size(),
-		"вкладок=%d, в конфиге=%d" % [
-			hud._forge_tabs.get_child_count(), _Forge.UNIT_TABS.size()])
+		hud._forge_tabs.get_child_count() == _Forge.visible_tabs().size(),
+		"вкладок=%d, в конфиге=%d (видимых: тумблер «Играть без монаха», ТЗ 09.11.2026)" % [
+			hud._forge_tabs.get_child_count(), _Forge.visible_tabs().size()])
 
 	# D3 — на сетке ровно 20 кнопок узлов текущей вкладки
 	var want: int = _Forge.ROWS * _Forge.COLS.size()
@@ -446,7 +447,11 @@ func _d_panel() -> void:
 		for t in texts:
 			if String(t).findn("ряд") >= 0:
 				said_row = true
-	verdict("D10 закрытая D объясняет, что нужен весь ряд", said_row,
+			# РАЗВОРОТ 02.11.2026 (эталон карточки владельца): строки «Нужно
+			# изучить ряд …» нет, закрытость говорит статус «Недоступно»
+			if _OptF.forge_tip_v2 and String(t) == "Недоступно":
+				said_row = true
+	verdict("D10 закрытая D объясняет закрытость (статус «Недоступно»)", said_row,
 		"в окне %s строки про ряд" % ("есть" if said_row else "нет"))
 	hud._hide_forge_tip()
 

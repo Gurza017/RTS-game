@@ -216,10 +216,25 @@ func _chase(knob: bool) -> Array:
 		if at25.is_empty() and moved >= 25.0:
 			at25 = [_lock_share(men), GameManager._centroid_of(_alive(men)).z - c_start.z]
 	var end_share: float = _lock_share(men)
+	# Свойство A2 — никто не держит замок ДАЛЬШЕ предела от своей точки
+	# приказа (+1 м на шаг такта). Доля под замком в миг снимка зависит от
+	# того, насколько отряд отстал, — с рывком 13 м (ТЗ 13.11.2026, вечер)
+	# отставшие стояли в 44 м из 45 и честно держали замок
+	var over := 0
+	for m in _alive(men):
+		var mo: Unit = m
+		if mo.target_lock and mo._lock_from.x != INF \
+				and Vector2(mo.global_position.x - mo._lock_from.x, mo.global_position.z - mo._lock_from.z).length() > Unit.LOCK_CHASE_MAX + 1.0:
+			over += 1
+	if _trace:
+		for m in _alive(men):
+			var mu: Unit = m
+			if mu.target_lock:
+				print("      под замком в конце: от точки приказа %.1f м (предел %.0f)" % [Vector2(mu.global_position.x - mu._lock_from.x, mu.global_position.z - mu._lock_from.z).length(), Unit.LOCK_CHASE_MAX])
 	_kill(men)
 	_kill(gs)
 	_Opt.lock_chase = true
-	return [at25[0] if not at25.is_empty() else 0.0, at25[1] if not at25.is_empty() else 0.0, end_share]
+	return [at25[0] if not at25.is_empty() else 0.0, at25[1] if not at25.is_empty() else 0.0, end_share, over]
 
 func _lock_share(men: Array) -> float:
 	var a: Array = _alive(men)
@@ -236,7 +251,7 @@ func _block_a() -> void:
 	print("    ручка вкл: под замком %.2f, отряд прошёл %.1f м, после %.0f м — %.2f" % [on[0], on[1], Unit.LOCK_CHASE_MAX, on[2]])
 	print("    ручка выкл: под замком %.2f, отряд прошёл %.1f м" % [off[0], off[1]])
 	verdict("A1 цель ушла на 25 м (поводок %.0f м) — отряд гонит под замком" % Unit.PURSUIT_LIMIT, float(on[0]) >= 0.6 and float(on[1]) >= 12.0, "замок %.2f, прошёл %.1f м" % [on[0], on[1]])
-	verdict("A2 за LOCK_CHASE_MAX от точки приказа замок снят", float(on[2]) <= 0.3, "под замком %.2f" % on[2])
+	verdict("A2 за LOCK_CHASE_MAX от точки приказа замок снят", int(on[3]) == 0 and float(on[2]) < 1.0, "под замком %.2f, дальше предела %d" % [on[2], on[3]])
 	verdict("A0 без ручки — погоня обрывается у поводка", float(off[1]) < 10.0, "замок %.2f, прошёл %.1f м" % [off[0], off[1]])
 
 # ── B. [A] в «Защите» ───────────────────────────────────────────────────────

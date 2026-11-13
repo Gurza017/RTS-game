@@ -410,11 +410,13 @@ func _block_f() -> void:
 	(l as Building).take_damage(1e12, pu)
 	await pframes(2)
 	var g1: float = ResourceManager.get_amount(P, Constants.RESOURCE_GOLD)
+	# Слиток всплывает слотом пула FloatMarkers (ТЗ 03.11.2026, третье письмо)
 	var fx := false
-	for c in (l as Node).get_parent().get_children() if is_instance_valid(l) and l.get_parent() != null \
-			else main._world.get_children():
-		if String(c.name).begins_with("LairReward"):
-			fx = true
+	var fm = GameManager.float_markers()
+	if fm != null:
+		for sl in fm._active:
+			if int(sl.kind) == int(fm.KIND_GOLD):
+				fx = true
 	verdict("F1 снесён игроком: золота +%.0f, слиток над пнём %s" % [g1 - g0, str(fx)],
 		is_equal_approx(g1 - g0, float(_Spawn.LAIR_REWARD_GOLD)) and fx)
 	_Opt.lair_reward = false

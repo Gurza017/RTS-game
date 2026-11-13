@@ -202,11 +202,12 @@ func _a_cursors() -> void:
 	verdict("A5 оперение ARROW зелёное", fl_near.g > fl_near.r + 0.2 and fl_near.g > fl_near.b + 0.2, "%s" % str(fl_near))
 	verdict("A6 оперение ARROW_FAR красное", fl_far.r > fl_far.g + 0.2 and fl_far.r > fl_far.b + 0.2, "%s" % str(fl_far))
 	# Наконечник у обоих — железо, одинаковый: красится только оперение
-	# Разворот ТЗ 29.10.2026, п. 2: у ARROW_FAR на острие красный крестик
+	# Разворот ТЗ 03.11.2026 (пятое письмо): крестик на острие СНЯТ — он
+	# закрывал наконечник; острие ARROW_FAR — то же железо, что у ARROW
 	var tip_n: Color = _mean_color(ar, 0, 0, 9, 9)
 	var tip_f: Color = _mean_color(far, 0, 0, 9, 9)
-	verdict("A7 на острие ARROW_FAR — красный крестик, у ARROW его нет",
-		tip_f.r > tip_n.r + 0.05 and tip_f.r > tip_f.g + 0.1 and tip_n.r < tip_n.b + 0.1,
+	verdict("A7 острие ARROW_FAR без крестика — как у ARROW",
+		absf(tip_f.r - tip_n.r) < 0.03 and absf(tip_f.g - tip_n.g) < 0.03 and absf(tip_f.b - tip_n.b) < 0.03,
 		"%s / %s" % [str(tip_n), str(tip_f)])
 
 # ═════════════════════════════════════════════════════════════════════════════

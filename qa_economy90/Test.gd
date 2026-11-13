@@ -272,6 +272,20 @@ func _e_worker() -> void:
 	pw["bonus_carry_pct"] = was
 	verdict("E2 груз +25 % → приток сразу ×1.25", absf(boosted / maxf(base, 0.0001) - 1.25) <= 0.01,
 		"%.3f → %.3f (×%.3f)" % [base, boosted, boosted / maxf(base, 0.0001)])
+	# ТЗ 05.11.2026, п. 2: склад — второй множитель поверх кузницы (при сдаче).
+	# Кузница +25 % и склад I: приток ×1.25 × (1 + ступень), модель — так же
+	var keep_lv: int = GameManager.eco_level(Constants.FACTION_PLAYER, "wood")
+	GameManager.eco_set_level(Constants.FACTION_PLAYER, "wood", 1)
+	pw["bonus_carry_pct"] = was + 0.25
+	var both: float = float(wk.call("nominal_income_per_sec"))
+	pw["bonus_carry_pct"] = was
+	GameManager.eco_set_level(Constants.FACTION_PLAYER, "wood", keep_lv)
+	var e1: float = _M.eco_store_pct(Constants.RESOURCE_WOOD, 1)
+	var model2: float = _M.worker_rate(Constants.RESOURCE_WOOD, 0.0, 0.25, 0.0, 0.0, e1)
+	verdict("E3 кузница +25 %% и склад I (+%d %%) → приток ×%.3f, модель с обеими ступенями совпадает" % [
+		int(round(e1 * 100.0)), 1.25 * (1.0 + e1)],
+		absf(both / maxf(base, 0.0001) - 1.25 * (1.0 + e1)) <= 0.01 and absf(both - model2) <= model2 * 0.02,
+		"%.3f → %.3f, модель %.3f" % [base, both, model2])
 	wk.take_damage(1e9)
 
 func _f_mine_waves() -> void:

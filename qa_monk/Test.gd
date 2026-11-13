@@ -19,7 +19,13 @@ var _pass: int = 0
 var _fail: int = 0
 var _log: Array = []
 
+## Стенд проверяет САМОГО монаха: тумблер «Играть без монаха» (ТЗ 09.11.2026,
+## по умолчанию включён) снимается в памяти, файл настроек не трогается
+const _GSQ := preload("res://scripts/game_settings.gd")
+
 func _ready() -> void:
+	_GSQ.no_monk()
+	_GSQ._no_monk = false
 	call_deferred("_run")
 	var t := get_tree().create_timer(180.0)
 	t.timeout.connect(func():

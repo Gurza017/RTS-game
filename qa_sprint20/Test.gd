@@ -23,6 +23,7 @@ extends Node
 ## Запуск: godot --headless --path . res://qa_sprint20/Test.tscn
 
 const _UCfg   := preload("res://scripts/unit_stats_config.gd")
+const _Opt    := preload("res://scripts/perf_config.gd")
 const _GobCfg := preload("res://scripts/goblin/goblin_config.gd")
 const _AICfg  := preload("res://scripts/ai_start_army_limit.gd")
 const _MonkS  := preload("res://scripts/Monk.gd")
@@ -178,8 +179,10 @@ func _run() -> void:
 			break
 	var pp: Vector3 = pat.draw_position()
 	var vy: float = (vfx.global_position.y - pp.y) if vfx != null else -1.0
-	verdict("A3 лента лечения стоит НИЖНЕЙ кромкой у ног (центр на %.2f м = половина квада %.2f)" % [vy, _MonkS.HEAL_VFX_SIZE_M],
-		vfx_ok and absf(vy - _MonkS.HEAL_VFX_SIZE_M * 0.5) < 0.05)
+	# ТЗ 02.11.2026: у ног — нижняя кромка РИСУНКА (пустая полоса листа HEAL_VFX_FOOT_FRAC под землёй)
+	var want_vy: float = _MonkS.HEAL_VFX_SIZE_M * (0.5 - _MonkS.HEAL_VFX_FOOT_FRAC)
+	verdict("A3 лента лечения стоит рисунком у ног (центр на %.2f м, ждём %.2f)" % [vy, want_vy],
+		vfx_ok and absf(vy - want_vy) < 0.05)
 	var aura: Node3D = monk.get("_heal_aura")
 	var ay: float = (aura.global_position.y - pp.y) if aura != null else -1.0
 	var aq := (aura.mesh as QuadMesh) if aura != null else null
@@ -491,8 +494,15 @@ func _run() -> void:
 	for u in sp:
 		spread1 = maxf(spread1, _xz((u as Unit).global_position, c2))
 	var adv: float = (c2 - c0).dot(course)
-	verdict("E6 враг в 4.5 м — ВСЯ фаланга подалась вперёд (%.2f м, шагов %d), строй цел (разброс %.2f → %.2f)" % [adv, GameManager.phalanx_presses - presses0, spread0, spread1],
-		GameManager.phalanx_presses > presses0 and adv >= 0.8 and spread1 <= spread0 + 0.6)
+	# РАЗВОРОТ (ТЗ 03.11.2026, п. 3, ручка hold_monolith): «Защита» монолитна —
+	# подачи фаланги к врагу в 4.5 м НЕТ, отряд стоит на своей точке; прежнее
+	# требование спринта 20 («вся фаланга подалась вперёд ≥ 0.8 м») снято
+	if _Opt.hold_monolith:
+		verdict("E6 враг в 4.5 м — фаланга [S] НЕ подаётся (сдвиг %.2f м, подач %d), строй цел (разброс %.2f → %.2f) — разворот ТЗ 03.11" % [adv, GameManager.phalanx_presses - presses0, spread0, spread1],
+			GameManager.phalanx_presses == presses0 and absf(adv) < 0.4 and spread1 <= spread0 + 0.6)
+	else:
+		verdict("E6 враг в 4.5 м — ВСЯ фаланга подалась вперёд (%.2f м, шагов %d), строй цел (разброс %.2f → %.2f)" % [adv, GameManager.phalanx_presses - presses0, spread0, spread1],
+			GameManager.phalanx_presses > presses0 and adv >= 0.8 and spread1 <= spread0 + 0.6)
 	var lone := 0
 	for u in sp:
 		var uu := u as Unit

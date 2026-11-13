@@ -399,30 +399,44 @@ func _b_density(base: Vector3) -> void:
 	for i in range(mine.size()):
 		(mine[i] as Unit).command_attack(foes[i % foes.size()], true, true, true)
 	var floor_d: float = Unit.PERSONAL_RADIUS * 4.0 / 3.0
+	# ── ЗАМЕС «ВОЛЬНО» (ТЗ 02.11.2026, ease_melee_mix) ──────────────────────
+	# Ряды 0..MIX_MAX_RANK в контакте законно вжимаются во врага с узким ядром
+	# тела — и друг к другу у одной цели. Стенд стережёт то, ради чего писался:
+	# ЗАДНИЕ ряды не проваливаются сквозь передних. Пара считается, если хоть
+	# один из двоих — задний (ряд > MIX_MAX_RANK); пары внутри замеса — справкой
 	var worst := 0
 	var sum := 0
 	var n := 0
+	var mix_sum := 0
 	for k in range(12):
 		await pframes(60)
 		if k < 4:
 			continue
 		var al: Array = _alive(mine)
 		var pairs := 0
+		var mix_pairs := 0
 		for i in range(al.size()):
-			var pa: Vector3 = (al[i] as Unit).global_position
+			var ua := al[i] as Unit
+			var pa: Vector3 = ua.global_position
 			for j in range(i + 1, al.size()):
-				var pb: Vector3 = (al[j] as Unit).global_position
+				var ub := al[j] as Unit
+				var pb: Vector3 = ub.global_position
 				if Vector2(pa.x - pb.x, pa.z - pb.z).length() < floor_d * 0.9:
-					pairs += 1
+					if _Opt.ease_melee_mix and ua._live_rank <= Unit.MIX_MAX_RANK and ub._live_rank <= Unit.MIX_MAX_RANK:
+						mix_pairs += 1
+					else:
+						pairs += 1
 		worst = maxi(worst, pairs)
 		sum += pairs
+		mix_sum += mix_pairs
 		n += 1
 		if _diag:
-			print("  t=%d с: пар теснее 0.9·4r/3: %d" % [k + 1, pairs])
+			print("  t=%d с: пар теснее 0.9·4r/3: %d (в замесе передних %d)" % [k + 1, pairs, mix_pairs])
 	var avg: float = float(sum) / maxf(float(n), 1.0)
-	print("  пар теснее %.2f м: в среднем %.1f, пик %d (из %d бойцов), срезано шагов полом: %d" % [
-		floor_d * 0.9, avg, worst, _alive(mine).size(), GameManager.army.ally_floor_blocked()])
-	verdict("B1 союзники в свалке не сминаются: пар теснее 0.9·4r/3 в среднем ≤ 3",
+	print("  пар теснее %.2f м с задним: в среднем %.1f, пик %d; в замесе передних в среднем %.1f (из %d бойцов), срезано шагов полом: %d" % [
+		floor_d * 0.9, avg, worst, float(mix_sum) / maxf(float(n), 1.0), _alive(mine).size(),
+		GameManager.army.ally_floor_blocked()])
+	verdict("B1 задние ряды в свалке не сминаются в передних: пар теснее 0.9·4r/3 в среднем ≤ 3",
 		avg <= 3.0, "в среднем %.1f, пик %d" % [avg, worst])
 	_kill_all(mine)
 	_kill_all(foes)

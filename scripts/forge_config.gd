@@ -8,7 +8,20 @@ const COLS := ["a", "b", "c", "d"]
 const ABILITY_COL := "d"
 
 ## Порядок вкладок кузницы — он же порядок иконок в верхней полосе («economy» слита в «worker»)
-const UNIT_TABS := ["worker", "warrior", "spearman", "archer", "monk"]
+const UNIT_TABS := ["worker", "warrior", "spearman", "archer", "monk",
+	"swordsman", "horseman", "catapult"]
+const _GSForge := preload("res://scripts/game_settings.gd")
+
+## Вкладки, видимые в этой партии: без монаха (тумблер «Играть без монаха»,
+## ТЗ 09.11.2026) его вкладки нет. UNIT_TABS — полный реестр (стенды, all_nodes)
+static func visible_tabs() -> Array:
+	if _GSForge.monk_enabled():
+		return UNIT_TABS
+	var out: Array = []
+	for t in UNIT_TABS:
+		if String(t) != "monk":
+			out.append(t)
+	return out
 
 ## К каким юнитам применяются бонусы вкладки; нет записи — к своему роду войск
 const TAB_APPLIES := {
@@ -64,8 +77,8 @@ const UNITS := {
 # ── РАБОЧИЙ — ЭКОНОМИЧЕСКАЯ ВЕТКА ──
 "worker": {
 	# Все прибавки — доли. Колонки: a — промыслы ПО ОДНОМУ ресурсу на узел (bonus_gather_wood/_stone/_gold),
-	# b — мясо (bonus_gather_food — темп ножа, bonus_meat_pct — выход с туши), c — груз и ход с грузом
-	# (bonus_carry_pct, bonus_walk_loaded_pct) и стройка (bonus_build), d — найм рабочих (bonus_train,
+	# b — мясо (bonus_gather_food — темп ножа, bonus_meat_pct — выход с туши), c — ДОБЫЧА ЗА ОДИН СБОР
+	# (bonus_carry_pct — база груза ДО множителя склада, ТЗ 05.11.2026), ход с грузом (bonus_walk_loaded_pct) и стройка (bonus_build), d — найм рабочих (bonus_train,
 	# bonus_hire_cost — доля цены в еде) и темп самой Кузницы (bonus_research_pct, все вкладки).
 	# Ряды 3-5 — глубокие исследования эндгейма (ТЗ 28.10.2026, блок 2): 60-90 с, не дольше полутора минут
 	"1a": {"icon": "icon_axe.png", "prereq": [], "link": [],
@@ -89,7 +102,7 @@ const UNITS := {
 		"cost_gold": 260.0, "cost_wood": 400.0, "cost_stone": 100.0, "research_time": 32.0,
 		"bonus_gather_stone": 0.15},
 	"2b": {"icon": "icon_trader.png", "prereq": ["1b"], "link": [],
-		"name": "Заплечные корзины", "desc": "Груз за ходку больше на 10 % (20 → 22)",
+		"name": "Заплечные корзины", "desc": "Добыча за один сбор +10 % (20 → 22), до множителя склада",
 		"cost_gold": 260.0, "cost_wood": 400.0, "cost_stone": 100.0, "research_time": 32.0,
 		"bonus_carry_pct": 0.1},
 	"2c": {"icon": "icon_luck_horseshoe.png", "prereq": ["1c"], "link": [],
@@ -109,7 +122,7 @@ const UNITS := {
 		"cost_gold": 420.0, "cost_wood": 620.0, "cost_stone": 200.0, "research_time": 60.0,
 		"bonus_meat_pct": 0.1},
 	"3c": {"icon": "icon_trader.png", "prereq": ["2c"], "link": [],
-		"name": "Тачки", "desc": "Груз за ходку больше ещё на 20 % (до 26)",
+		"name": "Тачки", "desc": "Добыча за один сбор ещё +20 % (до 26), до множителя склада",
 		"cost_gold": 420.0, "cost_wood": 620.0, "cost_stone": 200.0, "research_time": 60.0,
 		"bonus_carry_pct": 0.2},
 	"3d": {"icon": "icon_might.png", "prereq": ["2d"], "link": [],
@@ -141,7 +154,7 @@ const UNITS := {
 		"cost_gold": 1200.0, "cost_wood": 1700.0, "cost_stone": 560.0, "research_time": 90.0,
 		"bonus_meat_pct": 0.3},
 	"5c": {"icon": "icon_trader.png", "prereq": ["4c"], "link": [],
-		"name": "Крытые повозки", "desc": "Груз за ходку больше ещё на 30 % (до 32)",
+		"name": "Крытые повозки", "desc": "Добыча за один сбор ещё +30 % (до 32), до множителя склада",
 		"cost_gold": 1200.0, "cost_wood": 1700.0, "cost_stone": 560.0, "research_time": 90.0,
 		"bonus_carry_pct": 0.3},
 	"5d": {"icon": "icon_might.png", "prereq": ["4d"], "link": [],
@@ -305,61 +318,64 @@ const UNITS := {
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 },
 "spearman": {
+	# РЯДЫ 1-2 ПО ЭСКИЗУ ВЛАДЕЛЬЦА (ТЗ 02.11.2026, письмо 9): имена, иконки, бонусы и ИТОГОВЫЕ цены
+	# (fixed_cost — мимо ROW_COST_MULT/FORGE_PRICE_MULT/стока/доли еды). Описание = механика 1:1
 	"1a": {"icon": "icon_sword.png", "prereq": [], "link": [],
-		"name": "Калёный наконечник", "desc": "+1.5 к урону",
-		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
-		"bonus_attack": 1.5, "bonus_armor": 0.0, "bonus_defense": 0.0,
+		"name": "Сержант", "desc": "+2 к урону",
+		"fixed_cost": true, "cost_wood": 300.0, "cost_gold": 200.0, "cost_food": 300.0, "research_time": 25.0,
+		"bonus_attack": 2.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	"1b": {"icon": "icon_shield.png", "prereq": [], "link": [],
-		"name": "Стёганка", "desc": "+1 к броне",
-		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
-		"bonus_attack": 0.0, "bonus_armor": 1.0, "bonus_defense": 0.0,
+		"name": "Стёганка", "desc": "+2 к броне",
+		"fixed_cost": true, "cost_wood": 200.0, "cost_gold": 300.0, "cost_food": 500.0, "research_time": 25.0,
+		"bonus_attack": 0.0, "bonus_armor": 2.0, "bonus_defense": 0.0,
 		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	"1c": {"icon": "icon_heart.png", "prereq": [], "link": [],
 		"name": "Закалка", "desc": "+12 к запасу HP",
-		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
+		"fixed_cost": true, "cost_wood": 300.0, "cost_gold": 300.0, "cost_food": 600.0, "research_time": 25.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 12.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
-	# Фаланга — способность-режим (toggle), включает/выключает игрок через [S]
-	"1d": {"icon": "icon_trap_spikes.png", "prereq": [], "link": [], "toggle": true,
-		"name": "Фаланга", "desc": "«Держать строй» [S] опускает копья — строй становится фалангой: разгон врага гасится (300% урона, остановка конницы). Без улучшения [S] только держит строй",
-		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0, "squad_unlock_cost": 400.0,
+	# Фаланга — способность-режим (toggle): стена копий 100 % удара, гасит натиск (Unit.spear_wall_strike)
+	"1d": {"icon": "icon_tripple_arrows_2.png", "prereq": [], "link": [], "toggle": true,
+		"name": "Фаланга", "desc": "«Держать позицию» [S] — строй становится фалангой: 100 % урона против натиска, остановка всадников и крупных целей",
+		"fixed_cost": true, "cost_wood": 1000.0, "cost_gold": 1000.0, "cost_food": 1000.0, "research_time": 25.0, "squad_unlock_cost": 400.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
-	"2a": {"icon": "icon_hand.png", "prereq": ["1a"], "link": ["2b"],
-		"name": "Упор щита", "desc": "+1 к броне",
-		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
-		"bonus_attack": 0.0, "bonus_armor": 1.0, "bonus_defense": 0.0,
-		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
-		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
-		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
-	"2b": {"icon": "icon_trap_spears.png", "prereq": ["1b"], "link": ["2a", "2c"],
-		"name": "Длинное древко", "desc": "+2 к урону",
-		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
+	"2a": {"icon": "icon_trap_spears.png", "prereq": ["1a"], "link": ["2b"],
+		"name": "Длинное древко", "desc": "+2 к урону, +2 к напору",
+		"fixed_cost": true, "cost_wood": 700.0, "cost_stone": 300.0, "cost_gold": 500.0, "cost_food": 700.0, "research_time": 40.0,
 		"bonus_attack": 2.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
+		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 2.0,
+		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
+	"2b": {"icon": "icon_broken_sword.png", "prereq": ["1b"], "link": ["2a", "2c"],
+		"name": "Кольчуги", "desc": "+2 к броне, +10 к морали",
+		"fixed_cost": true, "cost_wood": 1500.0, "cost_stone": 300.0, "cost_gold": 700.0, "cost_food": 800.0, "research_time": 40.0,
+		"bonus_attack": 0.0, "bonus_armor": 2.0, "bonus_defense": 0.0,
+		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
+		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
+		"bonus_morale": 10.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
+	# «+30 % к скорости построения»: ход к месту в строю при смыкании/перестроении (Unit._effective_speed)
+	"2c": {"icon": "icon_gold.png", "prereq": ["1c"], "link": ["2b"],
+		"name": "Награды за заслуги", "desc": "+20 к запасу HP, +30 % к скорости построения",
+		"fixed_cost": true, "cost_wood": 800.0, "cost_stone": 300.0, "cost_gold": 650.0, "cost_food": 900.0, "research_time": 40.0,
+		"bonus_reform_speed": 0.3, "bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
+		"bonus_health": 20.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
-	"2c": {"icon": "icon_might.png", "prereq": ["1c"], "link": ["2b"],
-		"name": "Слаженность", "desc": "+0.6 к напору",
-		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
-		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
-		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
-		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.6,
-		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
-	"2d": {"icon": "icon_shield.png", "prereq": ["1d"], "link": [],
-		"name": "Приём копья", "desc": "Контрудар: урон копейщиков ×2.5 по коннице, тушам и троллям",
-		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
-		"bonus_giant_melee": 1.5,
-		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
+	# Приём копья: ×3 рукопашного по всадникам/тушам/троллям и ×3 удара стены копий (Unit.spear_wall_mult)
+	"2d": {"icon": "icon_spear_receive.png", "prereq": ["1d"], "link": [],
+		"name": "Приём копья", "desc": "300 % урона по всадникам и крупным целям, против натиска, остановка всадников и крупных целей",
+		"fixed_cost": true, "cost_wood": 1200.0, "cost_stone": 1400.0, "cost_gold": 1200.0, "cost_food": 2200.0, "research_time": 40.0,
+		"bonus_giant_melee": 2.0, "bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
@@ -645,6 +661,257 @@ const UNITS := {
 		"cost_gold": 3600.0, "cost_wood": 0.0, "cost_stone": 576.0, "research_time": 90.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0, "bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0, "bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0, "bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0, "bonus_build": 0.0, "bonus_train": 0.0, "bonus_heal_rate": 0.0, "bonus_heal_amount": 0.0, "bonus_heal_radius": 0.0},
 },
+# ── ДВУРУЧНИК: a — броня/HP, b — урон, c — темп/найм, d — взмах (ТЗ 09.11.2026): колонка D — пассивные особые свойства рода ──
+"swordsman": {
+	"1a": {"icon": "icon_shield.png", "prereq": [], "link": [],
+		"name": "Кольчужный ворот", "desc": "+1 к броне",
+		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
+		"bonus_armor": 1.0},
+	"1b": {"icon": "icon_sword.png", "prereq": [], "link": [],
+		"name": "Точильный круг", "desc": "+3 к урону",
+		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
+		"bonus_attack": 3.0},
+	"1c": {"icon": "icon_luck_horseshoe.png", "prereq": [], "link": [],
+		"name": "Лёгкая перевязь", "desc": "+0.15 к скорости",
+		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
+		"bonus_speed": 0.15},
+	# squad_unlock_cost делает узел СПОСОБНОСТЬЮ отряда (как warrior_1d): «Яростная
+	# атака» двуручника — Swordsman.start_rage_dash, раздача — GameManager.RAGE_NODES
+	"1d": {"icon": "icon_dual_sword.png", "prereq": [], "link": [],
+		"name": "Яростная Атака", "desc": "Двойной ПКМ или [R]: рывок и серия из 8 стремительных взмахов (обычный → мощный), затем обычный темп; после рывка двуручники сами вступают в бой с ближайшим врагом. Взмах задевает на 1 врага больше (3 → 4)",
+		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0, "squad_unlock_cost": 400.0,
+		"bonus_sweep_targets": 1.0},
+	"2a": {"icon": "icon_hand.png", "prereq": ["1a"], "link": [],
+		"name": "Латные наплечи", "desc": "+1 к броне",
+		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
+		"bonus_armor": 1.0},
+	"2b": {"icon": "icon_sword.png", "prereq": ["1b"], "link": [],
+		"name": "Двуручная заточка", "desc": "+3 к урону",
+		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
+		"bonus_attack": 3.0},
+	"2c": {"icon": "icon_might.png", "prereq": ["1c"], "link": [],
+		"name": "Фехтовальный двор", "desc": "Найм двуручников быстрее на 15 %",
+		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
+		"bonus_train": 0.15},
+	"2d": {"icon": "icon_fire_hand.png", "prereq": ["1d"], "link": [],
+		"name": "Тяжёлый эфес", "desc": "Соседям по взмаху +10 % урона (60 → 70 %)",
+		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
+		"bonus_sweep_dmg": 0.1},
+	"3a": {"icon": "icon_heart.png", "prereq": ["2a"], "link": [],
+		"name": "Стёганый поддоспешник", "desc": "+40 к запасу HP",
+		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
+		"bonus_health": 40.0},
+	"3b": {"icon": "icon_broken_sword.png", "prereq": ["2b"], "link": [],
+		"name": "Рассекающий клинок", "desc": "Удар игнорирует 15 % брони",
+		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
+		"bonus_armor_pen": 0.15},
+	"3c": {"icon": "icon_luck_horseshoe.png", "prereq": ["2c"], "link": [],
+		"name": "Выучка замаха", "desc": "Перезарядка удара −8 %",
+		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
+		"bonus_cooldown_pct": 0.08},
+	"3d": {"icon": "icon_dual_sword.png", "prereq": ["2d"], "link": [],
+		"name": "Мельница", "desc": "Взмах задевает ещё 1 врага (до 5)",
+		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
+		"bonus_sweep_targets": 1.0},
+	"4a": {"icon": "icon_shield.png", "prereq": ["3a"], "link": [],
+		"name": "Готический доспех", "desc": "+2 к броне",
+		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
+		"bonus_armor": 2.0},
+	"4b": {"icon": "icon_sword.png", "prereq": ["3b"], "link": [],
+		"name": "Клинок-фламберг", "desc": "+5 к урону",
+		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
+		"bonus_attack": 5.0},
+	"4c": {"icon": "icon_might.png", "prereq": ["3c"], "link": [],
+		"name": "Натиск плечом", "desc": "+0.15 к скорости, +2 к напору",
+		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
+		"bonus_speed": 0.15, "bonus_push": 2.0},
+	"4d": {"icon": "icon_fire_hand.png", "prereq": ["3d"], "link": [],
+		"name": "Сокрушающий замах", "desc": "Соседям по взмаху ещё +15 % урона (до 85 %)",
+		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
+		"bonus_sweep_dmg": 0.15},
+	"5a": {"icon": "icon_heart.png", "prereq": ["4a"], "link": [],
+		"name": "Ветераны турниров", "desc": "+60 к запасу HP, +10 к морали",
+		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
+		"bonus_health": 60.0, "bonus_morale": 10.0},
+	"5b": {"icon": "icon_broken_sword.png", "prereq": ["4b"], "link": [],
+		"name": "Палаческий удар", "desc": "+4 к урону, ещё 15 % брони долой",
+		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
+		"bonus_attack": 4.0, "bonus_armor_pen": 0.15},
+	"5c": {"icon": "icon_luck_horseshoe.png", "prereq": ["4c"], "link": [],
+		"name": "Мастер меча", "desc": "Перезарядка удара ещё −12 %",
+		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
+		"bonus_cooldown_pct": 0.12},
+	"5d": {"icon": "icon_demon.png", "prereq": ["4d"], "link": [],
+		"name": "Вихрь стали", "desc": "Взмах — ещё 1 враг (до 6) и +10 % урона соседям",
+		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
+		"bonus_sweep_targets": 1.0, "bonus_sweep_dmg": 0.1},
+},
+# ── ВСАДНИК: a — броня/HP, b — урон, c — ход/найм/напор, d — таран (ТЗ 09.11.2026): колонка D — пассивные особые свойства рода ──
+"horseman": {
+	"1a": {"icon": "icon_shield.png", "prereq": [], "link": [],
+		"name": "Кольчуга всадника", "desc": "+1 к броне",
+		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
+		"bonus_armor": 1.0},
+	"1b": {"icon": "icon_sword.png", "prereq": [], "link": [],
+		"name": "Тяжёлый палаш", "desc": "+3 к урону",
+		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
+		"bonus_attack": 3.0},
+	"1c": {"icon": "icon_luck_horseshoe.png", "prereq": [], "link": [],
+		"name": "Подковы", "desc": "+0.2 к скорости",
+		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
+		"bonus_speed": 0.2},
+	"1d": {"icon": "icon_trap_spears.png", "prereq": [], "link": [],
+		"name": "Копья наперевес", "desc": "Таран с разгона — 300 % урона",
+		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0,
+		"bonus_charge": 2.0},
+	"2a": {"icon": "icon_heart.png", "prereq": ["1a"], "link": [],
+		"name": "Конский доспех", "desc": "+40 к запасу HP",
+		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
+		"bonus_health": 40.0},
+	"2b": {"icon": "icon_sword.png", "prereq": ["1b"], "link": [],
+		"name": "Кавалерийская рубка", "desc": "+3 к урону",
+		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
+		"bonus_attack": 3.0},
+	"2c": {"icon": "icon_might.png", "prereq": ["1c"], "link": [],
+		"name": "Конюшни", "desc": "Найм всадников быстрее на 15 %",
+		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
+		"bonus_train": 0.15},
+	"2d": {"icon": "icon_trap_spears.png", "prereq": ["1d"], "link": [],
+		"name": "Высокое седло", "desc": "Таран ещё +15 %",
+		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
+		"bonus_charge": 0.15},
+	"3a": {"icon": "icon_shield.png", "prereq": ["2a"], "link": [],
+		"name": "Латы", "desc": "+2 к броне",
+		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
+		"bonus_armor": 2.0},
+	"3b": {"icon": "icon_broken_sword.png", "prereq": ["2b"], "link": [],
+		"name": "Гранёный клинок", "desc": "Удар игнорирует 15 % брони",
+		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
+		"bonus_armor_pen": 0.15},
+	"3c": {"icon": "icon_luck_horseshoe.png", "prereq": ["2c"], "link": [],
+		"name": "Резвые кони", "desc": "+0.2 к скорости",
+		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
+		"bonus_speed": 0.2},
+	"3d": {"icon": "icon_trap_spears.png", "prereq": ["2d"], "link": [],
+		"name": "Стремена", "desc": "Таран ещё +20 %, +3 к напору",
+		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
+		"bonus_charge": 0.2, "bonus_push": 3.0},
+	"4a": {"icon": "icon_heart.png", "prereq": ["3a"], "link": [],
+		"name": "Боевые кони", "desc": "+60 к запасу HP",
+		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
+		"bonus_health": 60.0},
+	"4b": {"icon": "icon_sword.png", "prereq": ["3b"], "link": [],
+		"name": "Меч-бастард", "desc": "+5 к урону",
+		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
+		"bonus_attack": 5.0},
+	"4c": {"icon": "icon_might.png", "prereq": ["3c"], "link": [],
+		"name": "Навал", "desc": "+4 к напору",
+		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
+		"bonus_push": 4.0},
+	"4d": {"icon": "icon_trap_spears.png", "prereq": ["3d"], "link": [],
+		"name": "Клин", "desc": "Таран ещё +20 %",
+		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
+		"bonus_charge": 0.2},
+	"5a": {"icon": "icon_shield.png", "prereq": ["4a"], "link": [],
+		"name": "Рыцарский доспех", "desc": "+2 к броне, +15 к морали",
+		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
+		"bonus_armor": 2.0, "bonus_morale": 15.0},
+	"5b": {"icon": "icon_broken_sword.png", "prereq": ["4b"], "link": [],
+		"name": "Рыцарский удар", "desc": "+4 к урону, ещё 15 % брони долой",
+		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
+		"bonus_attack": 4.0, "bonus_armor_pen": 0.15},
+	"5c": {"icon": "icon_might.png", "prereq": ["4c"], "link": [],
+		"name": "Королевский манеж", "desc": "Найм ещё +20 %, +10 к морали",
+		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
+		"bonus_train": 0.2, "bonus_morale": 10.0},
+	"5d": {"icon": "icon_demon.png", "prereq": ["4d"], "link": [],
+		"name": "Сокрушительный таран", "desc": "Таран ещё +30 %",
+		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
+		"bonus_charge": 0.3},
+},
+# ── КАТАПУЛЬТА: a — живучесть, b — ядро/осада, c — перезарядка/дальность, d — площадь (ТЗ 09.11.2026): колонка D — пассивные особые свойства рода ──
+"catapult": {
+	"1a": {"icon": "icon_shield.png", "prereq": [], "link": [],
+		"name": "Окованная рама", "desc": "+1 к броне",
+		"cost_gold": 200.0, "cost_wood": 240.0, "cost_stone": 60.0, "research_time": 25.0,
+		"bonus_armor": 1.0},
+	"1b": {"icon": "icon_hammer.png", "prereq": [], "link": [],
+		"name": "Тёсаные ядра", "desc": "+8 к урону ядра",
+		"cost_gold": 200.0, "cost_wood": 240.0, "cost_stone": 60.0, "research_time": 25.0,
+		"bonus_attack": 8.0},
+	"1c": {"icon": "icon_trap.png", "prereq": [], "link": [],
+		"name": "Храповик ворота", "desc": "Перезарядка −10 %",
+		"cost_gold": 200.0, "cost_wood": 240.0, "cost_stone": 60.0, "research_time": 25.0,
+		"bonus_cooldown_pct": 0.1},
+	"1d": {"icon": "icon_fireball.png", "prereq": [], "link": [],
+		"name": "Связки камней", "desc": "Радиус удара +0.6 м",
+		"cost_gold": 200.0, "cost_wood": 240.0, "cost_stone": 60.0, "research_time": 25.0,
+		"bonus_splash_radius": 0.6},
+	"2a": {"icon": "icon_heart.png", "prereq": ["1a"], "link": [],
+		"name": "Дубовый лафет", "desc": "+80 к запасу HP",
+		"cost_gold": 345.0, "cost_wood": 379.5, "cost_stone": 161.8, "research_time": 40.0,
+		"bonus_health": 80.0},
+	"2b": {"icon": "icon_hammer.png", "prereq": ["1b"], "link": [],
+		"name": "Тяжёлые ядра", "desc": "+8 к урону ядра",
+		"cost_gold": 345.0, "cost_wood": 379.5, "cost_stone": 161.8, "research_time": 40.0,
+		"bonus_attack": 8.0},
+	"2c": {"icon": "icon_might.png", "prereq": ["1c"], "link": [],
+		"name": "Осадная мастерская", "desc": "Найм катапульт быстрее на 15 %",
+		"cost_gold": 345.0, "cost_wood": 379.5, "cost_stone": 161.8, "research_time": 40.0,
+		"bonus_train": 0.15},
+	"2d": {"icon": "icon_fireball.png", "prereq": ["1d"], "link": [],
+		"name": "Щебень", "desc": "Радиус удара ещё +0.6 м",
+		"cost_gold": 345.0, "cost_wood": 379.5, "cost_stone": 161.8, "research_time": 40.0,
+		"bonus_splash_radius": 0.6},
+	"3a": {"icon": "icon_shield.png", "prereq": ["2a"], "link": [],
+		"name": "Щиты расчёта", "desc": "+2 к броне",
+		"cost_gold": 507.5, "cost_wood": 568.4, "cost_stone": 253.8, "research_time": 45.0,
+		"bonus_armor": 2.0},
+	"3b": {"icon": "icon_skull.png", "prereq": ["2b"], "link": [],
+		"name": "Стенобитные ядра", "desc": "По постройкам ×5 вместо ×4",
+		"cost_gold": 507.5, "cost_wood": 568.4, "cost_stone": 253.8, "research_time": 45.0,
+		"bonus_siege": 1.0},
+	"3c": {"icon": "icon_trap.png", "prereq": ["2c"], "link": [],
+		"name": "Слаженный расчёт", "desc": "Перезарядка ещё −10 %",
+		"cost_gold": 507.5, "cost_wood": 568.4, "cost_stone": 253.8, "research_time": 45.0,
+		"bonus_cooldown_pct": 0.1},
+	"3d": {"icon": "icon_luck_horseshoe.png", "prereq": ["2d"], "link": [],
+		"name": "Колёса на оси", "desc": "+0.3 к скорости",
+		"cost_gold": 507.5, "cost_wood": 568.4, "cost_stone": 253.8, "research_time": 45.0,
+		"bonus_speed": 0.3},
+	"4a": {"icon": "icon_heart.png", "prereq": ["3a"], "link": [],
+		"name": "Железные скрепы", "desc": "+120 к запасу HP",
+		"cost_gold": 988.0, "cost_wood": 988.0, "cost_stone": 463.1, "research_time": 60.0,
+		"bonus_health": 120.0},
+	"4b": {"icon": "icon_hammer.png", "prereq": ["3b"], "link": [],
+		"name": "Гранитные ядра", "desc": "+12 к урону ядра",
+		"cost_gold": 988.0, "cost_wood": 988.0, "cost_stone": 463.1, "research_time": 60.0,
+		"bonus_attack": 12.0},
+	"4c": {"icon": "icon_crossbow.png", "prereq": ["3c"], "link": [],
+		"name": "Длинное плечо", "desc": "+2 м к дальности",
+		"cost_gold": 988.0, "cost_wood": 988.0, "cost_stone": 463.1, "research_time": 60.0,
+		"bonus_range": 2.0},
+	"4d": {"icon": "icon_fireball.png", "prereq": ["3d"], "link": [],
+		"name": "Глиняные горшки", "desc": "Радиус удара ещё +0.8 м",
+		"cost_gold": 988.0, "cost_wood": 988.0, "cost_stone": 463.1, "research_time": 60.0,
+		"bonus_splash_radius": 0.8},
+	"5a": {"icon": "icon_shield.png", "prereq": ["4a"], "link": [],
+		"name": "Осадный навес", "desc": "+2 к броне, +15 к морали",
+		"cost_gold": 1440.0, "cost_wood": 1497.6, "cost_stone": 720.0, "research_time": 75.0,
+		"bonus_armor": 2.0, "bonus_morale": 15.0},
+	"5b": {"icon": "icon_skull.png", "prereq": ["4b"], "link": [],
+		"name": "Крушитель стен", "desc": "По постройкам ещё +1.5 (до ×6.5)",
+		"cost_gold": 1440.0, "cost_wood": 1497.6, "cost_stone": 720.0, "research_time": 75.0,
+		"bonus_siege": 1.5},
+	"5c": {"icon": "icon_crossbow.png", "prereq": ["4c"], "link": [],
+		"name": "Противовес", "desc": "+2 м к дальности, перезарядка ещё −10 %",
+		"cost_gold": 1440.0, "cost_wood": 1497.6, "cost_stone": 720.0, "research_time": 75.0,
+		"bonus_range": 2.0, "bonus_cooldown_pct": 0.1},
+	"5d": {"icon": "icon_demon.png", "prereq": ["4d"], "link": [],
+		"name": "Огненный град", "desc": "Радиус удара ещё +0.8 м, +10 к урону",
+		"cost_gold": 1440.0, "cost_wood": 1497.6, "cost_stone": 720.0, "research_time": 75.0,
+		"bonus_splash_radius": 0.8, "bonus_attack": 10.0},
+},
 }
 
 ## ── СБОРКА ДЕРЕВА ──
@@ -655,12 +922,15 @@ static var _tree_cache: Dictionary = {}
 static var _node_cache: Dictionary = {}
 ## Положение ручки стока, под которое собран кэш (−1 — не собран): переключили — кэш пересобирается
 static var _cache_sink: int = -1
+## Род войск → узел способности-режима ({} — нет), см. toggle_ability_of
+static var _toggle_cache: Dictionary = {}
 
 static func _sync_cache() -> void:
 	var s: int = 1 if _Opt.forge_endgame_sink else 0
 	if s != _cache_sink:
 		_tree_cache.clear()
 		_node_cache.clear()
+		_toggle_cache.clear()
 		_cache_sink = s
 
 ## Полный id узла по типу войск и ячейке: ("warrior", "3b") → "warrior_3b"
@@ -701,11 +971,19 @@ static func tree(unit_id: String) -> Array:
 		node["cell"]     = cell
 		node["row"]      = int(cell.substr(0, cell.length() - 1))
 		var rk: float = row_cost_mult(int(node["row"]))
+		# Итоговая цена от владельца (fixed_cost): ни множителей ряда, ни стока, ни доли еды
+		if bool(node.get("fixed_cost", false)):
+			var core_f: Dictionary = {}
+			for ckf in _COST_KEYS:
+				if node.has(ckf):
+					core_f[ckf] = float(node[ckf])
+			node["core_cost"] = core_f
+			rk = 1.0
 		if rk != 1.0:
 			for ck in _COST_KEYS:
 				if node.has(ck):
 					node[ck] = round(float(node[ck]) * rk)
-		if node.has("cost_gold") or node.has("cost_wood"):
+		if (node.has("cost_gold") or node.has("cost_wood")) and not bool(node.get("fixed_cost", false)):
 			var other: float = float(node.get("cost_wood", 0.0)) + float(node.get("cost_gold", 0.0)) \
 				+ float(node.get("cost_stone", 0.0))
 			node["cost_food"] = maxf(float(node.get("cost_food", 0.0)), round(other * FORGE_FOOD_SHARE))
@@ -785,11 +1063,30 @@ static func is_toggle_ability(node: Dictionary) -> bool:
 
 ## Первая купленная способность-режим этого рода войск, или {} — таких нет.
 static func toggle_ability_of(unit_id: String) -> Dictionary:
-	for n in ability_nodes(unit_id):
-		var d: Dictionary = n
-		if is_toggle_ability(d):
-			return d
-	return {}
+	# ── ОТВЕТ ИЗ ПАМЯТИ (05.11.2026, зонд qa_frame_split) ────────────────────
+	# Зовётся из squad_volley_mode — на стрелка в такте боя и на каждого из
+	# сотни стрелков крыш в каждом кадре; обход двадцати узлов с новым
+	# массивом ability_nodes стоил ~2 мкс на вызов. Древо — константа
+	# (меняется только ручкой стока, и тогда _sync_cache сбрасывает и эту
+	# память). Узел — та же ссылка из _tree_cache, что и прежде; «нет
+	# режима» — по-прежнему новый пустой словарь, общий отдавать нельзя
+	if not _Opt.forge_toggle_memo:
+		for n0 in ability_nodes(unit_id):
+			if is_toggle_ability(n0):
+				return n0
+		return {}
+	_sync_cache()
+	var got: Variant = _toggle_cache.get(unit_id)
+	if got == null:
+		got = {}
+		for n in ability_nodes(unit_id):
+			var d: Dictionary = n
+			if is_toggle_ability(d):
+				got = d
+				break
+		_toggle_cache[unit_id] = got
+	var gd: Dictionary = got
+	return gd if not gd.is_empty() else {}
 
 # ── ВИД УЗЛА ДЛЯ HUD ──
 const _BONUS_VIEW := {

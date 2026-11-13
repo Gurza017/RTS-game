@@ -56,6 +56,15 @@ func frames(n: int) -> void:
 	for _i in range(n):
 		await get_tree().process_frame
 
+## Цифры панели освежаются не чаще HUD.COUNTS_MIN_MS (аудит 6000, 09.11.2026):
+## после гибели ждать, пока HUD снимет метку _counts_dirty (потолок — секунда стены)
+func _settle() -> void:
+	await frames(2)
+	var t0: int = Time.get_ticks_msec()
+	while hud._counts_dirty and Time.get_ticks_msec() - t0 < 1000:
+		await frames(1)
+	await frames(1)
+
 func _give(v: float) -> void:
 	for t in [Constants.RESOURCE_WOOD, Constants.RESOURCE_STONE, Constants.RESOURCE_GOLD, Constants.RESOURCE_FOOD]:
 		ResourceManager.set_amount(F, int(t), v)
@@ -235,10 +244,10 @@ func _block_b() -> void:
 	verdict("B1 бейдж портрета — 60", _portrait_text() == "60", _portrait_text())
 	_sig_members = 0
 	_kill_n(sid, 2)
-	await frames(2)
+	await _settle()
 	verdict("B2 двое пали — 58 в том же выделении", _portrait_text() == "58", _portrait_text())
 	_kill_n(sid, 3)
-	await frames(2)
+	await _settle()
 	verdict("B3 ещё трое — 55", _portrait_text() == "55", _portrait_text())
 	verdict("B4 один сигнал squad_members_changed на павшего", _sig_members == 5, str(_sig_members))
 
@@ -250,7 +259,7 @@ func _block_b() -> void:
 	await frames(2)
 	var t0: String = String(hud.info_label.text)
 	_kill_n(sid2, 5)
-	await frames(2)
+	await _settle()
 	verdict("B5 строка выделения после потерь — 70 бойцов",
 		"70" in String(hud.info_label.text), "%s → %s" % [t0, hud.info_label.text])
 	verdict("B6 подсказка слота лучников — 15 бойцов", "15 бойцов" in _group_tip("archer"), _group_tip("archer"))
@@ -265,7 +274,7 @@ func _block_b() -> void:
 	verdict("B7 карточка отряда — 55", badge != null and String(badge.text) == "55",
 		String(badge.text) if badge != null else "нет карточки")
 	_kill_n(sid, 5)
-	await frames(2)
+	await _settle()
 	verdict("B8 карточка — 50 без перевыделения", badge != null and is_instance_valid(badge) and String(badge.text) == "50",
 		String(badge.text) if badge != null and is_instance_valid(badge) else "нет")
 	verdict("B9 полоска здоровья карточки ужалась", fill != null and is_instance_valid(fill)
@@ -275,12 +284,12 @@ func _block_b() -> void:
 
 	# Род вымер — слот уходит; отряд вымер — карточка уходит
 	_kill_n(sid2, 99)
-	await frames(2)
+	await _settle()
 	var row = hud._overbar_row
 	verdict("B11 лучники вымерли — слота в полосе родов нет",
 		row != null and row.get_node_or_null("GroupSlot_archer") == null and row.get_node_or_null("GroupSlot_spearman") != null)
 	_kill_n(sid, 99)
-	await frames(2)
+	await _settle()
 	verdict("B12 отряд вымер — карточки нет", _card(sid) == null)
 	hud.show_selection([])
 	await frames(2)
@@ -292,12 +301,12 @@ func _block_b() -> void:
 	hud.show_selection(_members(sid3))
 	await frames(2)
 	_kill_n(sid3, 3)
-	await frames(2)
+	await _settle()
 	verdict("B13 ручка выкл: бейдж стоит на 30 (старое поведение)", _portrait_text() == "30", _portrait_text())
 	_Opt.hud_live_counts = true
 	hud.show_selection(_members(sid3))
 	await frames(2)
 	_kill_n(sid3, 3)
-	await frames(2)
+	await _settle()
 	verdict("B14 ручка вкл снова — 24", _portrait_text() == "24", _portrait_text())
 	hud.show_selection([])

@@ -234,8 +234,10 @@ func _block_attack_move() -> void:
 			break
 	var c: Vector3 = _centre(ours)
 	var gap: float = 1e9 if c == Vector3.INF else Vector2(c.x - dest.x, c.z - dest.z).length()
-	var lead0 := ours[0] as Unit
-	if is_instance_valid(lead0):
+	# Правило 5: живость — на сырой ссылке, до приведения (вожак мог пасть)
+	var lead_raw = ours[0]
+	var lead0: Unit = lead_raw as Unit if is_instance_valid(lead_raw) else null
+	if lead0 != null:
 		print("    состояние вожака: state=%d, post=%.1f/%.1f, паника=%s" % [
 			int(lead0.state), lead0.post_pos.x, lead0.post_pos.z,
 			str(GameManager.squad_panicked(sid))])

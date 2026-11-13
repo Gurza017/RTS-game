@@ -306,8 +306,12 @@ func _foes_near(c: Vector3, r: float) -> int:
 ## (бойцов, шедших назад ≥ 2 окон подряд), stuck, water, ignore_s (дольше
 ## всего отряд стоял рядом с живым врагом не в бою), fights (отрядов, бывших
 ## в бою), ft
+## kill_sids — чужие отряды, которые нога обязана выбить: при непустом списке
+## нога заканчивается только после прихода И их гибели (10.11.2026: приход
+## у своей точки [A] наступает на 7-10 с раньше конца марша, и заслон
+## дорезали уже после выхода из ноги)
 func _leg(tag: String, sids: Array, dest: Vector3, limit_s: float, arrive_r: float,
-		stop_on_arrival: bool = true) -> Dictionary:
+		stop_on_arrival: bool = true, kill_sids: Array = []) -> Dictionary:
 	_ft_reset()
 	var det_run: Dictionary = {}
 	var det_s := 0.0
@@ -327,6 +331,11 @@ func _leg(tag: String, sids: Array, dest: Vector3, limit_s: float, arrive_r: flo
 	var st_pos: Dictionary = {}
 	var st_cen: Dictionary = {}
 	var arrived := -1
+	var goals: Dictionary = {}
+	for s0 in sids:
+		var g0: Vector3 = cmd.attack_move_dest(int(s0))
+		if g0.x != INF:
+			goals[int(s0)] = g0
 	var f := 0
 	var limit: int = int(limit_s * 60.0)
 	var rx: float = main.river_x(0.0)
@@ -347,7 +356,11 @@ func _leg(tag: String, sids: Array, dest: Vector3, limit_s: float, arrive_r: flo
 			var men: Array = _members(s)
 			var c: Vector3 = _median(men)
 			var at_ford: bool = absf(c.z - main.FORD_Z) < 30.0 and absf(c.x - rx) < 30.0
-			if Vector2(c.x - dest.x, c.z - dest.z).length() < arrive_r:
+			# «У цели» — у СВОЕЙ точки [A] (ТЗ 04.11: армией по контуру, центр —
+			# медиана; крайний из четырёх в линию стоит в 25 м от клика), снятой
+			# в начале ноги: по приходе режим снимается и точка пропадает
+			var goal: Vector3 = goals.get(s, dest)
+			if Vector2(c.x - goal.x, c.z - goal.z).length() < arrive_r:
 				near += 1
 			var fighting: bool = _fighting(s)
 			if fighting:
@@ -435,12 +448,27 @@ func _leg(tag: String, sids: Array, dest: Vector3, limit_s: float, arrive_r: flo
 				_count_fighting(alive), stk])
 		if arrived < 0 and near >= int(ceil(float(alive.size()) * 0.8)):
 			arrived = f
-			if stop_on_arrival:
+		if arrived >= 0 and stop_on_arrival:
+			var left := 0
+			for ks in kill_sids:
+				left += _members(int(ks)).size()
+			if left == 0:
 				break
 	var men1 := 0
 	for s6 in sids:
 		men1 += _members(int(s6)).size()
 	var ft: Dictionary = _ft_report(tag)
+	# Диагностика (10.11.2026): где каждый отряд относительно точки клика —
+	# [A] армией раздаёт отрядам свои места по контуру (04.11), и критерий
+	# «медиана каждого в arrive_r от точки» может не сходиться геометрически
+	var dl: Array = []
+	for s7 in sids:
+		var men7: Array = _members(int(s7))
+		if men7.is_empty():
+			continue
+		var c7: Vector3 = _median(men7)
+		dl.append("%d:%.1f м" % [int(s7), Vector2(c7.x - dest.x, c7.z - dest.z).length()])
+	print("    [%s] медианы отрядов до точки (порог %.0f м): %s" % [tag, arrive_r, ", ".join(dl)])
 	print("    [%s] итог: %s; отрыв вне брода до %.1f с, у брода до %.1f с; назад ≥6 с: %d бойцов (дольше всего %.0f с %s); застрявших до %d; в воде %d; рядом с врагом не в бою до %.1f с %s; в бою побывало отрядов %d; потери %d из %d" % [
 		tag, ("дошли за %d с" % (arrived / 60)) if arrived >= 0 else "НЕ дошли", det_s, det_ford_s, back_n, back_s, back_who,
 		stuck, water, ign_s, ign_who, fought.size(), men0 - men1, men0])
@@ -778,7 +806,10 @@ func _block_b() -> void:
 		var hud_a: String = String(hud.active_squad_cmd())
 		verdict("%s4 [A]+клик: Attack-Move у всех (%d из %d), взвод снят, рамка «%s»" % [tag, int(o["am"]), int(o["of"]), hud_a],
 			bool(o["armed"]) and int(o["am"]) == int(o["of"]) and bool(o["disarmed"]) and hud_a == "A")
-		var r: Dictionary = await _leg(tag + " [A]", sids, dest, 150.0, 18.0)
+		# Приход судится у СВОЕГО места по контуру (см. _leg, 10.11.2026): при
+		# четырёх отрядах в линию крайний стоит в 25 м от точки клика; нога
+		# длится до прихода И гибели заслона (kill_sids)
+		var r: Dictionary = await _leg(tag + " [A]", sids, dest, 150.0, 18.0, true, foes)
 		var foe_left := 0
 		for fs in foes:
 			foe_left += _members(int(fs)).size()
@@ -800,6 +831,22 @@ func _block_b() -> void:
 			if GameManager.squad_is_to_castle(int(s)):
 				tc += 1
 		var hud_f: String = String(hud.active_squad_cmd())
+		# Диагностика (10.11.2026): жива ли крепость и есть ли в ней место —
+		# 0 из 4 у лучников при 4 из 4 у копейщиков в том же прогоне
+		var cst: Node = _player_castle()
+		var diag: String = "крепости нет"
+		if cst != null and is_instance_valid(cst):
+			diag = "крепость hp %.0f dead %s room %s гарнизон %d заявок %d" % [
+				float(cst.get("current_health")), str(cst.call("is_dead")),
+				str(cst.call("garrison_has_room")), (cst.get("garrison") as Array).size(),
+				(cst.get("_incoming") as Array).size() if cst.get("_incoming") != null else -1]
+		var rtr := 0
+		for s in sids:
+			for m in _members(int(s)):
+				if is_instance_valid(m) and (m as Unit).retreating:
+					rtr += 1
+		print("    [F1] %s; в отходе %d бойцов; to_castle: %s" % [diag, rtr,
+			str(sids.map(func(x): return GameManager.squads.get(int(x), {}).get("to_castle", false)))])
 		verdict("%s8 [F1]: отряды идут в замок (%d из %d), рамка «%s»" % [tag, tc, sids.size(), hud_f], tc == sids.size() and hud_f == "F1")
 		# Крепость в ~140 м от площадки: шаг отхода ~1.5 м/с — 95 с дороги плюс
 		# очередь у ворот (DOOR_PATIENCE); потолок 240 с. ЗДОРОВЫЙ ПОЛНЫЙ ОТРЯД

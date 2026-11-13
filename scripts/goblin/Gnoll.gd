@@ -88,6 +88,10 @@ var _throw_miss: bool = false
 var _patrol_t: float = 0.0
 var _kite_t: float = 0.0
 var _flank_t: float = 0.0
+## Опорный враг фланга и последняя точка крыла (ТЗ 04.11.2026)
+var _flank_foe: Node3D = null
+var _flank_last: Vector3 = Vector3.INF
+const FLANK_EPS_M := 6.0
 ## Своя доля интервала: скан после промаха взводится не у всех разом
 var _scan_phase: float = 0.0
 ## ── КАЙТ ПО ФАКТУ, А НЕ ПО ТАЙМЕРУ ────────────────────────────────────────
@@ -132,6 +136,7 @@ var bones_missed: int = 0
 ## добивает. Контроллер берётся у Main лениво
 var hunting: bool = false
 var zone_returns: int = 0
+var zone_target_drops: int = 0   # стендам: сброшено целей вне зоны (с приказом)
 var _zone_t: float = 0.0
 var _zone_ai = null
 var _zone_from: Vector3 = Vector3.INF   # откуда отдан последний возврат в зону
@@ -176,6 +181,16 @@ func _tick_zone(delta: float) -> bool:
 			and not z.in_zone(lair, attack_target.global_position, ZONE_SLACK * 2.0):
 		set_attack_target(null)
 		hunting = false
+		# ── И НЕЗАКОНЧЕННЫЙ ПРИКАЗ АТАКИ ТОЖЕ (аудит 6000, ТЗ 09.11.2026) ──
+		# Охота (hunt → command_attack(forced)) и приказ стенда взводят
+		# _atk_pending; сброс цели его не трогал, и _resume_attack следующим
+		# тиком возвращал ТУ ЖЕ цель вне зоны — петля «взял → бросил» раз в
+		# ZONE_CHECK_SEC на каждого гнолла (Six: 2810 взял / 2714 бросил за 25 с,
+		# 112 приказов/с). Цель ушла из зоны — приказ исчерпан
+		if _OptG.gnoll_zone_drop_order:
+			_atk_pending = false
+			_attack_is_forced = false
+		zone_target_drops += 1
 	if not z.in_zone(lair, global_position, ZONE_SLACK):
 		# «ОТОЙТИ НЕКУДА — НЕ БЕЖАТЬ НА МЕСТЕ» (то же правило, что у кайта):
 		# возврат, не давший хода с прошлой проверки, глушится на
@@ -570,6 +585,9 @@ func _nearest_foe_at(p: Vector3, r: float) -> Node3D:
 		var q: Vector3 = u.global_position
 		var d2: float = Vector2(q.x - p.x, q.z - p.z).length_squared()
 		if d2 < best_d2:
+			# Сквозь глухой лес гнолл не видит (ТЗ 04.11.2026) — кроме рабочего: охота в лесу — штатная
+			if _OptG.forest_scan_los and d2 > 16.0 and not (u is Worker) and GameManager.forest_between(p, q):
+				continue
 			best_d2 = d2
 			best = u
 	return best
@@ -605,7 +623,18 @@ func _tick_flank(delta: float) -> bool:
 	# Оборона нужна, только когда враг УЖЕ У ПНЯ
 	var foe: Node3D = _nearest_foe_at((lair as Node3D).global_position,
 		_GobCfgG.GNOLL_DEFEND_RANGE)
+	# ── ОДИН ОПОРНЫЙ ВРАГ НА ФЛАНГ (ТЗ 04.11.2026, ручка gnoll_pack_patrol) ──
+	# Зонд qa_order_spam: 1528 фланговых приказов в минуту и 695 возвратов
+	# A→B→A — «ближайший к пню» прыгал между двумя врагами, и крыло металось.
+	# Пока прежний опорный жив и у пня — держимся его
+	if _OptG.gnoll_pack_patrol and _flank_foe != null and is_instance_valid(_flank_foe) and not (_flank_foe as Unit).is_dead():
+		var lp: Vector3 = (lair as Node3D).global_position
+		var q: Vector3 = _flank_foe.global_position
+		if Vector2(q.x - lp.x, q.z - lp.z).length() <= _GobCfgG.GNOLL_DEFEND_RANGE * 1.15:
+			foe = _flank_foe
+	_flank_foe = foe
 	if foe == null:
+		_flank_last = Vector3.INF
 		# Самый дорогой скан в классе (r = 34 м): без взвода часов он идёт
 		# КАЖДЫЙ физтик у каждого гнолла всю партию — см. _miss_gate
 		_flank_t = _miss_gate(_GobCfgG.GNOLL_FLANK_MISS_SEC)
@@ -626,6 +655,10 @@ func _tick_flank(delta: float) -> bool:
 	var fp: Vector3 = GameManager.land_target(_in_zone_pt(p))
 	if _same_goal(fp):
 		return false
+	# Крыло уже стоит или идёт рядом с точкой — не дёргаем ради метров
+	if _OptG.gnoll_pack_patrol and _flank_last != Vector3.INF and Vector2(fp.x - _flank_last.x, fp.z - _flank_last.z).length() < FLANK_EPS_M:
+		return false
+	_flank_last = fp
 	if _OptG.cmd_meter: _OptG.cmd_src = "gnoll_flank"
 	command_move(fp)
 	if _OptG.cmd_meter: _OptG.cmd_src = ""
@@ -666,10 +699,31 @@ func _tick_patrol(delta: float) -> void:
 	var home: Vector3 = _home()
 	if home.x == INF:
 		return
+	# ── ПАТРУЛЬ СТАЕЙ (ТЗ 04.11.2026, ручка gnoll_pack_patrol) ──────────────
+	# Каждый гнолл брал свою точку раз в 7 с — стая расползалась по поляне, а
+	# зонд qa_order_spam насчитал 340-1660 приказов патруля в минуту. Теперь
+	# шаг обхода считает ВОЖАК (первый живой в отряде), остальные идут за ним
+	# каждый на своё место в стае (_pack_offset), и только те, кто сам стоит
+	# без дела. Ведомый своего таймера не ведёт
+	var pack: Array = []
+	if _OptG.gnoll_pack_patrol and squad_id > 0:
+		var sqv: Variant = GameManager.squads.get(squad_id)
+		if sqv != null:
+			pack = (sqv as Dictionary)["members"]
+			var lead: Unit = null
+			var me_s: Script = get_script()
+			for m in pack:
+				if m != null and is_instance_valid(m) and (m as Node).get_script() == me_s and not (m as Unit).is_dead():
+					lead = m as Unit
+					break
+			if lead != self:
+				return
 	_patrol_t -= delta
 	if _patrol_t > 0.0:
 		return
 	_patrol_t = _GobCfgG.GNOLL_PATROL_SEC * randf_range(0.7, 1.3)
+	if not pack.is_empty():
+		_patrol_t *= PACK_PATROL_SLOW
 	if is_nan(_patrol_ang):
 		var here: Vector3 = global_position - home
 		_patrol_ang = atan2(here.z, here.x) if here.length() > 0.5 else randf() * TAU
@@ -689,8 +743,30 @@ func _tick_patrol(delta: float) -> void:
 				off = Vector3(cos(_patrol_ang), 0.0, sin(_patrol_ang))
 			p = tree + off.normalized() * 1.6
 	if _OptG.cmd_meter: _OptG.cmd_src = "gnoll_patrol"
-	command_move(GameManager.land_target(p))
+	if pack.is_empty():
+		command_move(GameManager.land_target(p))
+	else:
+		for m in pack:
+			if m == null or not is_instance_valid(m) or (m as Node).get_script() != get_script():
+				continue
+			var g = m
+			if g.is_dead() or g.hiding_to_lair or g.hidden:
+				continue
+			if g != self and (g.state != State.IDLE or g.attack_target != null):
+				continue
+			g._patrol_ang = _patrol_ang
+			g.command_move(GameManager.land_target(p + g._pack_offset()))
 	if _OptG.cmd_meter: _OptG.cmd_src = ""
+
+## Стая идёт реже, чем ходил одиночка: стае дольше собираться на новом месте
+const PACK_PATROL_SLOW := 1.5
+## Место в стае: круг до PACK_R по номеру узла (постоянное у гнолла)
+const PACK_R := 3.5
+func _pack_offset() -> Vector3:
+	var h: int = int(get_instance_id() & 0x7fffffff)
+	var a: float = float(h % 360) * PI / 180.0
+	var r: float = PACK_R * (0.35 + 0.65 * float((h / 360) % 100) / 100.0)
+	return Vector3(cos(a) * r, 0.0, sin(a) * r)
 
 ## Ответ на обстрел у гнолла свой (ниже, в take_damage), общий не нужен
 func answers_far_fire() -> bool:

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://d3mwyjhwyya7k"
+path="res://.godot/imported/freesound_community-medievalspeech-34407.mp3-27565c8026e6d4a62a808e5b49c6a464.mp3str"
+
+[deps]
+
+source_file="res://assets/environment/Main Sounds/freesound_community-medievalspeech-34407.mp3"
+dest_files=["res://.godot/imported/freesound_community-medievalspeech-34407.mp3-27565c8026e6d4a62a808e5b49c6a464.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

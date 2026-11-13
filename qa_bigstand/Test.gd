@@ -1008,6 +1008,9 @@ func _class_label(id: String) -> String:
 		"big_goblin": return "Большие гоблины"
 		"gnoll": return "Гноллы"
 		"troll": return "Тролли"
+		"swordsman": return "Двуручники"
+		"horseman": return "Всадники"
+		"catapult": return "Катапульты"
 	return id
 
 func _state_label(s: int) -> String:
@@ -1149,6 +1152,15 @@ func _summary(rs: Array, headless: bool) -> void:
 		for i in range(mini(sids.size(), 8)):
 			sline += "%s#%d ×%d; " % [String(sids[i][0]), int(sids[i][1]), int(sids[i][2])]
 		print("    по отрядам (источник#sid ×вызовов): %s" % sline)
+		# Безымянные приказы (other): цепочки вызовов, если включена
+		# perf_config.cmd_other_stacks (каждый 7-й вызов — get_stack дорог)
+		if _Opt.cmd_other_stacks and not _Opt.cmd_stacks.is_empty():
+			var stk: Array = _Opt.cmd_stacks.keys()
+			stk.sort_custom(func(a, b): return int(_Opt.cmd_stacks[a]) > int(_Opt.cmd_stacks[b]))
+			print("    ЦЕПОЧКИ безымянных приказов (×7, каждый 7-й учтён):")
+			for i in range(mini(stk.size(), 8)):
+				print("      ×%-5d %s" % [int(_Opt.cmd_stacks[stk[i]]) * 7, String(stk[i])])
+			_Opt.cmd_stacks.clear()
 		var rf: Dictionary = d["reform"]
 		print("  СМЫКАНИЕ на конец фазы: отрядов %d, с разметкой %d, с дрейфом > %.2f м — %d отрядов / %d бойцов (в бою %d, идут %d, откат %d, СВОБОДНЫХ %d)" % [
 			int(rf["total"]), int(rf["with_slots"]), GameManager.REFORM_DRIFT, int(rf["squads_drift"]), int(rf["drifted"]),
@@ -1172,7 +1184,7 @@ func _summary(rs: Array, headless: bool) -> void:
 		# Сканы по местам
 		var sc: Array = d["scan"]
 		print("  СКАНЫ ЦЕЛЕЙ (_find_nearest_enemy_in_range): всего %.0f/с" % float(d["scan_per_sec"]))
-		for i in range(mini(sc.size(), 8)):
+		for i in range(mini(sc.size(), 12)):
 			print("    %-28s %7.1f/с" % [String(sc[i][0]), float(int(sc[i][1])) / secs])
 		if not d.has("prof"):
 			continue

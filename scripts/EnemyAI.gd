@@ -62,6 +62,20 @@ var tac = _RedTac.new()
 ## Марш волны штурма привалами (ТЗ 31.10.2026, ai_wave_stages)
 const _RedMarch := preload("res://scripts/ai/RedMarch.gd")
 var march = _RedMarch.new()
+## Вторая и третья крепости у золотых рудников (ТЗ 05.11.2026, п. 7, ai_multi_castle)
+const _RedCastles := preload("res://scripts/ai/RedCastles.gd")
+var castles = _RedCastles.new()
+## Макро-сценарий партии (ТЗ 13.11.2026, scripts/ai/RedScenario.gd): параметры
+## и ворота поверх модулей; classic — прежнее поведение слово в слово
+const _RedScn := preload("res://scripts/ai/RedScenario.gd")
+var scn = _RedScn.new()
+## Штурм группами (сценарий «Атака»): сколько групп волны уже выпущено и когда
+var scn_groups_out: int = 0
+var _scn_group_t: float = -1.0e9
+var scn_group_launches: int = 0
+## Цель штурма волны: база игрока или деревня орды (сценарий «Атака»)
+var scn_objective: String = "player"
+var scn_waves: int = 0
 
 # Строй отряда при выдаче приказа
 const SQUAD_COLS    := 6
@@ -138,13 +152,23 @@ func setup(p_main: Node3D) -> void:
 	eco.ai = self
 	tac.ai = self
 	march.ai = self
+	castles.ai = self
 	reset()
+	# Сценарий выбирается ОДИН раз на партию — в начале, от зерна карты
+	# (Main._ready уже прочёл зерно); загрузка сохранения ставит свой (force)
+	var ws: Variant = main.get("world_seed") if main != null else null
+	scn.pick(int(ws) if ws != null else 0)
+	print(scn.log_line())
 
 func reset() -> void:
 	squads.clear()
 	eco.reset()
 	tac.reset()
 	march.reset()
+	castles.reset()
+	_main_castle_ref = null
+	_main_castle_had = false
+	main_castle_moves = 0
 	_think_timer = 0.0
 	_peace_timer = 0.0
 	_peace_over  = _Diff.ai_peace_seconds() <= 0.0
@@ -173,6 +197,11 @@ func reset() -> void:
 	raid_retreats = 0
 	mine_sid = 0
 	mines_captured = 0
+	scn_groups_out = 0
+	_scn_group_t = -1.0e9
+	scn_group_launches = 0
+	scn_objective = "player"
+	scn_waves = 0
 
 ## ── СОСТОЯНИЕ ГЛАВНОГО ЦИКЛА (спринт 17) ────────────────────────────────────
 var clock: float = 0.0
@@ -216,60 +245,195 @@ func _process_timed(delta: float) -> void:
 		_patrol_phase += 1
 	# Недоразданные приказы прошлого такта — по порции за кадр (см. _drain_orders)
 	_drain_orders()
+	# Продолжение такта, начатого прошлым кадром (ai_think_split)
+	if _tk_stage == 1:
+		_tk_stage = 2
+		_tick_b()
+		return
+	if _tk_stage == 2:
+		_tk_stage = 0
+		_tk_stage_split = true
+		_tick_c()
+		_tk_stage_split = false
+		return
 	_think_timer += delta
 	if _think_timer < _AICfg.THINK_INTERVAL:
 		return
 	_think_timer = 0.0
+	if _OptEA.ai_think_split:
+		if _tick_a():
+			_tk_stage = 1
+		return
 	tick()
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ОДИН ТАКТ РАЗМЫШЛЕНИЯ
 # ─────────────────────────────────────────────────────────────────────────────
 func tick() -> void:
+	if _tick_a():
+		_tick_b()
+		_tick_c()
+
+## ── ТАКТ ПО ЧАСТЯМ НА СОСЕДНИХ КАДРАХ (ТЗ 13.11.2026, аудит «спама», ручка
+## ai_think_split) ────────────────────────────────────────────────────────────
+## Зонд qa_red_scenarios/Probe: такт размышления целиком ложился в ОДИН кадр
+## раз в THINK_INTERVAL — 20-50 мс (экономика с поиском ресурса рабочим до
+## 12 мс, раскладка ролей и планы отрядов до 17, стройка, тактика) — это и есть
+## «микролаг раз в две секунды». Решения те же и в том же порядке, только
+## части идут кадрами N, N+1, N+2: A — снимок, отряды, награды, рабочие;
+## B — стройка, хозяйство, крепости; C — найм, удары, роли и приказы.
+## Стенды, зовущие tick() руками, получают весь такт сразу, как прежде
+var _tk_castle: Castle = null
+var _tk_stage: int = 0
+var _tk_stage_split: bool = false
+
+func _tick_a() -> bool:
+	var _sys_t: int = 0
 	last_action = ""
 	# Снимок зданий игрока на весь такт: дальше его читает _nearest_player_target
 	# вместо копирования группы на каждый запрос
+	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 	_refresh_target_cache()
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_refresh_target_cache", Time.get_ticks_usec() - _sys_t)
 	var castle: Castle = _find_castle()
+	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 	_regroup()                    # разложить новых бойцов по отрядам
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_regroup", Time.get_ticks_usec() - _sys_t)
 	if army_size() >= _AICfg.ARMY_LOST_THRESHOLD:
 		_had_army = true           # с этого момента аварийный барак разрешён
+	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 	_auto_veteran()               # награды за ранг разбираются сами
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_auto_veteran", Time.get_ticks_usec() - _sys_t)
+	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 	_economy(castle)              # рабочие: добыча и найм
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_economy", Time.get_ticks_usec() - _sys_t)
 	if castle == null:
 		# ── ЗАМОК ПАЛ ────────────────────────────────────────────────────────
 		# Раньше такт просто заканчивался здесь: ИИ переставал отдавать приказы
 		# ВООБЩЕ. Отряды замирали там, где их застало падение крепости, а те,
 		# кого уже отправили в гарнизон, шли к воротам, которых больше нет.
 		_no_castle()
-		return
+		_tk_castle = null
+		return false
 	_home_pos = castle.global_position
-	_construction(castle)         # барак, кузница, улучшения
-	if eco.on():
-		eco.tick(castle)          # фермеры, рынок, кузница (RedEconomy)
-	if not _peace_over:
-		_hold_everyone_home(castle)
+	_scenario_boost()
+	_tk_castle = castle
+	return true
+
+func _tick_castle() -> Castle:
+	if _tk_castle == null or not is_instance_valid(_tk_castle) or _tk_castle.is_dead():
+		return null
+	return _tk_castle
+
+func _tick_b() -> void:
+	var _sys_t: int = 0
+	var castle: Castle = _tick_castle()
+	if castle == null:
 		return
-	_train_army(castle)
+	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
+	_construction(castle)         # барак, кузница, улучшения
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_construction", Time.get_ticks_usec() - _sys_t)
+	if eco.on():
+		if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
+		eco.tick(castle)          # фермеры, рынок, кузница (RedEconomy)
+		if _OptEA.sys_meter: _OptEA.sys_add("ai_eco_tick", Time.get_ticks_usec() - _sys_t)
+	if castles.on():
+		castles.tick(castle)          # укрепление и баллисты вышек новых крепостей (RedCastles)
+
+## ── СОСТАВ МЕЖДУ ЧАСТЯМИ ТАКТА (ai_think_split) ─────────────────────────────
+## _regroup чистит павших в части A, а часть C идёт двумя кадрами позже: за это
+## время бойцы гибнут, и (m as Node3D) в _order_course бросал «cast a freed
+## object» (зонд qa_red_scenarios/Probe, 44 раза за 7 минут) — в релизе такое
+## уже было 0xc0000005. Здесь — только снять павших и освобождённых (СЫРАЯ
+## ссылка, правило 5) и опустевшие отряды; раскладку делает следующий _regroup.
+## Снимок целей игрока обновляется тем же поводом
+func _prune_between_stages() -> void:
+	var kept: Array = []
+	for s in squads:
+		var sq: Dictionary = s
+		var mem: Array = sq["members"]
+		var dirty := false
+		for m in mem:
+			if not is_instance_valid(m) or (m as Unit).is_dead():
+				dirty = true
+				break
+		if dirty:
+			var alive: Array = []
+			for m2 in mem:
+				if is_instance_valid(m2) and not (m2 as Unit).is_dead():
+					alive.append(m2)
+			sq["members"] = alive
+			mem = alive
+		if not mem.is_empty():
+			kept.append(sq)
+	squads = kept
+	_refresh_target_cache()
+
+func _tick_c() -> void:
+	var _sys_t: int = 0
+	var castle: Castle = _tick_castle()
+	if castle == null:
+		return
+	if _tk_stage_split:
+		_prune_between_stages()
+	if not _peace_over:
+		if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
+		_hold_everyone_home(castle)
+		if _OptEA.sys_meter: _OptEA.sys_add("ai_hold_everyone_home", Time.get_ticks_usec() - _sys_t)
+		return
+	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
+	# Сценарий «Защита»: первые eco_until — чистая экономика, армия не нанимается
+	if clock >= scn.eco_until():
+		_train_army(castle)
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_train_army", Time.get_ticks_usec() - _sys_t)
 	# ── ПОДКРЕПЛЕНИЕ И ОТВЕТНЫЙ УДАР (ТЗ 19.09.2026-3, п. 2) ────────────────
+	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 	_tick_reinforcement()
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_tick_reinforcement", Time.get_ticks_usec() - _sys_t)
+	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 	tac.tick()                    # отметки боя, сбор после боя, сигнал корпусу (RedTactics)
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_tac_tick", Time.get_ticks_usec() - _sys_t)
+	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 	_update_retaliation()
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_update_retaliation", Time.get_ticks_usec() - _sys_t)
 	if retaliation_active():
+		if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 		_command_retaliation(castle)
+		if _OptEA.sys_meter: _OptEA.sys_add("ai_command_retaliation", Time.get_ticks_usec() - _sys_t)
 		return
 	# ── ГЕНЕРАЛЬНЫЙ ШТУРМ С 35-й МИНУТЫ (спринт 17) ─────────────────────────
 	# Оборонительный режим держит центр и рудники; когда часы перевалили
 	# AI_ASSAULT_AT_SEC и лимит армии набран — волна на базу игрока
 	if _AICfg.DEFENSIVE_MODE and not _assault_time():
+		if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 		_command_squads_defensive(castle)
+		if _OptEA.sys_meter: _OptEA.sys_add("ai_command_squads_defensive", Time.get_ticks_usec() - _sys_t)
 	else:
+		if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 		_command_squads(castle)
+		if _OptEA.sys_meter: _OptEA.sys_add("ai_command_squads", Time.get_ticks_usec() - _sys_t)
 
 func _assault_time() -> bool:
-	if clock < _AICfg.AI_ASSAULT_AT_SEC:
+	# Час штурма — от сценария (classic — AI_ASSAULT_AT_SEC; «Защита» — никогда)
+	var at: float = scn.assault_at()
+	if at < 0.0 or clock < at:
 		return false
 	return army_ready() or _wave_out
+
+## Стартовый буст склада сценария: один раз за партию, в первом такте с крепостью
+## (стартовый банк к этому часу уже выдан). Сохранение ставит boost_done
+func _scenario_boost() -> void:
+	if scn.boost_done:
+		return
+	scn.boost_done = true
+	var k: float = scn.start_bonus()
+	if k <= 0.0:
+		return
+	for res in [Constants.RESOURCE_WOOD, Constants.RESOURCE_GOLD,
+			Constants.RESOURCE_STONE, Constants.RESOURCE_FOOD]:
+		var have: float = ResourceManager.get_amount(Constants.FACTION_ENEMY, int(res))
+		ResourceManager.set_amount(Constants.FACTION_ENEMY, int(res), have * (1.0 + k))
+	last_action += "|сценарий %s: стартовый склад +%d%%" % [scn.title(), int(k * 100.0)]
 
 # ═════════════════════════════════════════════════════════════════════════════
 # ОТВЕТНЫЙ УДАР (TOTAL_RETALIATION) И ПОДКРЕПЛЕНИЕ — ТЗ 19.09.2026-3, п. 2
@@ -364,6 +528,8 @@ func _retaliation_refusal(target: Vector3) -> String:
 		return "в поле %d против %d у цели" % [men, foes]
 	return ""
 var _retal_next_ok: float = 0.0
+## Ответный удар до часа штурма не идёт ближе стольких метров к крепости игрока
+const RETAL_BASE_R := 110.0
 var _retal_mark: int = 0
 
 func retaliation_active() -> bool:
@@ -378,6 +544,7 @@ func _update_retaliation() -> void:
 		# Удар кончился — планы переиздать: отряды стоят на чужой земле
 		for s in squads:
 			(s as Dictionary)["issued"] = false
+			(s as Dictionary)["_fresh_why"] = "конец ответного удара"
 		last_action += "|ответный удар окончен"
 	if retaliation_until >= 0.0 or clock < _retal_next_ok:
 		return
@@ -391,6 +558,25 @@ func _update_retaliation() -> void:
 		return
 	# ── УМНЫЙ УДАР (аудит партий 19.09.2026): не по откату, а по силе ───────
 	# Счёт потерь при отказе не сбрасывается — как только сила есть, удар идёт
+	# ── ДО ЧАСА ШТУРМА БАЗУ ИГРОКА НЕ ТРОГАЕМ (ТЗ 04.11.2026) ───────────
+	# «Полномасштабные штурмы игрока — после 30-й минуты»: ответный удар
+	# отвечает в поле, а к крепости игрока раньше AI_ASSAULT_AT_SEC не идёт
+	# ── СЦЕНАРИЙ «ЗАЩИТА»: ответ только у подножия своей базы ──────────────
+	var reach: float = scn.retal_reach()
+	if reach > 0.0 and _home_pos != Vector3.ZERO \
+			and Vector2(target.x - _home_pos.x, target.z - _home_pos.z).length() > reach:
+		_retal_next_ok = clock + _AICfg.RETALIATION_RECHECK_SEC
+		retaliation_refusals += 1
+		last_action += "|ответный удар отложен: сценарий %s, цель дальше %.0f м от крепости" % [scn.title(), reach]
+		return
+	var assault_at: float = scn.assault_at()
+	if _OptEA.truce_strict and (assault_at < 0.0 or clock < assault_at):
+		var pb: Vector3 = _player_base_pos()
+		if pb != Vector3.ZERO and Vector2(target.x - pb.x, target.z - pb.z).length() < RETAL_BASE_R:
+			_retal_next_ok = clock + _AICfg.RETALIATION_RECHECK_SEC
+			retaliation_refusals += 1
+			last_action += "|ответный удар отложен: база игрока до часа штурма"
+			return
 	var why: String = _retaliation_refusal(target)
 	if why != "":
 		_retal_next_ok = clock + _AICfg.RETALIATION_RECHECK_SEC
@@ -617,6 +803,7 @@ func _regroup() -> void:
 		else:
 			(host["members"] as Array).append_array(grp)
 			host["issued"] = false
+			host["_fresh_why"] = "влился огрызок"
 	for u in loose:
 		var uid: String = u.stat_id
 		var want: int = _UCfg.squad_size(uid)
@@ -629,6 +816,7 @@ func _regroup() -> void:
 				continue
 			(sq["members"] as Array).append(u)
 			sq["issued"] = false     # состав изменился — приказ переиздать
+			sq["_fresh_why"] = "влился одиночка"
 			placed = true
 			break
 		if not placed:
@@ -682,7 +870,7 @@ func army_ready() -> bool:
 		var total: int = 0
 		for t in _AICfg.combat_types():
 			total += _Diff.ai_squad_limit(String(t))
-		return squads.size() >= int(ceil(float(total) * _AICfg.ASSAULT_READY_FRACTION))
+		return squads.size() >= int(ceil(float(total) * scn.assault_frac()))
 	for t in _AICfg.combat_types():
 		var uid: String = String(t)
 		if squad_count(uid) < _Diff.ai_squad_limit(uid):
@@ -855,15 +1043,26 @@ func _has_living_units() -> bool:
 # ─────────────────────────────────────────────────────────────────────────────
 # ЭКОНОМИКА
 # ─────────────────────────────────────────────────────────────────────────────
+const ECO_ASSIGN_USEC := 2000
+var eco_assign_deferred: int = 0
+
 func _economy(castle: Castle) -> void:
 	var workers: Array = []
 	for n in main.get_tree().get_nodes_in_group("enemy_units"):
 		if is_instance_valid(n) and n is Worker and not (n as Worker).is_dead():
 			workers.append(n)
-	# простаивающий рабочий сразу идёт на ресурс
+	# простаивающий рабочий сразу идёт на ресурс.
+	# БЮДЖЕТ ВРЕМЕНИ (ТЗ 13.11.2026, аудит, ai_think_split): поиск ближайшего
+	# ресурса — до миллисекунды на рабочего, и после вырубки делянки или найма
+	# пачкой десяток простоявших давал 12 мс в одном кадре; сверх
+	# ECO_ASSIGN_USEC — следующим тактом (рабочий постоит ещё 2 с)
+	var eco_deadline: int = Time.get_ticks_usec() + ECO_ASSIGN_USEC
 	for w in workers:
 		var wk := w as Worker
 		if wk.state == Unit.State.IDLE and not (eco.on() and _RedEco.is_farmer(wk)):
+			if _OptEA.ai_think_split and Time.get_ticks_usec() >= eco_deadline:
+				eco_assign_deferred += 1
+				break
 			_assign_worker(wk)
 	# Пик бригады — цель восстановления после потерь
 	_peak_workers = maxi(_peak_workers, workers.size())
@@ -888,7 +1087,9 @@ func _economy(castle: Castle) -> void:
 			worker_priority_hires += 1
 			last_action += "|рабочий в приоритете (%d/%d)" % [workers.size() + queued + 1, target]
 			return
-	# Замок занят армией — рабочие ждут, КРОМЕ полного вымирания экономики
+	# Замок занят армией — рабочего нанимает свободная новая крепость (ТЗ
+	# 05.11.2026, п. 7); свободной нет — рабочие ждут, КРОМЕ полного вымирания
+	castle = castles.hire_castle(castle)
 	if not castle.production_queue.is_empty() and workers.size() > 0:
 		return
 	# ── ЕДА — ПОД АРМИЮ (ТЗ 29.09.2026, п. 1) ───────────────────────────────
@@ -1071,6 +1272,9 @@ func _towers_count(castle: Castle = null) -> int:
 		if castle != null and is_instance_valid(castle) \
 				and bld.global_position.distance_to(castle.global_position) < HOME_TOWER_RADIUS:
 			continue
+		# Вышки новых крепостей (ТЗ 05.11.2026, п. 7) — тоже домашние, не граница
+		if castles.on() and castles.near_any_stronghold(bld.global_position, HOME_TOWER_RADIUS):
+			continue
 		n += 1
 	return n
 
@@ -1142,7 +1346,22 @@ func _tower_slots(castle: Castle) -> Array:
 		for k in range(1, slots.size(), 2):
 			ordered.append(slots[k])
 		slots = ordered
+	# ── ВЫШКИ СЦЕНАРИЯ СВЕРХ ВХОДОВ (ТЗ 13.11.2026, «Защита»/«Пассив») ─────
+	# Кольцо перед крепостью на SCN_TOWER_RING м (дальше HOME_TOWER_RADIUS —
+	# вышка числится пограничной, счёт _towers_count её видит) в секторе
+	# ±SCN_TOWER_ARC° вокруг курса обороны; слоты входов — первыми
+	var extra: int = scn.towers_add()
+	if extra > 0 and castle != null:
+		var crs: Vector3 = _defense_course(castle)
+		for k in range(extra * 2):
+			var step: int = (k + 2) / 2 * (1 if k % 2 == 0 else -1)
+			var a: float = deg_to_rad(SCN_TOWER_ARC) * float(step) / float(maxi(extra, 1))
+			slots.append(castle.global_position + crs.rotated(Vector3.UP, a) * SCN_TOWER_RING)
 	return slots
+
+## Вышки сценария: радиус кольца у крепости и полусектор, градусы
+const SCN_TOWER_RING := 34.0
+const SCN_TOWER_ARC := 75.0
 
 func _tower_spot(castle: Castle, _idx: int) -> Vector3:
 	var busy: Array = []
@@ -1190,6 +1409,8 @@ func _construction(castle: Castle) -> void:
 	var barracks: Building = null
 	var smithy: Smithy = null
 	var archery: Building = null
+	var stable: Building = null
+	var workshop: Building = null
 	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
 		if not is_instance_valid(b):
 			continue
@@ -1199,6 +1420,10 @@ func _construction(castle: Castle) -> void:
 			smithy = b as Smithy
 		elif b is Building and (b as Building).building_id == "archery":
 			archery = b as Building
+		elif b is Building and (b as Building).building_id == "stable":
+			stable = b as Building
+		elif b is Building and (b as Building).building_id == "siege_workshop":
+			workshop = b as Building
 
 	# ── ПАМЯТЬ О ПИКЕ И ПЕРЕСТРОЙКА (ТЗ 14.10.2026, п. 2) ───────────────────
 	# Чего у базы БЫЛО больше, чем есть, — восстанавливается в приоритете:
@@ -1273,6 +1498,18 @@ func _construction(castle: Castle) -> void:
 		return
 	if archery == null:
 		return
+	# ── КОНЮШНЯ И МАСТЕРСКАЯ (ТЗ 09.11.2026, второе письмо) — после
+	# стрелковой и только при ненулевом лимите рода (spawn_config.AI_SQUAD_LIMIT)
+	for pair in [["stable", "horseman", stable, 24.0], ["siege_workshop", "catapult", workshop, -16.0]]:
+		var bid: String = String(pair[0])
+		if pair[2] != null or _site_in_progress(bid) or _Diff.ai_squad_limit(String(pair[1])) <= 0:
+			continue
+		var fdir4 := castle.front_dir()
+		var side4 := Vector3(-fdir4.z, 0.0, fdir4.x)
+		var spot4: Vector3 = castle.global_position - fdir4 * 6.0 + side4 * float(pair[3])
+		if _start_site(bid, spot4, false, crew):
+			last_action += "|заложена постройка %s" % bid
+		return
 	# ── ЭКОНОМИКА v2: загоны, рынок, склады (RedEconomy, ручка ai_eco_v2) ──
 	if eco.on() and eco.build_step(castle, crew):
 		return
@@ -1285,7 +1522,13 @@ func _construction(castle: Castle) -> void:
 	# (одна стройка за раз, см. выше), пока не наберётся AI_HOUSES.
 	# Снесённый дом (houses ниже пика) отстраивается первым
 	var houses_q: int = houses + _sites_count("house")
-	if houses_q < _AICfg.AI_HOUSES and ("house" in lost or houses < 4 or towers >= _AICfg.AI_TOWERS \
+	# ── НОВЫЕ КРЕПОСТИ У РУДНИКОВ И ИХ ВЫШКИ (ТЗ 05.11.2026, п. 7) ──────────
+	# После первых домов и пограничных башен, до остальных домов: одна стройка
+	# за раз, крепость не чаще AI_CASTLE2_GAP_SEC — поток домов не запирается
+	if castles.on() and houses >= _AICfg.AI_CASTLE2_HOUSES \
+			and castles.build_step(castle, houses, towers + _sites_count("tower")):
+		return
+	if houses_q < _AICfg.AI_HOUSES and ("house" in lost or houses < 4 or towers >= scn.towers() \
 			or ResourceManager.get_amount(Constants.FACTION_ENEMY, Constants.RESOURCE_FOOD) < _AICfg.AI_FOOD_RESERVE):
 		if _start_site("house", _house_spot(castle, houses_q), false, crew):
 			if "house" in lost:
@@ -1296,7 +1539,8 @@ func _construction(castle: Castle) -> void:
 	# После стрелковой: AI_TOWERS сторожевых башен на доле пути к базе игрока,
 	# разнесённых вбок. Стройка одна за раз (см. выше), поэтому башни идут по
 	# одной, а между ними — исследования кузницы по обычному кругу
-	if _AICfg.AI_BUILD_TOWERS and towers + _sites_count("tower") < _AICfg.AI_TOWERS:
+	# Сценарий добавляет вышки (towers_add) — лишние встают кольцом у крепости
+	if _AICfg.AI_BUILD_TOWERS and towers + _sites_count("tower") < scn.towers():
 		var spot4: Vector3 = _tower_spot(castle, towers + _sites_count("tower"))
 		if spot4.x != INF and _start_site("tower", spot4, false, crew):
 			if "tower" in lost:
@@ -1453,6 +1697,8 @@ func _queued_orders(bld: Building) -> int:
 func _train_army(castle: Castle) -> void:
 	var barracks: Building = null
 	var archery: Building = null
+	var stable: Building = null
+	var workshop: Building = null
 	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
 		if not is_instance_valid(b):
 			continue
@@ -1460,11 +1706,23 @@ func _train_army(castle: Castle) -> void:
 			barracks = b as Building
 		elif b is Building and (b as Building).building_id == "archery":
 			archery = b as Building
+		elif b is Building and (b as Building).building_id == "stable":
+			stable = b as Building
+		elif b is Building and (b as Building).building_id == "siege_workshop":
+			workshop = b as Building
+
+	# Всадники — из конюшни, катапульты — из мастерской (ТЗ 09.11.2026, второе письмо)
+	for pair in [[stable, "horseman"], [workshop, "catapult"]]:
+		var nb: Building = pair[0]
+		if nb != null and _queued_orders(nb) < _AICfg.MAX_QUEUED_ORDERS:
+			var nneed := _most_needed([String(pair[1])], nb)
+			if nneed != "" and nb.train_from_config(nneed):
+				last_action += "|заказ отряда %s (%s)" % [nneed, nb.building_id]
 
 	# Копейщики идут из барака, лучники — из стрелковой (а до неё — из
 	# замка), рыцари — из замка: очереди работают параллельно
 	if barracks != null and _queued_orders(barracks) < _AICfg.MAX_QUEUED_ORDERS:
-		var need := _most_needed(["spearman"], barracks)
+		var need := _most_needed(["spearman", "swordsman"], barracks)
 		if need != "" and barracks.train_from_config(need):
 			last_action += "|заказ отряда %s (барак)" % need
 
@@ -1536,7 +1794,7 @@ func _command_squads(castle: Castle) -> void:
 		var uid: String = String(sq["type"])
 		var seen: int = int(per_type.get(uid, 0))
 		per_type[uid] = seen + 1
-		if seen < _AICfg.HOME_GUARD_PER_TYPE:
+		if seen < _AICfg.home_guard(uid):
 			home.append(sq)
 		else:
 			field.append(sq)
@@ -1551,6 +1809,7 @@ func _command_squads(castle: Castle) -> void:
 		if (ready or _lake_taken) and _mustered(field, rally):
 			_wave_out = true
 			last_action += "|волна собрана, общий выход"
+			_scn_wave_launched()
 	if field.is_empty():
 		_wave_out = false          # волны нет — сбор начинается заново
 		march.reset()
@@ -1560,7 +1819,8 @@ func _command_squads(castle: Castle) -> void:
 	var target_pos := rally
 	var role := ROLE_FIELD
 	if attacking:
-		var base := _player_base_pos()
+		# Цель штурма: база игрока; сценарий «Атака» — по очереди волн и деревня орды
+		var base := _scn_assault_base()
 		if base != Vector3.ZERO:
 			target_pos = base
 			role = ROLE_ASSAULT
@@ -1648,9 +1908,28 @@ func _command_squads(castle: Castle) -> void:
 	# ── КЛЕЩИ (RedTactics, ai_pincer): крылья за край чужого фронта и в тыл
 	if attacking and not halting:
 		tac.pincer(plan, target_pos, course, wave_c)
+	# ── ШТУРМ ГРУППАМИ (сценарий «Атака»): группы по assault_group отрядов
+	# выходят по очереди, остальные ждут на точке сбора резервом
+	var grouped: bool = attacking and scn.assault_group() > 0
+	var held: Dictionary = _scn_hold_groups(plan, rally, target_pos) if grouped else {}
+	var pi: int = -1
+	var released: Array = []
 	for p in plan:
+		pi += 1
 		var sq: Dictionary = p[0]
 		var tgt: Vector3 = p[1]
+		if grouped:
+			var hv: Variant = held.get(pi)
+			if hv != null:
+				_set_role(sq, ROLE_FIELD, hv as Vector3)
+				continue
+			released.append(sq)
+			# Группа идёт сама: «ждать остальных» по центру волны (где стоит
+			# резерв) задержало бы её у точки сбора
+			if _OptEA.red_hq and _rhq_holds(sq):
+				continue
+			_set_role(sq, tac.wing_role(sq, role), tgt)
+			continue
 		# ── ВОЛНА ДЕРЖИТСЯ ВМЕСТЕ (ТЗ 27.10.2026, разд. 4, ручка ai_wave_hold) ─
 		# Отряд, ушедший вперёд центра волны дальше WAVE_LEAD_MAX и не в
 		# бою, ждёт остальных: цель — где стоит. Иначе волна приходила к
@@ -1661,8 +1940,102 @@ func _command_squads(castle: Castle) -> void:
 			if lead > _AICfg.WAVE_LEAD_MAX and not _in_melee(sq) and not sq.has("wing"):
 				tgt = c0
 				wave_holds += 1
+		# Заслон штаба держит свой пост-линию — роль волны его не перебивает
+		if _OptEA.red_hq and attacking and _rhq_holds(sq):
+			continue
 		_set_role(sq, tac.wing_role(sq, role) if attacking else role, tgt)
+	# ── ШТАБ КРАСНЫХ (ТЗ 02.11.2026, ручка red_hq): на подходе к чужим — план
+	# ArmyHQ поверх волны: цель каждому отряду, кулак/нажим/башни/заслон
+	if _OptEA.red_hq and attacking and not halting:
+		var sqs: Array = []
+		for p2 in plan:
+			sqs.append(p2[0])
+		# Штурм группами: штаб планирует только выпущенные группы, от их центра
+		if grouped:
+			sqs = released
+			if not released.is_empty():
+				wave_c = _field_centroid(released)
+		_red_hq_tick(sqs, wave_c, course)
+	else:
+		_red_hq_clear()
 	_apply_orders()
+
+# ═════════════════════════════════════════════════════════════════════════════
+# ШТУРМ СЦЕНАРИЯ «АТАКА» (ТЗ 13.11.2026, scripts/ai/RedScenario.gd)
+# ═════════════════════════════════════════════════════════════════════════════
+## Волна собрана и выходит: счёт волн, выбор цели, группы — заново
+func _scn_wave_launched() -> void:
+	scn_waves += 1
+	scn_groups_out = 0
+	_scn_group_t = -1.0e9
+	if not scn.goblin_targets():
+		scn_objective = "player"
+		return
+	var pb: Vector3 = _player_base_pos()
+	var gb: Vector3 = _goblin_base_pos()
+	if gb == Vector3.ZERO:
+		scn_objective = "player"
+	elif pb == Vector3.ZERO:
+		scn_objective = "goblin"
+	elif scn_waves == 1:
+		# Первая волна — на ближнюю из двух баз, дальше — по очереди
+		scn_objective = "goblin" if _home_pos.distance_to(gb) < _home_pos.distance_to(pb) else "player"
+	else:
+		scn_objective = "player" if scn_objective == "goblin" else "goblin"
+	last_action += "|волна %d: цель — %s" % [scn_waves, "деревня орды" if scn_objective == "goblin" else "база игрока"]
+
+## Куда идёт штурм: база игрока (classic) или деревня орды (сценарий «Атака»)
+func _scn_assault_base() -> Vector3:
+	var pb: Vector3 = _player_base_pos()
+	if not scn.goblin_targets() or scn_objective != "goblin":
+		return pb
+	var gb: Vector3 = _goblin_base_pos()
+	return gb if gb != Vector3.ZERO else pb
+
+## Ближняя к крепости живая хижина-крепость орды; Vector3.ZERO — деревни нет
+func _goblin_base_pos() -> Vector3:
+	var best := Vector3.ZERO
+	var bd := INF
+	for b in main.get_tree().get_nodes_in_group(Constants.building_group(Constants.FACTION_GOBLIN)):
+		if not is_instance_valid(b) or not (b is Castle) or (b as Castle).is_dead():
+			continue
+		if not (b as Castle).is_stronghold():
+			continue
+		var d: float = _home_pos.distance_to((b as Node3D).global_position)
+		if d < bd:
+			bd = d
+			best = (b as Node3D).global_position
+	return best
+
+## Какие отряды плана ещё ждут своей группы: номер в плане → точка ожидания
+## (место плана, сжатое к точке сбора). Группа — assault_group отрядов по
+## возрастанию sid (номер группы не скачет между тактами); следующая выходит
+## через group_gap_sec после прошлой
+func _scn_hold_groups(plan: Array, rally: Vector3, target_pos: Vector3) -> Dictionary:
+	var g: int = maxi(scn.assault_group(), 1)
+	var order: Array = []
+	for i in range(plan.size()):
+		order.append([_sid_of(plan[i][0]), i])
+	order.sort_custom(func(a, b): return int(a[0]) < int(b[0]))
+	var groups: int = int(ceil(float(plan.size()) / float(g)))
+	if scn_groups_out <= 0:
+		scn_groups_out = 1
+		_scn_group_t = clock
+		scn_group_launches += 1
+		last_action += "|штурм: группа 1 из %d" % groups
+	elif scn_groups_out < groups and clock - _scn_group_t >= scn.group_gap_sec():
+		scn_groups_out += 1
+		_scn_group_t = clock
+		scn_group_launches += 1
+		last_action += "|штурм: группа %d из %d" % [scn_groups_out, groups]
+	var out: Dictionary = {}
+	for rank in range(order.size()):
+		if rank / g < scn_groups_out:
+			continue
+		var i: int = int(order[rank][1])
+		var off: Vector3 = (plan[i][1] as Vector3) - target_pos
+		out[i] = GameManager.land_target(rally + off * 0.5)
+	return out
 
 ## Развести места одного рода по фронту: сортировка по боковой координате,
 ## соседи не теснее шага рода, середина ряда остаётся на месте
@@ -1732,7 +2105,8 @@ func _defense_center(castle: Castle) -> Vector3:
 	if base == Vector3.ZERO:
 		return _rally_point()
 	var c := castle.global_position
-	var p: Vector3 = c.lerp(base, clampf(_AICfg.MAP_CONTROL_FRACTION, 0.05, 0.95))
+	# Доля пути — от сценария («Защита» — у подножия базы; classic — конфиг)
+	var p: Vector3 = c.lerp(base, clampf(scn.map_control(), 0.05, 0.95))
 	p.y = 0.0
 	# Рубеж не должен лечь в озеро: точка в воде недостижима
 	return GameManager.land_target(p)
@@ -1915,7 +2289,7 @@ func _center_lost(center: Vector3) -> bool:
 
 ## Обновить решение о наступлении. Единственная точка, где меняется recap_center
 func _update_recap() -> void:
-	if not _AICfg.AI_RECAP_CENTER:
+	if not _AICfg.AI_RECAP_CENTER or not scn.recap():
 		recap_center = false
 		return
 	var center := _rally_point()
@@ -2029,7 +2403,7 @@ func _command_squads_defensive(castle: Castle) -> void:
 		var uid: String = String(sq["type"])
 		var seen: int = int(per_type.get(uid, 0))
 		per_type[uid] = seen + 1
-		if seen < _AICfg.HOME_GUARD_PER_TYPE:
+		if seen < _AICfg.home_guard(uid):
 			home.append(sq)
 		else:
 			rest.append(sq)
@@ -2066,7 +2440,8 @@ func _command_squads_defensive(castle: Castle) -> void:
 			_set_role(sq, ROLE_PATROL, _patrol_point(center, pi, patrols, course))
 	# ── КОРПУС ПО СИГНАЛУ (RedTactics, ai_corps): стычка патруля/рейда —
 	# заслон встаёт кирпичами перед ней и держит место
-	tac.assign_corps(line_sqs, center)
+	# («Защита»: рубеж стоит у подножия, корпус к дальней стычке не выходит)
+	tac.assign_corps(line_sqs if scn.corps() else [], center)
 	_apply_orders()
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -2087,20 +2462,23 @@ func _foreign_mines() -> Array:
 		for b in main.get_tree().get_nodes_in_group(grp):
 			if b == null or not is_instance_valid(b):
 				continue
-			if b is Mine and not (b as Building).is_dead():
+			if b is Mine and not (b as Building).target_gone():
 				out.append(b)
 	return out
 
 func _own_mines() -> Array:
 	var out: Array = []
 	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
-		if b != null and is_instance_valid(b) and b is Mine and not (b as Building).is_dead():
+		if b != null and is_instance_valid(b) and b is Mine and not (b as Building).target_gone():
 			out.append(b)
 	return out
 
 ## Куда идти за рудником: ближайший к замку не свой; все наши — ближайший свой
 ## (резерв на нём). null — рудников нет вовсе
 func _mine_goal() -> Node3D:
+	# Сценарий «Защита»: только НИЖНИЙ рудник (на нижней горушке у красного)
+	if scn.mine_target() == "lower":
+		return lower_mine()
 	var best: Node3D = null
 	var bd := INF
 	var from: Vector3 = _home_pos
@@ -2121,9 +2499,28 @@ func _mine_goal() -> Node3D:
 			best = m
 	return best
 
+## НИЖНИЙ ЗОЛОТОЙ РУДНИК (сценарий «Защита»): живой рудник, ближайший к точке
+## нижней горушки красного (Main.ai_mine_spot); нет точки — ближайший к крепости.
+## Чей он сейчас — неважно: чужой берётся, свой держится резервом
+func lower_mine() -> Node3D:
+	var spot: Vector3 = _home_pos
+	if main != null and main.has_method("ai_mine_spot"):
+		spot = main.ai_mine_spot()
+	var best: Node3D = null
+	var bd := INF
+	var pool: Array = _foreign_mines()
+	pool.append_array(_own_mines())
+	for m in pool:
+		var d: float = Vector2((m as Node3D).global_position.x - spot.x,
+			(m as Node3D).global_position.z - spot.z).length()
+		if d < bd:
+			bd = d
+			best = m
+	return best
+
 ## Отряд на рудник: один из излишков (пехота — первой). Возвращает остаток
 func _assign_mine_squad(rest: Array) -> Array:
-	if not _AICfg.AI_CAPTURE_MINES or rest.is_empty():
+	if not _AICfg.AI_CAPTURE_MINES or rest.is_empty() or clock < scn.mine_from():
 		mine_sid = 0
 		return rest
 	var pick: Dictionary = {}
@@ -2136,7 +2533,7 @@ func _assign_mine_squad(rest: Array) -> Array:
 		# Отряд уже за рудником: держит СВОЙ, пока тот наш (резерв на нём);
 		# рудник отбит или снесён — снова ближайший не свой
 		var mine_raw: Variant = pick.get("mine_node")
-		if mine_raw != null and is_instance_valid(mine_raw) and not (mine_raw as Building).is_dead():
+		if mine_raw != null and is_instance_valid(mine_raw) and not (mine_raw as Building).target_gone():
 			goal = mine_raw as Node3D
 			var ours: bool = (goal as Building).faction == Constants.FACTION_ENEMY
 			if ours and bool(pick.get("mine_pending", false)):
@@ -2216,18 +2613,26 @@ func _player_combat_at(p: Vector3, r: float) -> int:
 ## Рейд-отряд: раз в RAID_INTERVAL_SEC один из излишков идёт на экономику
 ## игрока; ведётся здесь же каждый такт. Возвращает остаток излишков
 func _assign_raid_squad(rest: Array, castle: Castle) -> Array:
-	if not _AICfg.AI_RAIDS or castle == null:
+	if not _AICfg.AI_RAIDS or castle == null or not scn.raids():
+		raid_sid = 0 if not scn.raids() else raid_sid
+		return rest
+	# Перемирие (ТЗ 04.11.2026, ручка truce_strict): рейдов на игрока нет, пока
+	# оно идёт; мир красного (PEACE_SECONDS 600) кончается раньше
+	if _OptEA.truce_strict and raid_sid == 0 and GameManager.truce_active():
 		return rest
 	var pick: Dictionary = {}
 	for s in rest:
 		if _sid_of(s) == raid_sid and raid_sid > 0:
 			pick = s
 			break
+	# Рейд, выданный в этом такте, — приказ обязателен; идущему рейду приказ
+	# переиздаётся только по новой жертве или сдвигу точки (ai_mission_sticky)
+	var fresh_raid: bool = pick.is_empty() or not _OptEA.ai_mission_sticky
 	if pick.is_empty():
 		raid_sid = 0
 		if rest.size() < _AICfg.RAID_MIN_FIELD or squads.size() < _AICfg.RAID_MIN_ARMY:
 			return rest
-		if clock - _raid_last < _AICfg.RAID_INTERVAL_SEC:
+		if clock - _raid_last < scn.raid_interval():
 			return rest
 		# ПЕРЕМИРИЕ (спринт 20): первые AI_TRUCE_SEC партии рейдов нет
 		if GameManager.truce_enabled() and clock < _AICfg.AI_TRUCE_SEC:
@@ -2279,13 +2684,26 @@ func _assign_raid_squad(rest: Array, castle: Castle) -> Array:
 		# Чистая разведка: добежать, вскрыть туман, уйти — целей нет
 		pick["raid_prey"] = null
 		_set_role(pick, ROLE_RAID, red.recon_point(base if base != Vector3.ZERO else c))
-		pick["issued"] = false
+		if fresh_raid:
+			pick["issued"] = false
+			pick["_fresh_why"] = "рейд"
+		elif bool(pick["issued"]):
+			mission_skips += 1
 	else:
 		# Разведка боем: самая слабая цель — рабочий, одиночка, раненый
 		var prey: Node3D = red.weakest_prey(base if base != Vector3.ZERO else c)
+		# Сравнение по номеру экземпляра на СЫРОЙ ссылке (правило 5)
+		var old_v: Variant = pick.get("raid_prey")
+		var old_id: int = (old_v as Object).get_instance_id() \
+			if old_v != null and is_instance_valid(old_v) else 0
+		var new_id: int = prey.get_instance_id() if prey != null else 0
 		pick["raid_prey"] = prey
 		_set_role(pick, ROLE_RAID, GameManager.land_target(prey.global_position if prey != null else base))
-		pick["issued"] = false
+		if fresh_raid or old_id != new_id:
+			pick["issued"] = false
+			pick["_fresh_why"] = "рейд" if fresh_raid else "новая жертва рейда"
+		elif bool(pick["issued"]):
+			mission_skips += 1
 	var out: Array = []
 	for s in rest:
 		if s != pick:
@@ -2365,6 +2783,165 @@ func _intruder_near(center: Vector3) -> bool:
 # Номер отряда здесь ПО СВОЕМУ РОДУ ВОЙСК, а не сквозной: сквозной разносил бы
 # три копейщика и одного лучника по одной шкале, и лучник вставал бы на край
 # копейной шеренги
+## ═══ ШТАБ КРАСНЫХ (ТЗ 02.11.2026): общий планировщик scripts/ai/ArmyHQ.gd ═══
+## Тот же план, что у орды; роды красных: эшелон 0 кулака — мечники, по
+## башням — мечники и копейщики, конницы нет. Исполнение — через поля записи
+## отряда: hq_prey_sid (чужой отряд) / hq_node (постройка) читает выбор цели в
+## _apply_orders; HOLD — пост-линия (ROLE_LINE). Пересмотр — по событию
+const _HQ := preload("res://scripts/ai/ArmyHQ.gd")
+const RHQ_SCAN_R := 70.0
+const RHQ_SNAP_SEC := 3.0
+const RHQ_REPLAN_MIN_SEC := 4.0
+const RHQ_REPLAN_MAX_SEC := 45.0
+const RHQ_REPLAN_SHIFT := 0.35
+var _rhq: Dictionary = {}
+var _rhq_rng := RandomNumberGenerator.new()
+var rhq_last: Dictionary = {}
+var rhq_plans: int = 0
+
+func _rhq_holds(sq: Dictionary) -> bool:
+	if _rhq.is_empty():
+		return false
+	var t: Variant = (_rhq["tasks"] as Dictionary).get(_sid_of(sq))
+	return t != null and String((t as Dictionary)["t"]) == _HQ.T_HOLD
+
+func _red_hq_clear() -> void:
+	if _rhq.is_empty():
+		return
+	for sq in squads:
+		(sq as Dictionary).erase("hq_prey_sid")
+		(sq as Dictionary).erase("hq_node")
+	_rhq = {}
+
+func _red_hq_prey(sq: Dictionary, anchor: Vector3) -> Node3D:
+	var fs: Variant = sq.get("hq_prey_sid")
+	if fs != null and _HQ.alive_of(int(fs)) > 0:
+		return GameManager.squad_pick_member(int(fs), anchor, null)
+	var nd: Variant = sq.get("hq_node")
+	if nd != null and is_instance_valid(nd) and not (nd as Building).is_dead():
+		return nd as Node3D
+	return null
+
+func _red_hq_tick(sqs: Array, wave_c: Vector3, course: Vector3) -> void:
+	if wave_c == Vector3.ZERO or sqs.is_empty():
+		return
+	var now: float = clock
+	if _rhq.is_empty():
+		_rhq = {"tasks": {}, "plan_t": -1.0e9, "snap_t": -1.0e9, "foes": [], "foe_p": 0.0}
+		if rhq_plans == 0:
+			var ws: Variant = GameManager.main.get("world_seed") if GameManager.main != null else null
+			_rhq_rng.seed = (int(ws) if ws != null else 1) ^ 0x5244
+	if now - float(_rhq["snap_t"]) >= RHQ_SNAP_SEC:
+		_rhq["foes"] = _HQ.snapshot_foes(wave_c, RHQ_SCAN_R, [Constants.FACTION_PLAYER])
+		_rhq["snap_t"] = now
+	var foes: Array = _rhq["foes"]
+	if foes.is_empty():
+		return
+	var by_sid: Dictionary = {}
+	for sq in sqs:
+		if String((sq as Dictionary).get("role", "")) == ROLE_RETREAT:
+			continue
+		var sid: int = _sid_of(sq)
+		if sid > 0:
+			by_sid[sid] = sq
+	var tasks: Dictionary = _rhq["tasks"]
+	var free := false
+	for sid in by_sid:
+		var t: Variant = tasks.get(sid)
+		if t == null:
+			free = true
+			break
+		var f: int = int((t as Dictionary).get("foe", 0))
+		if f > 0 and _HQ.alive_of(f) == 0:
+			free = true
+			break
+	var fp: float = _HQ._sum(foes)
+	var shift: float = absf(fp - float(_rhq["foe_p"])) / maxf(float(_rhq["foe_p"]), 1.0)
+	var age: float = now - float(_rhq["plan_t"])
+	if age >= RHQ_REPLAN_MAX_SEC or (age >= RHQ_REPLAN_MIN_SEC and (free or shift >= RHQ_REPLAN_SHIFT)):
+		var mine: Array = []
+		for sid2 in by_sid:
+			var e: Dictionary = _HQ.entry(int(sid2))
+			if not e.is_empty():
+				mine.append(e)
+		var fc := Vector3.ZERO
+		for f2 in foes:
+			fc += (f2["c"] as Vector3)
+		fc /= float(foes.size())
+		var blds: Array = []
+		for b in get_tree().get_nodes_in_group(Constants.building_group(Constants.FACTION_PLAYER)):
+			if b == null or not is_instance_valid(b) or not (b is Building) or (b as Building).is_dead():
+				continue
+			if String((b as Building).building_id) != "tower":
+				continue
+			var bp: Vector3 = (b as Node3D).global_position
+			if Vector2(bp.x - fc.x, bp.z - fc.z).length() <= RHQ_SCAN_R:
+				blds.append({"node": b, "c": Vector3(bp.x, 0.0, bp.z), "kind": "tower"})
+		var dir := Vector3(fc.x - wave_c.x, 0.0, fc.z - wave_c.z)
+		if dir.length() < 1.0:
+			dir = course
+		var p: Dictionary = _HQ.plan(mine, foes, blds, {"dir": dir, "my_c": wave_c, "rng": _rhq_rng,
+			"boss": false, "ech0": ["warrior"], "cav": [], "siege": ["warrior", "spearman"]})
+		tasks = p["tasks"]
+		_rhq["tasks"] = tasks
+		_rhq["plan_t"] = now
+		_rhq["foe_p"] = fp
+		var n: Dictionary = {}
+		for k in tasks:
+			n[String(tasks[k]["t"])] = int(n.get(String(tasks[k]["t"]), 0)) + 1
+		rhq_last = {"mode": p["mode"], "side": p["side"], "why": p["why"], "n": n}
+		rhq_plans += 1
+		if _OptEA.hq_log:
+			print("[ШТАБ КРАСНЫХ] %s — %s; задачи %s; своих %d, чужих %d" % [String(p["mode"]),
+				String(p["why"]), str(n), mine.size(), foes.size()])
+	# Задачи — в записи отрядов (выбор цели читает их в _apply_orders)
+	for sid3 in by_sid:
+		var sq3: Dictionary = by_sid[sid3]
+		var tv: Variant = tasks.get(sid3)
+		sq3.erase("hq_prey_sid")
+		sq3.erase("hq_node")
+		if tv == null:
+			continue
+		var t3: Dictionary = tv
+		match String(t3["t"]):
+			_HQ.T_HOLD:
+				_set_role(sq3, ROLE_LINE, GameManager.land_target(t3["pt"]), course)
+			_HQ.T_TOWER:
+				sq3["hq_node"] = t3.get("node")
+			_:
+				if int(t3.get("foe", 0)) > 0:
+					sq3["hq_prey_sid"] = int(t3["foe"])
+
+## ── ПОСТЫ НА ВХОДАХ В БАЗУ (ТЗ 02.11.2026, штаб красных, ручка red_gate_posts) ──
+## Проходы в лесной стене базы (Main.ai_base_exits) — горло, через которое
+## идёт любой штурм. Копейщики встают глубоким фронтом В ГОРЛЕ (второй отряд
+## на том же входе — за первым), лучники — за ними; входы по очереди, первым —
+## ближний к базе игрока. Лицом наружу, вдоль оси прохода
+const GATE_SPEAR_IN := 3.0    # первый ряд копейщиков — внутрь от линии стены, м
+const GATE_BOW_IN := 13.0     # лучники — внутрь от линии стены, м
+const GATE_ROW := 6.0         # следующий отряд того же рода на том же входе — глубже, м
+
+func _gate_exits() -> Array:
+	var m = GameManager.main
+	if m == null or not m.has_method("ai_base_exits"):
+		return []
+	var ex: Array = m.call("ai_base_exits")
+	if ex.is_empty():
+		return ex
+	var pb: Vector3 = _player_base_pos() if main != null else Vector3.ZERO
+	ex.sort_custom(func(a, b): return (a["p"] as Vector3).distance_squared_to(pb) < (b["p"] as Vector3).distance_squared_to(pb))
+	return ex
+
+## [точка, лицо] поста k рода uid
+func _gate_post(uid: String, k: int, exits: Array) -> Array:
+	var e: Dictionary = exits[k % exits.size()]
+	var row: int = k / exits.size()
+	var inward: Vector3 = (e["inward"] as Vector3).normalized()
+	var base_in: float = GATE_SPEAR_IN if uid == "spearman" else GATE_BOW_IN
+	var p: Vector3 = (e["p"] as Vector3) + inward * (base_in + GATE_ROW * float(row))
+	p = GameManager.land_target(p)
+	return [p, -inward]
+
 func _assign_home_posts(castle: Castle, home: Array) -> void:
 	if castle == null:
 		return
@@ -2380,6 +2957,54 @@ func _assign_home_posts(castle: Castle, home: Array) -> void:
 	for s in home:
 		var uid: String = String((s as Dictionary)["type"])
 		total[uid] = int(total.get(uid, 0)) + 1
+	# ── ПОСТ — БЛИЖАЙШИЙ К ПРЕЖНЕМУ, А НЕ ПО НОМЕРУ (ТЗ 02.11.2026) ───────────
+	# «Перетасовка» красного: пост выдавался по номеру отряда в списке дома, а
+	# список меняется (пришло пополнение, отряд ушёл в поле или пал) — номера
+	# сдвигались, и ВЕСЬ гарнизон менялся постами, перебегая на 30+ м (зонд
+	# 30-й минуты: 14 переездов за 3 мин, 0 возвратов). Теперь посты рода
+	# считаются набором, и каждый отряд берёт ближайший к своей прежней точке
+	if _OptEA.ai_sticky_posts:
+		var by_uid: Dictionary = {}
+		for s in home:
+			var u0: String = String((s as Dictionary)["type"])
+			if not by_uid.has(u0):
+				by_uid[u0] = []
+			(by_uid[u0] as Array).append(s)
+		for u1 in by_uid:
+			var group: Array = by_uid[u1]
+			var n: int = group.size()
+			var posts: Array = []
+			var faces: Array = []
+			var exits: Array = _gate_exits() if _OptEA.red_gate_posts else []
+			for k in range(n):
+				var pp: Vector3 = Vector3.INF
+				var ff: Vector3 = face
+				if not exits.is_empty() and (u1 == "spearman" or u1 == "archer"):
+					var gp: Array = _gate_post(u1, k, exits)
+					pp = gp[0]
+					ff = gp[1]
+				if pp.x == INF and (u1 == "spearman" or u1 == "archer"):
+					pp = red.perimeter_post(castle, u1, k, n)
+				if pp.x == INF:
+					pp = _screen_post(castle, u1, k, n)
+				posts.append(pp)
+				faces.append(ff)
+			var pairs: Array = []
+			for a in range(n):
+				var t0: Vector3 = (group[a] as Dictionary)["target"]
+				for b in range(n):
+					var pb: Vector3 = posts[b]
+					pairs.append([Vector2(t0.x - pb.x, t0.z - pb.z).length_squared(), a, b])
+			pairs.sort_custom(func(x, y): return float(x[0]) < float(y[0]))
+			var sq_done: Dictionary = {}
+			var post_done: Dictionary = {}
+			for e in pairs:
+				if sq_done.has(e[1]) or post_done.has(e[2]):
+					continue
+				sq_done[e[1]] = true
+				post_done[e[2]] = true
+				_set_role(group[int(e[1])] as Dictionary, ROLE_GUARD, posts[int(e[2])], faces[int(e[2])])
+		return
 	var idx: Dictionary = {}
 	for s in home:
 		var sq: Dictionary = s
@@ -2439,7 +3064,12 @@ func _squad_cols(uid: String, size: int) -> int:
 
 ## Ширина отряда рода `uid` по фронту, метры (по полному штату)
 func _squad_width(uid: String) -> float:
-	return float(_squad_cols(uid, _UCfg.squad_size(uid))) * SQUAD_SPACING
+	return float(_squad_cols(uid, _UCfg.squad_size(uid))) * _squad_spacing(uid)
+
+## Строевой интервал рода: пехотный × широкий фронт рода (ТЗ 11.11.2026 —
+## всадники, двуручники, катапульты красного тоже стоят шире)
+func _squad_spacing(uid: String) -> float:
+	return SQUAD_SPACING * _UCfg.formation_spacing_mult(uid)
 
 ## Шаг между соседними отрядами ЭТОГО рода: ширина отряда плюс просвет
 func _screen_step_for(uid: String) -> float:
@@ -2538,7 +3168,8 @@ func _guard_post(castle: Castle, idx: int, guard_count: int = 0) -> Vector3:
 		return Vector3.ZERO
 	var total: int = guard_count
 	if total <= 0:
-		total = _AICfg.combat_types().size() * _AICfg.HOME_GUARD_PER_TYPE
+		for ct in _AICfg.combat_types():
+			total += _AICfg.home_guard(String(ct))
 	total = maxi(total, 3)
 	var ang: float = TAU * float(idx) / float(total) - TAU * 0.25
 	var c := castle.global_position
@@ -2584,6 +3215,78 @@ func _heading_to_castle(sq: Dictionary) -> bool:
 ##
 ## Vector3.ZERO означает «курс не задан, считай по обстановке» — так ходят
 ## полевые отряды, которым разворот вдоль чужой шеренги как раз нужен.
+## Гашение переизданий плана (ручка ai_reissue_damp)
+const AI_REISSUE_EPS_M := 8.0
+const AI_REISSUE_TURN_COS := 0.9      # ≈ 25°
+const AI_REISSUE_MIN_SEC := 8.0
+const AI_ROLE_DWELL_SEC := 10.0
+var reissue_damped: int = 0
+var order_skips: int = 0
+const AI_NUDGE_MIN_SEC := 6.0
+## Центр нового плана ближе стольких метров к прошлому выданному — тот же план
+const AI_SAME_PLAN_M := 3.0
+var same_plan_skips: int = 0
+var mission_skips: int = 0
+const AI_NUDGE_GIVEUP := 3
+const AI_NUDGE_SAME_M := 4.0
+const AI_NUDGE_PROGRESS_M := 2.0
+const AI_NUDGE_NEAR_M := 6.0
+var nudges_given_up: int = 0
+
+## Можно ли подтолкнуть отряд к точке плана сейчас (см. вызов в _command_squads)
+func _nudge_ok(sq: Dictionary, members: Array, center: Vector3) -> bool:
+	var cc: Vector3 = _squad_centroid(members)
+	var pt: Variant = sq.get("_nudge_pt")
+	var n: int = int(sq.get("_nudge_n", 0))
+	if pt == null or Vector2((pt as Vector3).x - center.x, (pt as Vector3).z - center.z).length() > AI_NUDGE_SAME_M:
+		n = 0
+		sq["_nudge_near_n"] = 0
+	else:
+		# Центр продвинулся к точке с прошлого подталкивания — серия не растёт
+		var last_c: Vector3 = sq.get("_nudge_c", cc)
+		var d_now: float = Vector2(cc.x - center.x, cc.z - center.z).length()
+		var d_was: float = Vector2(last_c.x - center.x, last_c.z - center.z).length()
+		if d_was - d_now >= AI_NUDGE_PROGRESS_M:
+			n = maxi(n - 1, 0)
+		# Сдаётся только застрявший в пути (центр дальше AI_NUDGE_NEAR_M):
+		# отряд у места дособирает кирпич подталкиваниями с ровным остыванием
+		# (qa_red_tactics B3 — разброс 4.8 м, когда сдавался и он)
+		# У места — как раньше, без остывания: спам давали застрявшие в пути
+		if d_now <= AI_NUDGE_NEAR_M:
+			# ── У МЕСТА — ТОЖЕ С ОСТЫВАНИЕМ (ТЗ 13.11.2026, ai_settle_sleep) ──
+			# «Отряд пришёл и перестраивается на месте каждую секунду»: у точки
+			# подталкивание шло каждый такт ИИ (2 с) без остывания — весь план
+			# заново, места по положению (_slot_order) перетасовывались. Теперь
+			# 6 → 12 → 24 → 48 с между подталкиваниями в ту же точку: кирпич
+			# дособирается первыми (qa_red_tactics B3), дальше отряд спит
+			if _OptEA.ai_settle_sleep:
+				var nn: int = int(sq.get("_nudge_near_n", 0))
+				var cdn: float = AI_NUDGE_MIN_SEC * float(1 << mini(nn, 3))
+				if nn > 0 and clock - float(sq.get("_nudge_at", -1e9)) < cdn:
+					return false
+				sq["_nudge_near_n"] = nn + 1
+				sq["_nudge_n"] = 0
+				sq["_nudge_at"] = clock
+				sq["_nudge_pt"] = center
+				sq["_nudge_c"] = cc
+				return true
+			sq["_nudge_n"] = 0
+			sq["_nudge_at"] = clock
+			return true
+		if n >= AI_NUDGE_GIVEUP:
+			return false
+		var cd: float = AI_NUDGE_MIN_SEC * float(1 << mini(n, 3))
+		if clock - float(sq.get("_nudge_at", -1e9)) < cd:
+			return false
+	n = mini(n + 1, AI_NUDGE_GIVEUP)
+	if n >= AI_NUDGE_GIVEUP:
+		nudges_given_up += 1
+	sq["_nudge_n"] = n
+	sq["_nudge_pt"] = center
+	sq["_nudge_c"] = cc
+	sq["_nudge_at"] = clock
+	return true
+
 func _set_role(sq: Dictionary, role: String, target: Vector3,
 		face: Vector3 = Vector3.ZERO) -> void:
 	if role != ROLE_RETREAT and _retreat_locked(sq):
@@ -2594,8 +3297,45 @@ func _set_role(sq: Dictionary, role: String, target: Vector3,
 	var old_face: Vector3 = sq.get("face", Vector3.ZERO)
 	var turned: bool = old_face.length_squared() > 1e-6 \
 		and face.length_squared() > 1e-6 and old_face.dot(face) < 0.97
+	var role_changed: bool = String(sq["role"]) != role
+	# ── ГАШЕНИЕ ПЕРЕИЗДАНИЙ (ТЗ 04.11.2026, ручка ai_reissue_damp) ─────────
+	# Зонд qa_order_spam: точка плана той же роли считается каждый такт от
+	# ДВИЖУЩИХСЯ вещей (центр волны, ближайший боец игрока, место последней
+	# потери, «ждать остальных» — центр самого отряда), и любой сдвиг > 2 м
+	# или поворот курса на 14° переиздавал приказ ВСЕМУ отряду раз в 2 с:
+	# штурм — 1290 приказов в минуту и 280 возвратов A→B→A, отряд скакал между
+	# «штурмом» и «рудником». Теперь та же роль переиздаётся, только если
+	# точка ушла дальше AI_REISSUE_EPS_M (или курс — дальше AI_REISSUE_TURN_COS),
+	# и не чаще AI_REISSUE_MIN_SEC; смена роли держится AI_ROLE_DWELL_SEC
+	# (отход — сразу). План, оставленный прежним, отряд просто дописывает.
+	# ГАСИТСЯ ТОЛЬКО КАЧАНИЕ: возврат к ПРЕДЫДУЩЕЙ роли (A→B→A) раньше
+	# AI_ROLE_DWELL_SEC и возврат к ПРЕДЫДУЩЕЙ точке раньше AI_REISSUE_MIN_SEC.
+	# Новая роль и новая дальняя точка — сразу: это новый план (смена тактики,
+	# пост), его задержка ломала расстановку (qa_ai 5-7)
+	if _OptEA.ai_reissue_damp and String(sq["role"]) != "" and role != ROLE_RETREAT:
+		var since: float = float(sq.get("_issued_at", -1e9))
+		if role_changed:
+			if String(sq["role"]) != ROLE_RETREAT and String(sq.get("_prev_role", "")) == role \
+					and clock - float(sq.get("_role_at", -1e9)) < AI_ROLE_DWELL_SEC:
+				reissue_damped += 1
+				return
+		elif moved or turned:
+			var far: bool = (sq["target"] as Vector3).distance_to(target) > AI_REISSUE_EPS_M
+			var swung: bool = old_face.length_squared() > 1e-6 and face.length_squared() > 1e-6 \
+				and old_face.dot(face) < AI_REISSUE_TURN_COS
+			var ptv: Variant = sq.get("_prev_target")
+			var back: bool = ptv != null and (ptv as Vector3).distance_to(target) < AI_REISSUE_EPS_M * 0.6
+			if (not far and not swung) or (back and clock - since < AI_REISSUE_MIN_SEC):
+				reissue_damped += 1
+				return
 	sq["face"] = face
-	if String(sq["role"]) != role or moved or turned:
+	if role_changed or moved or turned:
+		sq["_fresh_why"] = "смена роли" if role_changed else ("сдвиг точки" if moved else "поворот курса")
+		if role_changed:
+			sq["_role_at"] = clock
+			sq["_prev_role"] = String(sq["role"])
+		sq["_prev_target"] = sq["target"]
+		sq["_issued_at"] = clock
 		sq["role"]   = role
 		sq["target"] = target
 		sq["issued"] = false
@@ -2630,13 +3370,18 @@ func _tactical_overrides(castle: Castle) -> void:
 		var sq: Dictionary = s
 		if (sq["members"] as Array).is_empty():
 			continue
+		var _tt: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
 		if _try_retreat(sq, castle):
+			if _OptEA.sys_meter: _OptEA.sys_add("ai_t_retreat", Time.get_ticks_usec() - _tt)
 			continue
+		if _OptEA.sys_meter: _OptEA.sys_add("ai_t_retreat", Time.get_ticks_usec() - _tt); _tt = Time.get_ticks_usec()
 		match String(sq["type"]):
 			"archer":
 				_try_kite(sq)
+				if _OptEA.sys_meter: _OptEA.sys_add("ai_t_kite", Time.get_ticks_usec() - _tt)
 			"warrior":
 				_try_flank(sq)
+				if _OptEA.sys_meter: _OptEA.sys_add("ai_t_flank", Time.get_ticks_usec() - _tt)
 
 ## Боеспособность отряда: живое здоровье против здоровья того же отряда В ЕГО
 ## ЛУЧШЕМ СОСТАВЕ (sq["peak"] — наибольшая численность, которой он достигал).
@@ -2979,22 +3724,47 @@ var _order_queue: Array = []
 var _order_at: int = 0
 
 const ORDER_BUDGET_MEMBERS := 200
+## ── БЮДЖЕТ РАЗДАЧИ ПО ВРЕМЕНИ, С ВОЗОБНОВЛЕНИЕМ ВНУТРИ ОТРЯДА (ТЗ 03.11.2026,
+## пятое письмо: «падает FPS, когда нападают толпой») ─────────────────────────
+## Зонд qa_log_1103/Probe (sys=1): первая порция раздачи — 20-64 мс в ОДНОМ
+## кадре раз в такт размышления (2 с). Бюджет в 200 бойцов считался по
+## отрядам целиком (план в 60 бойцов выдавался весь), а приказ бойцу стоит
+## 0.1-0.25 мс (будит, стойка, цель отряда, дорога) — до 260 приказов за кадр.
+## Теперь кадр отдаёт раздаче не больше ORDER_BUDGET_USEC, план отряда
+## продолжается со следующего бойца в следующем кадре (раскладка мест
+## посчитана один раз и лежит в плане). Ручка perf_config.ai_order_time_budget
+const ORDER_BUDGET_USEC := 2000
+static var order_frames_split: int = 0     # стендам: сколько раз план разрезан
 
 ## Разобрать очередь приказов. Зовётся КАЖДЫЙ кадр из _process
 func _drain_orders() -> void:
 	if _order_at >= _order_queue.size():
 		return
-	var left: int = ORDER_BUDGET_MEMBERS
-	while _order_at < _order_queue.size() and left > 0:
-		var plan: Dictionary = _order_queue[_order_at]
-		_order_at += 1
-		left -= _issue_plan(plan)
+	if _OptEA.ai_order_time_budget:
+		var deadline: int = Time.get_ticks_usec() + ORDER_BUDGET_USEC
+		while _order_at < _order_queue.size():
+			var plan_t: Dictionary = _order_queue[_order_at]
+			if not _issue_plan(plan_t, deadline):
+				order_frames_split += 1
+				break
+			_order_at += 1
+			if Time.get_ticks_usec() >= deadline:
+				break
+	else:
+		var left: int = ORDER_BUDGET_MEMBERS
+		while _order_at < _order_queue.size() and left > 0:
+			var plan: Dictionary = _order_queue[_order_at]
+			_order_at += 1
+			_issue_plan(plan)
+			left -= maxi((plan["members"] as Array).size(), 1)
 	if _order_at >= _order_queue.size():
 		_order_queue.clear()
 		_order_at = 0
 
 func _apply_orders() -> void:
+	var _to: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
 	_tactical_overrides(_find_castle())
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_tactical", Time.get_ticks_usec() - _to)
 	# Недоразобранный план прошлого такта выбрасывается целиком: обстановка
 	# пересчитана, и выдавать поверх неё вчерашние приказы было бы хуже, чем
 	# не выдать вовсе
@@ -3032,6 +3802,7 @@ func _apply_orders() -> void:
 		# ради чего его и строили. Поэтому с поста снимаются ТОЛЬКО рыцари —
 		# это и есть манёвр флангами; копейщики держат стену, лучники бьют
 		# из-за неё, не сходя с места
+		var _th: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
 		var threat: Node3D = null
 		if _AICfg.AI_COUNTER_ATTACK and _may_counter_attack(sq):
 			var anchor: Vector3 = _squad_centroid(members)
@@ -3068,6 +3839,7 @@ func _apply_orders() -> void:
 		# им стойка АТАКА нужна, чтобы по прибытии сразу вступить в бой
 		if role == ROLE_FLANK:
 			stance = _UCfg.STANCE_ATTACK
+		if _OptEA.sys_meter: _OptEA.sys_add("ai_threat", Time.get_ticks_usec() - _th)
 		var center: Vector3 = sq["target"]
 		# ── КУРС БЕРЁТСЯ ИЗ ПЛАНА, ЕСЛИ ОН ТАМ ЕСТЬ ─────────────────────────
 		# Гарнизону, заслону и последнему рубежу курс задаёт планировщик и
@@ -3086,6 +3858,8 @@ func _apply_orders() -> void:
 		var ranks: int = red.ranks_for(sq, uid, members)
 		var cols: int = _squad_cols(uid, members.size()) if ranks <= 0 \
 			else maxi(1, int(ceil(float(members.size()) / float(ranks))))
+		# Интервал рода (широкий фронт конницы/двуручников/катапульт, ТЗ 11.11.2026)
+		var sp: float = _squad_spacing(uid)
 		# ── ЦЕНТР СТРОЯ — НЕ БЛИЖЕ ПОЛУРАЗМЕРА К КРОМКЕ (ТЗ 25.09.2026) ─────
 		# Точку роли планировщик уже провёл через land_target, но тот зажимает
 		# ЦЕНТР, а слоты от центра расходятся на полширины и всю глубину:
@@ -3096,7 +3870,27 @@ func _apply_orders() -> void:
 		# которому строятся слоты, — одно место на все роли
 		var rows_est: int = maxi(1, int(ceil(float(members.size()) / float(cols))))
 		center = GameManager.squad_inside(center,
-			float(cols) * SQUAD_SPACING * 0.5, float(rows_est) * SQUAD_SPACING * 0.5)
+			float(cols) * sp * 0.5, float(rows_est) * sp * 0.5)
+		# ── И НЕ В ЛЕСУ ВСЕМ СТРОЕМ (ТЗ 03.11.2026, пятое письмо) ────────────
+		# Шеренги, легшие в лесной язык у прохода к базе игрока, давали цикл
+		# «вызволение → сдача → переиздание» (см. GameManager.squad_fit_open)
+		if _OptEA.ai_fit_forest:
+			var _tf: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
+			var crs_fit: Vector3 = course if course_frozen else _order_course(members, center)
+			# Кэш на отряд (ТЗ 04.11.2026, FPS): вписывание — до 31 проверки
+			# полосы строя, а центр стоящего отряда от такта к такту тот же —
+			# 8-9 мс на кадр планировщика (зонд qa_campaign/Long, sys_meter)
+			var fit_key: Vector4 = Vector4(snappedf(center.x, 0.5), snappedf(center.z, 0.5),
+				snappedf(atan2(crs_fit.x, crs_fit.z), 0.1), float(cols * 1000 + rows_est))
+			var fk_v: Variant = sq.get("_fit_key")
+			if _OptEA.ai_fit_cache and fk_v != null and (fk_v as Vector4) == fit_key:
+				center = sq["_fit_out"]
+			else:
+				center = GameManager.squad_fit_open(center, crs_fit,
+					float(cols) * sp * 0.5, float(rows_est) * sp)
+				sq["_fit_key"] = fit_key
+				sq["_fit_out"] = center
+			if _OptEA.sys_meter: _OptEA.sys_add("ai_fit", Time.get_ticks_usec() - _tf)
 		var recon_run: bool = role == ROLE_RAID and bool(sq.get("recon", false)) and not regroup
 		if recon_run:
 			threat = null            # разведчик не ввязывается в бой
@@ -3131,9 +3925,27 @@ func _apply_orders() -> void:
 		# стоит — не трогаем вовсе; развалили (расталкивание, толчок конницы,
 		# проход своих) — переиздаём. Проверка это арифметика по уже собранным
 		# числам, без единого обращения к дереву сцены
+		# ── ОТРЯД СТОИТ У ТОЧКИ ПЛАНА — НЕ ТРОГАТЬ (ТЗ 02.11.2026) ──────────
+		# «Перетасовка»: раскладка мест ИИ (i % cols) и разметка смыкания рядов
+		# (squad_close_ranks) — РАЗНЫЕ. Смыкание переставляло бойцов на свои
+		# места, ИИ видел «строй съехал» (_posts_intact / бездельники) и слал
+		# command_move на свои, смыкание снова собирало по-своему — зонд
+		# 30-й минуты: отряд 225 за 180 с получил 648 приказов ИИ и 423
+		# смыкания. Свойство здесь одно: все стоят и середина отряда у точки
+		# плана — значит, план исполнен, как бы ни легли шеренги
+		# Держащим пост (holds) это не нужно: их строй судит _posts_intact по
+		# стабильной раскладке (_slot_order) — и он же собирает разброс кирпичом
+		# (qa_red_tactics B3: «середина у точки» пропускала рассыпанный отряд)
+		var _tp: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
+		if _OptEA.ai_settled_hold and not need_issue and threat == null and not holds \
+				and not recon_run and _squad_settled(members, center, cols, holds, sp):
+			if _OptEA.sys_meter: _OptEA.sys_add("ai_posts", Time.get_ticks_usec() - _tp)
+			continue
 		if not need_issue and holds and threat == null and course_frozen:
-			if _posts_intact(members, center, course, cols):
+			if _posts_intact(members, center, course, cols, sp):
+				if _OptEA.sys_meter: _OptEA.sys_add("ai_posts", Time.get_ticks_usec() - _tp)
 				continue
+		if _OptEA.sys_meter: _OptEA.sys_add("ai_posts", Time.get_ticks_usec() - _tp)
 		if not need_issue:
 			# Приказ уже отдан: подтолкнуть только тех, кто встал без дела.
 			#
@@ -3157,6 +3969,35 @@ func _apply_orders() -> void:
 					idle += 1
 			if idle * 2 < members.size():
 				continue
+			# ── ПОДТАЛКИВАНИЕ С ОСТЫВАНИЕМ (ТЗ 04.11.2026, ручка ai_reissue_damp) ──
+			# Зонд qa_order_spam, 12-15-я минута: 71 подталкивание штурма «в ту
+			# же точку» за три минуты — по ~60 приказов каждое, 1445 в минуту.
+			# Отряд, упёршийся в лес или в своих, до точки не доходит, половина
+			# стоит — и каждый такт (2 с) весь отряд снова слали туда же.
+			# Теперь: не чаще AI_NUDGE_MIN_SEC, остывание удваивается с каждым
+			# подталкиванием в ту же точку без продвижения центра; после
+			# AI_NUDGE_GIVEUP таких — отряд считается вставшим до смены плана
+			if _OptEA.ai_reissue_damp and not _nudge_ok(sq, members, center):
+				reissue_damped += 1
+				continue
+		# ── ТОТ ЖЕ ПЛАН — НЕ ПЕРЕИЗДАВАТЬ (ТЗ 13.11.2026, ручка ai_mission_sticky) ──
+		# Зонд qa_red_scenarios/Probe: «новый план [сдвиг точки] (точка та же)» —
+		# точка роли ушла дальше AI_REISSUE_EPS_M (центр волны, жертва), но
+		# центр строя после squad_inside/вписывания в лес лёг туда же, куда и в
+		# прошлый раз: весь отряд получал тот же command_move (штурм — 89, заслон —
+		# 32 таких за 5 минут, по 30-60 приказов каждое). Смена роли, поворот
+		# курса, угроза и подталкивание идут прежним путём
+		var fw: String = String(sq.get("_fresh_why", ""))
+		if _OptEA.ai_mission_sticky and need_issue and threat == null and fw == "сдвиг точки":
+			var ic: Variant = sq.get("_iss_c")
+			if ic != null and String(sq.get("_iss_role", "")) == role \
+					and Vector2(center.x - (ic as Vector3).x, center.z - (ic as Vector3).z).length() < AI_SAME_PLAN_M:
+				sq["issued"] = true
+				sq["_fresh_why"] = ""
+				same_plan_skips += 1
+				continue
+		sq["_iss_c"] = center
+		sq["_iss_role"] = role
 		sq["issued"] = true
 		# ── РОВНЫЕ ШЕРЕНГИ: КОЛОНКИ ВЫВОДЯТСЯ ИЗ ЧИСЛА ШЕРЕНГ ───────────────
 		# Здесь была жёсткая шестёрка колонок на всех. Отряд копейщиков в 20
@@ -3185,6 +4026,7 @@ func _apply_orders() -> void:
 		# главный источник расползания). Один приказ на отряд разворачивается по
 		# составу противника сам — этим занимается GameManager.squad_pick_member
 		# внутри command_attack, и делает он это равномерно, а не «кто ближе».
+		var _tq: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
 		var anchor: Vector3 = _squad_centroid(members)
 		var squad_prey: Node3D = null
 		if role == ROLE_FLANK and flank_close:
@@ -3212,41 +4054,118 @@ func _apply_orders() -> void:
 			squad_prey = _nearest_player_target(anchor, _AICfg.DEFENSE_ENGAGE_RADIUS)
 		elif not holds and role != ROLE_KITE and role != ROLE_PATROL:
 			squad_prey = _nearest_player_target(anchor, 24.0)
+		# Цель от штаба красных (ArmyHQ) — поверх выбора «ближайший»
+		if _OptEA.red_hq and role != ROLE_KITE:
+			var hq_p: Node3D = _red_hq_prey(sq, anchor)
+			if hq_p != null:
+				squad_prey = hq_p
+		if _OptEA.sys_meter: _OptEA.sys_add("ai_prey", Time.get_ticks_usec() - _tq)
+		if _OptEA.cmd_meter:
+			_meter_plan(sq, role, center, need_issue)
+		sq["_fresh_why"] = ""
 		# Решение принято — раздача уходит в очередь (см. _drain_orders)
 		_order_queue.append({
 			"members": members, "role": role, "stance": stance,
-			"center": center, "course": course, "cols": cols,
+			"center": center, "course": course, "cols": cols, "sp": sp,
 			"prey": squad_prey, "threat": threat, "holds": holds,
 			"flank_close": flank_close, "run": recon_run,
 		})
 	# Первую порцию выдаём сразу, в этом же кадре: отряды, попавшие в начало
 	# очереди, не должны ждать следующего кадра без причины
+	var _td: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
 	_drain_orders()
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_drain", Time.get_ticks_usec() - _td)
 
 ## Разослать один готовый план бойцам. Возвращает, скольким выдано (бюджет
 ## считается в бойцах, а не в отрядах: отряды бывают и по одному человеку, и по
 ## полсотни)
-func _issue_plan(plan: Dictionary) -> int:
+## Зонд качания плана (cmd_meter): переизданий, возвратов A→B→A, причины
+var plan_issues: int = 0
+var plan_flips: int = 0
+var plan_why: Dictionary = {}
+
+func _meter_plan(sq: Dictionary, role: String, center: Vector3, fresh: bool) -> void:
+	plan_issues += 1
+	var h: Array = sq.get("_mh", [])
+	var key: String = "%s %s" % [role, "новый план" if fresh else "подталкивание"]
+	if fresh:
+		var fwm: String = String(sq.get("_fresh_why", ""))
+		key += " [%s]" % ("без метки" if fwm == "" else fwm)
+	if h.size() >= 1:
+		var last: Vector3 = (h[h.size() - 1] as Array)[0]
+		var dl: float = Vector2(center.x - last.x, center.z - last.z).length()
+		key += " (точка %s)" % ("та же" if dl < 3.0 else "сдвиг %d м" % int(dl / 10.0 * 10.0) if dl < 30.0 else "сдвиг 30+ м")
+		key += " роль была %s" % String((h[h.size() - 1] as Array)[1])
+		if h.size() >= 2:
+			var prev: Vector3 = (h[h.size() - 2] as Array)[0]
+			if dl > 10.0 and Vector2(center.x - prev.x, center.z - prev.z).length() < 5.0:
+				plan_flips += 1
+				key += " ВОЗВРАТ"
+	if not fresh:
+		var cc: Vector3 = _squad_centroid(sq["members"])
+		var dc: float = Vector2(cc.x - center.x, cc.z - center.z).length()
+		var nav_ok: bool = GameManager.is_passable(center.x, center.z)
+		var idle := 0
+		for m in sq["members"]:
+			if is_instance_valid(m) and (m as Unit).state == Unit.State.IDLE:
+				idle += 1
+		var k2: String = "   толчок: середина от точки %s, точка %s, стоят %d/%d, ед. %s" % [
+			"<5 м" if dc < 5.0 else ("<20 м" if dc < 20.0 else ("<50 м" if dc < 50.0 else "50+ м")),
+			"проходима" if nav_ok else "НЕПРОХОДИМА", idle, (sq["members"] as Array).size(),
+			str(int(sq.get("sid", -1)) if sq.has("sid") else _sid_of(sq))]
+		plan_why[k2] = int(plan_why.get(k2, 0)) + 1
+	plan_why[key] = int(plan_why.get(key, 0)) + 1
+	h.append([center, role])
+	if h.size() > 3:
+		h.pop_front()
+	sq["_mh"] = h
+
+## Зонд перетасовки (cmd_meter): стоящие, получившие место в строю, и путь до него
+var plan_idle_n: int = 0
+var plan_idle_m: float = 0.0
+var plan_idle_far: int = 0
+
+## true — план выдан целиком; false — кончилось время кадра (deadline > 0),
+## продолжение со следующего бойца (plan["_i"]) в следующем кадре
+func _issue_plan(plan: Dictionary, deadline: int = 0) -> bool:
 	var members: Array = plan["members"]
 	var role: String = plan["role"]
 	# Зонд BigStand: источник приказов — красный ИИ (метку снимает физтик)
-	if _OptEA.cmd_meter: _OptEA.cmd_src = "red_ai"
+	if _OptEA.cmd_meter: _OptEA.cmd_src = "red:" + String(plan["role"])
 	var stance: String = plan["stance"]
 	var center: Vector3 = plan["center"]
 	var course: Vector3 = plan["course"]
 	var cols: int = plan["cols"]
+	var sp: float = float(plan.get("sp", SQUAD_SPACING))
 	var prey = plan["prey"]
 	var threat = plan["threat"]
 	var holds: bool = plan["holds"]
 	var flank_close: bool = plan["flank_close"]
 	var run: bool = bool(plan.get("run", false))
-	# Цель могли убить, пока план ждал своей очереди
-	if prey != null and not is_instance_valid(prey):
+	# Цель могли убить, пока план ждал своей очереди. Проверка БЕЗ «!= null»:
+	# освобождённый объект в Variant равен null, и «prey != null and not
+	# is_instance_valid(prey)» пропускал мёртвую цель в command_attack —
+	# SCRIPT ERROR в редакторе, 0xc0000005 в .exe (qa_mega_battle, 03.11:
+	# план, разрезанный бюджетом времени, ждёт кадр — и цель гибнет)
+	if not is_instance_valid(prey):
 		prey = null
-	if threat != null and not is_instance_valid(threat):
+	if not is_instance_valid(threat):
 		threat = null
-	var done := 0
-	for i in range(members.size()):
+	# Места — по положению, а не по номеру в списке (ТЗ 02.11.2026, см. _slot_order).
+	# Раскладка считается ОДИН раз на план: продолжение в следующем кадре
+	# обязано раздавать по той же (номер места = номер в этом списке)
+	var start: int = int(plan.get("_i", 0))
+	if plan.has("_m"):
+		members = plan["_m"]
+	else:
+		if _OptEA.ai_slot_stable:
+			members = _slot_order(members, center, course, cols)
+		plan["_m"] = members
+	for i in range(start, members.size()):
+		if deadline > 0 and i > start and (i - start) % 4 == 0 \
+				and Time.get_ticks_usec() >= deadline:
+			plan["_i"] = i
+			return false
 		# ПРОВЕРКА ДО ПРИВЕДЕНИЯ ТИПА, А НЕ ПОСЛЕ. `x as Unit` на освобождённом
 		# объекте не возвращает null — он БРОСАЕТ «Trying to cast a freed
 		# object», то есть страховка ниже физически не могла сработать. Здесь
@@ -3258,11 +4177,18 @@ func _issue_plan(plan: Dictionary) -> int:
 		var u := members[i] as Unit
 		if u == null or u.is_dead():
 			continue
-		done += 1
 		if u.stance != stance:
 			u.set_stance(stance)
 		var col: int = i % cols
 		var row: int = i / cols
+		if _OptEA.cmd_meter and u.state == Unit.State.IDLE and holds and threat == null:
+			var sl: Vector3 = _slot_at(center, course,
+				(float(col) - float(cols - 1) * 0.5) * sp, float(row) * sp)
+			var dd: float = Vector2(sl.x - u.global_position.x, sl.z - u.global_position.z).length()
+			plan_idle_n += 1
+			plan_idle_m += dd
+			if dd > 2.0:
+				plan_idle_far += 1
 		# ── МЕСТО В СТРОЮ ПОВОРАЧИВАЕТСЯ ВМЕСТЕ СО СТРОЕМ ───────────────────
 		# Здесь смещения складывались прямо по мировым осям: off_x по X, off_z
 		# по Z. То есть отряд ВСЕГДА строился решёткой «по горизонтали и
@@ -3273,8 +4199,8 @@ func _issue_plan(plan: Dictionary) -> int:
 		# Теперь смещения раскладываются по осям самого строя: поперёк — вдоль
 		# шеренги (right), вглубь — НАЗАД от неё (-course), чтобы нулевая
 		# шеренга оставалась передней
-		var off_x: float = (float(col) - float(cols - 1) * 0.5) * SQUAD_SPACING
-		var off_z: float = float(row) * SQUAD_SPACING
+		var off_x: float = (float(col) - float(cols - 1) * 0.5) * sp
+		var off_z: float = float(row) * sp
 		u.formation_row = row
 		if role == ROLE_FLANK:
 			# ОБХОД. Пока далеко — БЕГОМ мимо чужого строя: бегущий отряд не
@@ -3297,7 +4223,9 @@ func _issue_plan(plan: Dictionary) -> int:
 				course, false, false, true)
 		elif threat != null:
 			# ПРОТИВНИК В ЗОНЕ — ДЕРЁМСЯ ВСЕЙ СЕКЦИЕЙ, ОДНОЙ ЦЕЛЬЮ НА ОТРЯД
-			u.command_attack(prey if prey != null else threat, true, true)
+			var tg: Node3D = prey if prey != null else threat
+			if not _busy_with(u, tg):
+				u.command_attack(tg, true, true)
 		elif holds:
 			# Вокруг тихо: гарнизон и заслон встают на пост и держат его
 			_hold_at(u, _slot_at(center, course, off_x, off_z), course)
@@ -3305,10 +4233,48 @@ func _issue_plan(plan: Dictionary) -> int:
 			# Патруль обходит свою дугу; в бой втягивается авто-агро
 			u.command_move(_slot_at(center, course, off_x, off_z), true, course)
 		elif prey != null:
-			u.command_attack(prey, true, true)
+			if not _busy_with(u, prey):
+				u.command_attack(prey, true, true)
 		else:
 			_hold_at(u, _slot_at(center, course, off_x, off_z), course)
-	return maxi(done, 1)
+	plan["_i"] = members.size()
+	# ── РАЗМЕТКА ОТРЯДА = МЕСТА ПЛАНА ИИ (ТЗ 13.11.2026, аудит, ai_write_slots) ─
+	# ИИ ставил бойцов на СВОИ места, а смыкание рядов GameManager
+	# (_sweep_reform → squad_close_ranks) судило строй по СВОЕЙ разметке,
+	# достроенной «где стоят»: смыкание переставляло бойцов, _posts_intact
+	# видело «съехал» и переиздавало план, и так по кругу (разд. 10 ТЗ 13.11,
+	# «второстепенный источник»). Теперь места плана пишутся в разметку
+	# реестра — у обоих одна правда. Только для постов и марша без цели
+	# (атака/обход/кайт/разведка строят не по разметке) и отряда-одного-знамени
+	if _OptEA.ai_write_slots and threat == null and not run and role != ROLE_FLANK \
+			and role != ROLE_KITE and (holds or prey == null):
+		_write_plan_slots(members, center, course, cols, sp)
+	return true
+
+## Места плана → разметка отряда реестра (squad_set_formation), если вся группа
+## ИИ — один отряд реестра; порядок мест — тот же, что у раздачи
+func _write_plan_slots(members: Array, center: Vector3, course: Vector3, cols: int, sp: float) -> void:
+	var sid: int = 0
+	var slots: Array = []
+	for i in range(members.size()):
+		if not is_instance_valid(members[i]):
+			continue
+		var u := members[i] as Unit
+		if u == null or u.is_dead():
+			continue
+		if sid == 0:
+			sid = u.squad_id
+		elif u.squad_id != sid:
+			return
+		var col: int = i % cols
+		var row: int = i / cols
+		slots.append(_slot_at(center, course, (float(col) - float(cols - 1) * 0.5) * sp, float(row) * sp))
+	if sid <= 0 or slots.is_empty():
+		return
+	GameManager.squad_set_formation(sid, slots, course, false)
+	plan_slots_written += 1
+
+var plan_slots_written: int = 0
 
 ## ── ПРИКАЗ «СТОЙ, ГДЕ СТОИШЬ» НЕ ОТДАЁТСЯ ПОВТОРНО ─────────────────────────
 ## Такт размышления идёт раз в THINK_INTERVAL (2 с), и гарнизон получал
@@ -3321,6 +4287,9 @@ func _issue_plan(plan: Dictionary) -> int:
 ## или сбитый с места получает его как прежде, иначе отряд перестал бы
 ## возвращаться на пост после стычки
 const HOLD_EPS := 0.35
+## Допуск «стоит на месте» шире допуска прибытия Unit.ARRIVE_RADIUS 0.48
+## (ТЗ 13.11.2026): прибывший и притёртый соседями боец приказа не получает
+const HOLD_EPS_SLEEP := 0.7
 
 ## ── СТОИТ ЛИ ОТРЯД ПО СВОИМ МЕСТАМ ────────────────────────────────────────
 ## Ответ на единственный вопрос заморозки: изменилось ли хоть что-нибудь с
@@ -3337,11 +4306,13 @@ const POST_DRIFT := 1.6
 const POST_DRIFT_FRACTION := 0.2
 
 func _posts_intact(members: Array, center: Vector3, course: Vector3,
-		cols: int) -> bool:
+		cols: int, sp: float = SQUAD_SPACING) -> bool:
 	var right := Vector3(-course.z, 0.0, course.x)
 	var live := 0
 	var drift := 0
 	var lim: float = POST_DRIFT * POST_DRIFT
+	if _OptEA.ai_slot_stable:
+		members = _slot_order(members, center, course, cols)
 	for i in range(members.size()):
 		if not is_instance_valid(members[i]):
 			continue
@@ -3355,24 +4326,120 @@ func _posts_intact(members: Array, center: Vector3, course: Vector3,
 		live += 1
 		var col: int = i % cols
 		var row: int = i / cols
-		var off_x: float = (float(col) - float(cols - 1) * 0.5) * SQUAD_SPACING
-		var off_z: float = float(row) * SQUAD_SPACING
+		var off_x: float = (float(col) - float(cols - 1) * 0.5) * sp
+		var off_z: float = float(row) * sp
 		var slot: Vector3 = center + right * off_x - course * off_z
 		var dx: float = u.global_position.x - slot.x
 		var dz: float = u.global_position.z - slot.z
+		if dx * dx + dz * dz > lim and _OptEA.ai_fit_forest:
+			# Съехал по сырой разметке — сверка по той же проекции из леса,
+			# что у раздачи (_slot_at); проба только у «съехавших»
+			slot = GameManager.slot_open(slot)
+			dx = u.global_position.x - slot.x
+			dz = u.global_position.z - slot.z
 		if dx * dx + dz * dz > lim:
 			drift += 1
 	if live == 0:
 		return true
 	return float(drift) < float(live) * POST_DRIFT_FRACTION
 
+## Запас к полуширине строя: середина отряда ближе — отряд «у точки»
+const SETTLE_PAD := 3.0
+
+## Стоит ли отряд у точки плана: никто не идёт и не дерётся, медиана — в
+## полуширине строя + SETTLE_PAD от центра. Не стоящий в обороне отряд ещё и
+## не видит врага в 24 м (иначе переиздание отдало бы ему цель)
+func _squad_settled(members: Array, center: Vector3, cols: int, holds: bool,
+		sp: float = SQUAD_SPACING) -> bool:
+	var live: Array = []
+	for m in members:
+		if not is_instance_valid(m):
+			continue
+		var u := m as Unit
+		if u == null or u.is_dead():
+			continue
+		if u.state != Unit.State.IDLE:
+			return false
+		live.append(u)
+	if live.is_empty():
+		return true
+	var c: Vector3 = GameManager._centroid_of(live)
+	var r: float = float(cols) * sp * 0.5 + SETTLE_PAD
+	if (c.x - center.x) * (c.x - center.x) + (c.z - center.z) * (c.z - center.z) > r * r:
+		return false
+	if not holds and _nearest_player_target(c, 24.0) != null:
+		return false
+	return true
+
+## ── МЕСТО В СТРОЮ — ПО ПОЛОЖЕНИЮ, А НЕ ПО НОМЕРУ (ТЗ 02.11.2026) ────────────
+## «Перетасовка»: место бойцу давал его номер в списке (i % cols, i / cols), а
+## список меняется — павшие выбывают, новобранцы и огрызки вливаются. Любая
+## смена сдвигала номера всех, кто дальше по списку, и на следующем переприказе
+## весь блок бежал меняться местами: со стороны — «выстроились и забегали
+## туда-сюда». Теперь живые раскладываются по шеренгам по глубине (ближе к
+## фронту — ряд раньше), внутри шеренги — слева направо: каждый идёт на место
+## рядом с тем, где стоит. Возвращает живых в порядке мест
+func _slot_order(members: Array, center: Vector3, course: Vector3, cols: int) -> Array:
+	var keyed: Array = []
+	var flat: bool = course.length_squared() < 0.0001
+	var right := Vector3(-course.z, 0.0, course.x)
+	for m in members:
+		if not is_instance_valid(m):
+			continue
+		var u := m as Unit
+		if u == null or u.is_dead():
+			continue
+		var d: Vector3 = u.global_position - center
+		var lat: float = d.x if flat else d.x * right.x + d.z * right.z
+		var dep: float = d.z if flat else -(d.x * course.x + d.z * course.z)
+		keyed.append([dep, lat, u])
+	keyed.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	var out: Array = []
+	var c: int = maxi(cols, 1)
+	var k := 0
+	while k < keyed.size():
+		var row: Array = keyed.slice(k, mini(k + c, keyed.size()))
+		row.sort_custom(func(a, b): return float(a[1]) < float(b[1]))
+		for e in row:
+			out.append(e[2])
+		k += c
+	return out
+
 func _hold_at(u: Unit, slot: Vector3, course: Vector3) -> void:
 	if u.state == Unit.State.IDLE:
 		var dx: float = u.global_position.x - slot.x
 		var dz: float = u.global_position.z - slot.z
-		if dx * dx + dz * dz <= HOLD_EPS * HOLD_EPS:
+		var he: float = HOLD_EPS_SLEEP if _OptEA.ai_settle_sleep else HOLD_EPS
+		if dx * dx + dz * dz <= he * he:
+			return
+	# Уже идёт ровно туда — повтор приказа только будит и перестраивает дорогу
+	if _OptEA.ai_reissue_damp and u.state == Unit.State.MOVING and u._march_pending:
+		var mx: float = u._march_target.x - slot.x
+		var mz: float = u._march_target.z - slot.z
+		if mx * mx + mz * mz <= HOLD_MOVING_EPS * HOLD_MOVING_EPS:
+			order_skips += 1
 			return
 	u.command_move(slot, false, course)
+
+## Идущему к месту новое место ближе стольких метров не выдаётся (ai_reissue_damp)
+const HOLD_MOVING_EPS := 1.5
+
+## Боец уже бьёт ТОТ ЖЕ отряд (или ту же постройку) — приказ атаки не повторять:
+## он снял бы выбранную жертву и перевёл бойца на «наименее обстрелянного»
+func _busy_with(u: Unit, t: Node3D) -> bool:
+	if not _OptEA.ai_reissue_damp or t == null or not is_instance_valid(t):
+		return false
+	var cur = u.attack_target
+	if cur == null or not is_instance_valid(cur):
+		return false
+	if cur == t:
+		order_skips += 1
+		return true
+	if cur is Unit and t is Unit and (cur as Unit).squad_id > 0 \
+			and (cur as Unit).squad_id == (t as Unit).squad_id and not (cur as Unit).is_dead():
+		order_skips += 1
+		return true
+	return false
 
 ## Центр масс всей полевой волны — от него считается курс боевого порядка
 func _field_centroid(field: Array) -> Vector3:
@@ -3413,10 +4480,17 @@ func _squad_centroid(members: Array) -> Vector3:
 ## передней. Пустой курс (отряд уже стоит в точке приказа) возвращает прежнюю
 ## раскладку по мировым осям — иначе строй схлопнулся бы в точку
 func _slot_at(center: Vector3, course: Vector3, off_x: float, off_z: float) -> Vector3:
+	var p: Vector3
 	if course.length_squared() < 0.0001:
-		return center + Vector3(off_x, 0.0, off_z)
-	var right := Vector3(-course.z, 0.0, course.x)
-	return center + right * off_x - course * off_z
+		p = center + Vector3(off_x, 0.0, off_z)
+	else:
+		var right := Vector3(-course.z, 0.0, course.x)
+		p = center + right * off_x - course * off_z
+	# Место в лесу — на ближайшую сушу (ТЗ 03.11.2026): одна функция и для
+	# раздачи, и для проверки «строй цел» — иначе они судили бы о разном
+	if _OptEA.ai_fit_forest:
+		p = GameManager.slot_open(p)
+	return p
 
 func _order_course(members: Array, center: Vector3) -> Vector3:
 	var centroid := Vector3.ZERO
@@ -3515,10 +4589,50 @@ func _enemy_front_normal(center: Vector3, from: Vector3) -> Vector3:
 # ЦЕЛИ И ЗАМЕРЫ ОБСТАНОВКИ
 # ─────────────────────────────────────────────────────────────────────────────
 func _find_castle() -> Castle:
+	if not _OptEA.ai_multi_castle:
+		for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
+			if is_instance_valid(b) and b is Castle and (b as Castle).is_stronghold():
+				return b as Castle
+		return null
+	# ── ГЛАВНАЯ — ПРЕЖНЯЯ, ПОКА ЖИВА (ТЗ 05.11.2026, п. 7) ──────────────────
+	# Крепостей у красного может быть две-три; «первая в группе» прыгала бы
+	# между ними. Пала главная — главной становится ближайшая живая к месту
+	# базы, и якорь охраны переезжает к ней (HomeGuard.rebase); «новую главную»
+	# _no_castle при живой второй не закладывает — сюда он просто не дойдёт.
+	# Правило 5: ссылка сырая (Variant), проверка — до приведения
+	var raw: Variant = _main_castle_ref
+	if raw != null and is_instance_valid(raw) and not (raw as Castle).is_dead():
+		return raw as Castle
+	var anchor: Vector3 = _home_pos if _home_pos != Vector3.ZERO else main.ENEMY_BASE_ANCHOR
+	var best: Castle = null
+	var bd := INF
 	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
-		if is_instance_valid(b) and b is Castle and (b as Castle).is_stronghold():
-			return b as Castle
-	return null
+		if not is_instance_valid(b) or not (b is Castle):
+			continue
+		var c := b as Castle
+		if not c.is_stronghold() or c.is_dead():
+			continue
+		var d: float = c.global_position.distance_squared_to(anchor)
+		if d < bd:
+			bd = d
+			best = c
+	if best == null:
+		return null
+	var moved: bool = _main_castle_had
+	_main_castle_had = true
+	_main_castle_ref = best
+	if moved:
+		main_castle_moves += 1
+		last_action += "|главная крепость — ближайшая живая"
+		var g: Variant = main.get("enemy_guard")
+		if g != null and is_instance_valid(g) and (g as Object).has_method("rebase"):
+			g.rebase(best)
+	return best
+
+## Главная крепость (сырая ссылка, см. _find_castle) и сколько раз она сменилась
+var _main_castle_ref: Variant = null
+var _main_castle_had: bool = false
+var main_castle_moves: int = 0
 
 ## Точка сбора «в поле». Берётся у Main методом, а не через константу класса:
 ## EnemyAI подключается в Main через preload, и обратная ссылка на класс Main

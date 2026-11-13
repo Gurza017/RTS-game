@@ -254,6 +254,10 @@ func _run() -> void:
 		var got := false
 		for _i in range(900):
 			await get_tree().physics_frame
+			# Рабочий на случайной карте может погибнуть от диких (правило 5:
+			# проверка на сырой ссылке) — иначе корутина падала молча (10.11.2026)
+			if not is_instance_valid(w):
+				break
 			if w.state == Unit.State.GATHERING or w.state == Unit.State.RETURNING:
 				got = true
 				break
@@ -261,6 +265,8 @@ func _run() -> void:
 		var worst_w := 0.0
 		for _i in range(120):
 			await get_tree().physics_frame
+			if not is_instance_valid(w):
+				break
 			var i2: int = w._soa
 			if i2 < 0:
 				continue
