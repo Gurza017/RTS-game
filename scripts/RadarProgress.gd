@@ -24,17 +24,42 @@ const DONE := Color(0.55, 0.85, 0.45, 0.30)  # лёгкая зелень на в
 const RING_W := 1.5
 const INSET := 1.5                    # отступ круга от кромки кнопки
 
+const _PerfR := preload("res://scripts/perf_config.gd")
+const _SQ_SHADER := preload("res://shaders/ui_square_radar.gdshader")
+
+## Квадратный размытый сектор (ТЗ 14.11.2026, п. 3/12, ручка radar_square):
+## слой-прямоугольник с шейдером, перед ним — свежая копия экрана (иначе
+## вторая кнопка панели размывала бы фон без своей иконки)
+var _sq: ColorRect = null
+var _sq_mat: ShaderMaterial = null
+
 ## Доля 0..1
 var progress: float = 0.0:
 	set(v):
 		var nv: float = clampf(v, 0.0, 1.0)
 		if absf(nv - progress) > 0.0005:
 			progress = nv
-			queue_redraw()
+			if _sq_mat != null:
+				_sq_mat.set_shader_parameter("progress", progress)
+			else:
+				queue_redraw()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if _PerfR.radar_square:
+		var bbc := BackBufferCopy.new()
+		bbc.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+		add_child(bbc)
+		_sq = ColorRect.new()
+		_sq.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_sq.color = Color.WHITE
+		_sq_mat = ShaderMaterial.new()
+		_sq_mat.shader = _SQ_SHADER
+		_sq_mat.set_shader_parameter("progress", progress)
+		_sq.material = _sq_mat
+		add_child(_sq)
+		_sq.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 ## Центр и радиус круга: вписан в короткую сторону прямоугольника
 func _circle() -> Array:
@@ -43,6 +68,8 @@ func _circle() -> Array:
 	return [c, r]
 
 func _draw() -> void:
+	if _sq_mat != null:
+		return
 	var cr: Array = _circle()
 	var c: Vector2 = cr[0]
 	var r: float = cr[1]

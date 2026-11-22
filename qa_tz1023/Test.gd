@@ -266,6 +266,7 @@ func _b_boxes() -> void:
 		var before: float = _foreign_share(men)
 		sm.select_units(men)
 		sm._issue_formation_move(spot + Vector3(0.0, 0.0, 26.0), false)
+		sm.order_queue_flush()      # очередь клика order_batch: посты читаются после раздачи
 		await pframes(3)
 		var ov: int = _post_overlaps(men)
 		var arrived := 0.0
@@ -331,6 +332,26 @@ func _c_group_layout() -> void:
 	sm._save_group(0)
 	var saved: Dictionary = sm._group_layouts[0]
 	verdict("C0 Ctrl+1 запомнил схему всех четырёх отрядов", saved.size() == 4, "%d" % saved.size())
+	# ── РАЗВОРОТ НАЗАД (ТЗ 16.11.2026): фланги не меняются местами ──────────
+	# Курс схемы +X, приказ — на −X. Жёсткий поворот на 180° отражал схему
+	# через центр: верхний рыцарь шёл вниз, нижний вверх. Теперь фланги
+	# остаются на своих сторонах, копейщики снова впереди лучников
+	sm._clear_selection()
+	sm._recall_group(0)
+	var back: Vector3 = spot + Vector3(-45, 0, 0)
+	var m0: int = sm.group_turn_mirrors
+	sm._issue_formation_move(back, false)
+	if sm.has_method("order_queue_flush"):
+		sm.order_queue_flush()
+	await pframes(3)
+	var bk1: Vector3 = _post_centre(k1) - back
+	var bk2: Vector3 = _post_centre(k2) - back
+	var bsp: Vector3 = _post_centre(sp) - back
+	var bar: Vector3 = _post_centre(ar) - back
+	verdict("C0б разворот назад: фланги на своих сторонах, копья впереди лучников",
+		bk1.z < -4.0 and bk2.z > 4.0 and bsp.x < bar.x - 2.0 and sm.group_turn_mirrors > m0,
+		"k1.z %.1f k2.z %.1f копья.x %.1f лучники.x %.1f зеркал %d" % [bk1.z, bk2.z, bsp.x, bar.x,
+			sm.group_turn_mirrors - m0])
 	# Приказ на север (курс −Z): «вперёд» схемы теперь −Z, фланги — по X
 	sm._clear_selection()
 	sm._recall_group(0)

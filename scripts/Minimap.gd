@@ -63,6 +63,9 @@ const C_GRASS := Color(0.29, 0.47, 0.21)
 const C_GRASS2 := Color(0.25, 0.42, 0.18)
 const C_ORC := Color(0.50, 0.30, 0.17)
 const C_ORC2 := Color(0.45, 0.26, 0.15)
+## Правый берег тёмной травой (ТЗ 14.11.2026, ручка perf_config.orc_dark_grass)
+const C_ORC_GRASS := Color(0.20, 0.38, 0.14)
+const C_ORC_GRASS2 := Color(0.17, 0.34, 0.12)
 const C_WATER := Color(0.20, 0.40, 0.66)
 const C_SAND := Color(0.66, 0.60, 0.40)
 const C_TREE := Color(0.13, 0.29, 0.12)
@@ -185,7 +188,10 @@ func _bake_rows(count: int) -> void:
 			var c: Color = C_GRASS if ((x / 6 + y / 6) & 1) == 0 else C_GRASS2
 			# Правый берег — выжженная земля зоны орды (Main.orc_biome, ТЗ 13.11.2026)
 			if has_biome and float(m.orc_biome(wx, wz)) > 0.5:
-				c = C_ORC if ((x / 6 + y / 6) & 1) == 0 else C_ORC2
+				if _Opt.orc_dark_grass:
+					c = C_ORC_GRASS if ((x / 6 + y / 6) & 1) == 0 else C_ORC_GRASS2
+				else:
+					c = C_ORC if ((x / 6 + y / 6) & 1) == 0 else C_ORC2
 			if has_water and m.is_water(wx, wz):
 				c = C_WATER
 			elif has_sand and m.ford_sand(wx, wz):
@@ -227,7 +233,18 @@ func _bake_trees() -> void:
 # ОБНОВЛЕНИЕ
 # ═════════════════════════════════════════════════════════════════════════════
 
+## Часы подсистемы для телеметрии партии (perf_config.sys_meter, аудит 17.11.2026):
+## выключено — одна проверка bool; тело такта — _process_body
+const _OptSys := preload("res://scripts/perf_config.gd")
 func _process(delta: float) -> void:
+	if not _OptSys.sys_meter:
+		_process_body(delta)
+		return
+	var _sys_t: int = Time.get_ticks_usec()
+	_process_body(delta)
+	_OptSys.sys_add("minimap", Time.get_ticks_usec() - _sys_t)
+
+func _process_body(delta: float) -> void:
 	if not _baked:
 		_bake_rows(BAKE_ROWS_PER_FRAME)
 		if not _baked:

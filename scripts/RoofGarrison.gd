@@ -467,6 +467,11 @@ func _pick_target() -> Node3D:
 			best = u
 	return best
 
+## Есть ли у крыши живая цель (авто или ручная) — редкий такт Castle._process
+## при ней идёт чаще; ручная цель за дальностью тоже «горячая»: башня ждёт её
+func hot() -> bool:
+	return (_fire_target != null and is_instance_valid(_fire_target)) 		or (_manual_target != null and is_instance_valid(_manual_target))
+
 func tick(delta: float) -> void:
 	if _OptR.roof_fast:
 		var units0: Array = roof_units()

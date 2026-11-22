@@ -477,6 +477,9 @@ func _census_scripts() -> void:
 func _profile() -> void:
 	_Opt.profile_physics = true
 	_Opt.prof_reset()
+	# Счётчики причин пробуждения в ядре копятся с запуска — обнулить
+	GameManager.army.ap_why_take()
+	GameManager.army.march_why_take()
 	var f0: int = Engine.get_process_frames()
 	for _i in range(180):
 		await get_tree().physics_frame
@@ -491,6 +494,12 @@ func _profile() -> void:
 		shown += 1
 		_note("    %-22s %7.3f | %8d | %7.2f" % [String(row[0]), float(row[1]) / 1000.0 / nf,
 			int(row[2]), float(row[3])])
+	# Счётчики-метки марша (время 0): взводы аренды, отказы и их причины
+	_note("  МАРШ: метки (вызовов за 180 физкадров)")
+	for row2 in rows:
+		var nm: String = String(row2[0])
+		if nm.begins_with("mv_x") or nm.begins_with("mv_C") or nm.begins_with("mv_r") or nm.begins_with("mv_e") or nm.begins_with("mv_w") or nm.begins_with("mv_n") or nm.begins_with("mv_c") or nm.begins_with("apw"):
+			_note("    %-34s %8d" % [nm, int(row2[2])])
 
 ## ── ТОЧНАЯ ЦЕНА КОЛБЭКОВ: ЗОНД ЗОВЁТ ИХ САМ ────────────────────────────────
 ## Гашение по одному тонет в шуме живого боя (±1.5 мс на окно). Здесь у каждого

@@ -333,12 +333,28 @@ func set_river(on: bool, half_w: float, meander: float, k: float, ford_z: float,
 	_c.SetRiver(on, half_w, meander, k, ford_z, ford_half, depth, ford_depth, bank,
 		margin, half_z, wet_depth)
 
+## Проходимая полуширина брода (кромки — вода, ТЗ 22.11.2026, Б1)
+func set_ford_walk(walk_half: float) -> void:
+	_c.SetFordWalk(walk_half)
+
 ## Излучина русла — вторая гармоника оси (Main.RIVER_MEANDER2)
 func set_river_shape2(meander2: float, k2: float) -> void:
 	_c.SetRiverShape2(meander2, k2)
 
 func set_sep_radius(i: int, r: float) -> void:
 	_c.SetSepRadius(i, r)
+
+## Дистанция «туша к туше» (ТЗ 20.11.2026, п. 6): 0 — нет
+func set_giant_gap(i: int, r: float) -> void:
+	_c.SetGiantGap(i, r)
+
+## Удержание зеркала идущего, мс (туши, ТЗ 20.11.2026, п. 6): 0 — нет
+func set_look_flip_hold(i: int, ms: int) -> void:
+	_c.SetLookFlipHold(i, ms)
+
+## Якорь строки: расталкивание и снос массой её не двигают (осадные, ТЗ 13.11.2026)
+func set_anchored(i: int, on: bool) -> void:
+	_c.SetAnchored(i, on)
 
 ## Личный обзор строки, м (0 — от дальности): туман из ядра (ТЗ 09.11.2026)
 func set_vision_radius(i: int, r: float) -> void:
@@ -361,6 +377,23 @@ func set_target_weight(i: int, w: float) -> void:
 ## Вес цели для конницы (ТЗ 18.09.2026, п. 4; см. Unit.cav_target_weight)
 func set_cav_weight(i: int, w: float) -> void:
 	_c.SetCavWeight(i, w)
+
+## Класс строки и таблица весов для выбора цели по приоритету родов (режим 3,
+## красный ИИ — ТЗ 20.11.2026, четвёртое письмо, п. 3)
+func set_prio_class(i: int, c: int) -> void:
+	_c.SetPrioClass(i, c)
+
+func set_prio_table(tab: PackedFloat32Array) -> void:
+	_c.SetPrioTable(tab)
+
+var _prio_tab_core: Object = null
+
+## Таблица весов приоритетов ставится в ядро один раз на каждое ядро (конфиг — константы)
+func ensure_prio_table() -> void:
+	if _prio_tab_core == _c:
+		return
+	_prio_tab_core = _c
+	_c.SetPrioTable(preload("res://scripts/ai_start_army_limit.gd").prio_table(16))
 
 func set_slot(i: int, off_x: float, off_z: float) -> void:
 	_c.SetSlot(i, off_x, off_z)
@@ -421,6 +454,9 @@ func take_woken_f() -> PackedFloat32Array:
 
 func ap_why_take() -> PackedInt32Array:
 	return _c.ApWhyTake()
+
+func march_why_take() -> PackedInt32Array:
+	return _c.MarchWhyTake()
 
 func press_woken_count() -> int:
 	return _c.PressWokenCount()
@@ -519,6 +555,32 @@ func set_mass_drift_delta(delta: float) -> void:
 
 func mass_drift_rows() -> int:
 	return _c.MassDriftRows
+
+## ── Узлы свалки (ТЗ 14.11.2026, push_nodes) ────────────────────────────────
+## Пары контакта «отряд ↔ отряд» записями по 5 float (см. ArmyCore.PushContacts)
+func push_contacts(pad: float, melee_max: float) -> PackedFloat32Array:
+	return _c.PushContacts(pad, melee_max)
+
+## Целевые скорости сноса строкам отрядов (по 6 float на отряд); ответ —
+## контактные строки проигрывающих
+func push_assign(sids: PackedInt32Array, prm: PackedFloat32Array) -> PackedInt32Array:
+	return _c.PushAssign(sids, prm)
+
+func set_push_smooth(on: bool, tau: float) -> void:
+	_c.PushSmooth = on
+	_c.PushTau = tau
+
+func push_contact(i: int) -> bool:
+	return _c.PushContact(i)
+
+func push_target(i: int) -> Vector2:
+	return _c.PushTarget(i)
+
+func push_vel(i: int) -> Vector2:
+	return _c.PushVel(i)
+
+func push_contact_rows() -> int:
+	return _c.PushContactRows
 
 ## ── Утопление давлением толпы (ТЗ 10.11.2026) ──────────────────────────────
 ## Секунды сильного давления в воду подряд до гибели; 0 — выключено
@@ -864,6 +926,16 @@ func vis_is_quiet(i: int) -> bool:
 func vis_hit(i: int, peak: float, sec: float) -> void:
 	_c.VisHit(i, peak, sec)
 
+## Золотое свечение повышения ранга (ТЗ 16.11.2026): таймер и огибающую ведёт ядро
+func vis_gold(i: int) -> void:
+	_c.VisGold(i)
+
+func vis_gold_left(i: int) -> float:
+	return _c.VisGoldLeft(i)
+
+func set_gold_glow(hold: float, fade: float, rise: float, peak: float) -> void:
+	_c.SetGoldGlow(hold, fade, rise, peak)
+
 ## Строки, которым нужен GDScript-тик картинки на этом шарде
 func vis_rows(shards: int, phase: int) -> PackedInt32Array:
 	return _c.VisRows(shards, phase)
@@ -898,6 +970,24 @@ func set_ally_queue_depth(depth: float) -> void:
 ## который сам ещё идёт к цели; 0 — выключено
 func set_ally_flow(tight: float) -> void:
 	_c.SetAllyFlow(tight)
+
+## Билет прохода своих (ArmyCore.SetAllyPass, ТЗ 15.11.2026): пол к не
+## дерущемуся бойцу чужого союзного отряда у идущего к далёкой цели; 0 — выкл.
+func set_ally_pass(lim: float, depth: float) -> void:
+	_c.SetAllyPass(lim, depth)
+
+## Авангард сквозь дерущихся своих (ArmyCore.SetVanPass, ТЗ 17.11.2026): < 0 — выкл.
+func set_van_pass(depth: float) -> void:
+	_c.SetVanPass(depth)
+
+func set_van_class(i: int, cls: int) -> void:
+	_c.SetVanClass(i, cls)
+
+func van_passes() -> int:
+	return _c.BmVanPass
+
+func ally_passes() -> int:
+	return int(_c.BmAllyPass)
 
 func ally_flow_passed() -> int:
 	return _c.BmAllyFlow
@@ -935,6 +1025,20 @@ func set_skip_body_scan(on: bool) -> void:
 
 ## Пересмотр подтягивания: раз в n окон строка подтягивания уходит в автомат
 ## GDScript (скан заслона). 0 — выключено. ТЗ 03.11.2026, п. 5
+## Быстрый отсев гигантов в пакетном шаге (perf_config.giant_cull)
+func set_giant_cull(on: bool) -> void:
+	_c.GiantCull = on
+
+## Выбор цели отряда по чужому отряду (см. ArmyCore.PickFoe): чужие — раз на вызов
+func pick_foe_begin(pos: PackedVector3Array, panic: PackedByteArray, att: PackedInt32Array) -> void:
+	_c.PickFoeBegin(pos, panic, att)
+
+func pick_foe_att(att: PackedInt32Array) -> void:
+	_c.PickFoeAtt(att)
+
+func pick_foe(up: Vector3, far_lim: float, panic_r: float, ranged: bool, urng: float, crowd: float) -> Vector2:
+	return _c.PickFoe(up, far_lim, panic_r, ranged, urng, crowd)
+
 func set_pull_rescan(n: int) -> void:
 	_c.PullRescan = n
 

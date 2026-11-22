@@ -215,6 +215,8 @@ func _wait_arrival(dests: Dictionary, limit: float, foes_too: bool = false) -> D
 		"frozen_who": frozen_who, "per_kind": per_kind, "done": int(sc.active_count) == 0}
 
 func _dests() -> Dictionary:
+	# Очередь раздачи клика (order_batch) — до конца: точка [A] известна после неё
+	sc.get_parent().call("order_queue_flush")
 	var out: Dictionary = {}
 	for sid in _alive_sids(_sids):
 		out[sid] = sc.attack_move_dest(sid)

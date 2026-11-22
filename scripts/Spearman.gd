@@ -286,6 +286,10 @@ func _apply_dir_tex(key: String) -> void:
 	_look_px     = PIXEL_SIZE
 	_look_loop   = true
 	_look_fps    = 10.0 if (key == "run" or key.begins_with("attack")) else 6.0
+	# Серия «Натиска Фаланги»: та же лента удара, темп выше ровно на ускорение
+	# перезарядки (второго листа атаки у копейщика нет — решение владельца 17.11.2026)
+	if _Opt.phalanx_series and _push_left > 0 and key.begins_with("attack") and phalanx_push_active():
+		_look_fps /= PHALANX_SERIES_CD
 	if key == "run":
 		_look_fps *= _UStats.walk_boost(stat_id)    # темп ног под шаг (ТЗ 10.10.2026)
 	# Компенсация привязки листа: низ рисунка встаёт туда же, где у Idle
@@ -841,6 +845,10 @@ func _phalanx_auto_threat() -> bool:
 func repels_charge() -> bool:
 	return true
 
+## Контрудар по налетевшему всаднику: ×3 с «Приёмом копья» (режим отряда включён)
+func spear_counter_mult() -> float:
+	return spear_wall_mult() if squad_id > 0 and GameManager.spear_wall_ready(squad_id) else 1.0
+
 ## ── АГРО В СТРОЮ — 5 м (ТЗ 18.09.2026, п. 4) ─────────────────────────────
 ## Копейщик в «Защите» держит строй: инициатива только на длину нескольких
 ## шагов. В «Атаке» — общие AGGRO_RADIUS (qa_aggro_fix A3)
@@ -908,6 +916,19 @@ func drop_abilities() -> void:
 	_push_left = 0
 	_push_until_ms = 0
 
+## ── СЕРИЯ ТЯЖЁЛЫХ УДАРОВ (ТЗ 17.11.2026, РАЗВОРОТ «сомкнутый ход и оттеснение») ──
+## Ручка perf_config.phalanx_series: по двойному ПКМ — PHALANX_PUSH_HITS ударов
+## ×PHALANX_PUSH_DMG_MULT с перезарядкой ×PHALANX_SERIES_CD; медленного хода,
+## фазы оттеснения (напор ×2.2, урон ×0.7), смыкания рядов и рывков строем
+## (GameManager.squad_start_shove) больше нет. Серия кончилась — обычный бой
+const PHALANX_SERIES_CD := 0.7
+
+func _effective_cooldown() -> float:
+	var cd: float = super._effective_cooldown()
+	if _Opt.phalanx_series and _push_left > 0 and phalanx_push_active():
+		cd = maxf(cd * PHALANX_SERIES_CD, _UStats.MIN_COOLDOWN)
+	return cd
+
 func start_phalanx_push() -> void:
 	GameManager.tm_ability("phalanx_push", faction)
 	if state == State.DEAD:
@@ -939,7 +960,8 @@ func _strike_damage() -> float:
 	# bonus_giant_melee). Признак крупной цели — метод цели, без приведений
 	var tgt = attack_target
 	if tgt != null and is_instance_valid(tgt) and tgt is Unit and (tgt as Unit).giant_class() \
-			and not (tgt as Unit).immune_to_spears():
+			and not (tgt as Unit).immune_to_spears() \
+			and not (_Opt.spear_cav_counter_only and (tgt as Unit).is_cavalry()):
 		var gm: float = GameManager.unit_bonus(faction, "spearman", "bonus_giant_melee")
 		if gm > 0.0:
 			dmg *= 1.0 + gm
@@ -947,15 +969,18 @@ func _strike_damage() -> float:
 		_push_left -= 1
 		push_hits_done += 1
 		if _push_left <= 0:
-			# СЕРИЯ ИСЧЕРПАНА — ПЕРЕХОД В ОТТЕСНЕНИЕ, а не выход из режима
-			_push_wall = true
+			if _Opt.phalanx_series:
+				_push_until_ms = 0       # серия исчерпана — обычный темп боя
+			else:
+				# СЕРИЯ ИСЧЕРПАНА — ПЕРЕХОД В ОТТЕСНЕНИЕ, а не выход из режима
+				_push_wall = true
 		return dmg * PHALANX_PUSH_DMG_MULT
 	return dmg
 
 ## Слаженный ход медленнее обычного — весь строй идёт одним темпом
 func _effective_speed() -> float:
 	var sp: float = super._effective_speed()
-	if phalanx_push_active():
+	if not _Opt.phalanx_series and phalanx_push_active():
 		sp *= PHALANX_PUSH_SPEED
 	return sp
 

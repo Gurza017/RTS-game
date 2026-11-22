@@ -421,6 +421,15 @@ func _block_j(fx) -> void:
 	if cam != null:
 		cam.jump_to(dark + Vector3(14, 0, 13), 34.0)
 	await pframes(4)
+	# Чужие у площадки — вон: площадка под пеленой ложится на отряд орды с
+	# карты партии, тот рубит «foe» в освещённой своими полосе и законно пылит
+	for uu in GameManager._live_units.duplicate():
+		if uu == null or not is_instance_valid(uu) or (uu as Unit).is_dead():
+			continue
+		var up: Vector3 = (uu as Unit).global_position
+		if Vector2(up.x - dark.x - 20.0, up.z - dark.z - 13.0).length() < 70.0:
+			(uu as Unit).take_damage(1.0e9, null)
+	await pframes(4)
 	var foe := _mk_squad(Constants.FACTION_ENEMY, "spearman", "res://scenes/units/Spearman.tscn", dark, 20)
 	# Свои — в 45 м сбоку по Z: в кадре, но не светят чужих
 	var mine := _mk_squad(Constants.FACTION_PLAYER, "spearman", "res://scenes/units/Spearman.tscn", dark + Vector3(0, 0, 26), 20)

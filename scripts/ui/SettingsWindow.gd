@@ -8,7 +8,7 @@ extends Control
 ## центру экрана, три вкладки, внутри каждой — две колонки «название |
 ## переключатель». Всё помещается без прокрутки уже при 1280x720.
 ##
-##   «Партия»   раса и цвет игрока/ИИ, сложность, перемирие, автосохранение
+##   «Игра»     раса и цвет игрока/ИИ, сложность, перемирие, автосохранение
 ##   «Звук»     общая громкость, музыка, эффекты (ползунок + проценты)
 ##   «Графика»  V-Sync, отображение FPS, камера от края экрана
 ##
@@ -80,7 +80,7 @@ func _ready() -> void:
 	panel.name = "SettingsPanel"
 	cc.add_child(panel)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
+	col.add_theme_constant_override("separation", 6)
 	panel.add_child(col)
 	col.add_child(_MUI.title_label("Настройки", 30))
 	col.add_child(_MUI.divider(320.0))
@@ -91,9 +91,9 @@ func _ready() -> void:
 	tabs.process_mode = Node.PROCESS_MODE_ALWAYS
 	tabs.focus_mode = Control.FOCUS_NONE
 	col.add_child(tabs)
-	tabs.add_child(_tab_game())
-	tabs.add_child(_tab_sound())
-	tabs.add_child(_tab_video())
+	tabs.add_child(_scroll(_tab_game()))
+	tabs.add_child(_scroll(_tab_sound()))
+	tabs.add_child(_scroll(_tab_video()))
 	tabs.tab_changed.connect(func(_i: int): AudioManager.play_ui("menu_tab"))
 
 	var back := Button.new()
@@ -115,6 +115,62 @@ func _fit() -> void:
 		return
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	panel.custom_minimum_size = Vector2(minf(WIN_W, vp.x - 32.0), 0)
+	# Прокрутки нет (ТЗ 18.11.2026, письмо 10): строки уплотняются ступенями,
+	# пока всё окно вместе с «Назад» не встанет в экран
+	for lv in range(DENSITY.size()):
+		_apply_density(lv)
+		if panel.get_combined_minimum_size().y <= vp.y - SCREEN_PAD:
+			break
+
+## Ступени плотности: [зазор строк, высота строки, шрифт, шрифт подсказки]
+const DENSITY := [[6, 30, 16, 12], [4, 27, 15, 11], [2, 24, 14, 11], [1, 21, 13, 10], [0, 19, 12, 10]]
+const SCREEN_PAD := 24.0
+var density_level: int = 0
+func _apply_density(lv: int) -> void:
+	density_level = lv
+	var d: Array = DENSITY[lv]
+	for w in _scrolls:
+		var g := (w as Control).get_child(0) as GridContainer
+		g.add_theme_constant_override("v_separation", int(d[0]))
+		for ch in g.get_children():
+			_dense(ch as Control, d, true)
+
+func _dense(c: Control, d: Array, top: bool) -> void:
+	if c is Label:
+		if top:
+			c.custom_minimum_size.y = float(d[1])
+			c.add_theme_font_size_override("font_size", int(d[2]))
+		elif c.has_meta("hint"):
+			c.add_theme_font_size_override("font_size", int(d[3]))
+		else:
+			c.add_theme_font_size_override("font_size", int(d[2]))
+	elif c is OptionButton or c is CheckBox or c is Button:
+		c.custom_minimum_size.y = float(d[1])
+		c.add_theme_font_size_override("font_size", int(d[2]) - (1 if c is CheckBox else 0))
+	elif c is Range:
+		c.custom_minimum_size.y = float(d[1]) - 4.0
+	for k in c.get_children():
+		if k is Control and not (c is OptionButton):
+			_dense(k as Control, d, false)
+
+## ── ПРОКРУТКА ВКЛАДКИ (ТЗ 18.11.2026, пятое письмо) ─────────────────────────
+## Вкладка «Игра» выросла длиннее экрана: окно растягивалось по содержимому, и
+## кнопка «Назад» уходила за нижний край (выйти можно было только через «Звук»).
+## Каждая вкладка теперь — ScrollContainer с высотой не больше свободного
+## места (см. _fit); кнопка «Назад» стоит ВНЕ прокрутки, под вкладками.
+## CHROME_H — заголовок, полоса вкладок, кнопка, поля рамки и запас по краям
+## РАЗВОРОТ (письмо 10 того же дня): прокрутка снята целиком — вкладка
+## уплотняется ступенями (_apply_density), обёртка осталась простой рамкой
+var _scrolls: Array = []
+func _scroll(g: Control) -> MarginContainer:
+	var sc := MarginContainer.new()
+	sc.name = String(g.name)             # имя узла = подпись вкладки
+	g.name = "Grid"
+	sc.process_mode = Node.PROCESS_MODE_ALWAYS
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(g)
+	_scrolls.append(sc)
+	return sc
 
 ## В главном меню окно живёт всю жизнь меню и только прячется (keep_alive):
 ## выбор расы/цвета и стенды читают его элементы и при закрытом окне
@@ -166,6 +222,7 @@ func _row(g: GridContainer, text: String, ctrl: Control, hint: String = "") -> L
 	ctrl.custom_minimum_size.x = maxf(ctrl.custom_minimum_size.x, CTRL_W)
 	box.add_child(ctrl)
 	var h := _MUI.hint_label(hint, 12)
+	h.set_meta("hint", true)
 	h.custom_minimum_size = Vector2(CTRL_W, 0)
 	box.add_child(h)
 	g.add_child(box)
@@ -196,7 +253,7 @@ func _check(node_name: String, text: String, on: bool) -> CheckBox:
 # ВКЛАДКА «ПАРТИЯ»
 # ═════════════════════════════════════════════════════════════════════════════
 func _tab_game() -> Control:
-	var g := _grid("Партия")
+	var g := _grid("Игра")
 	player_opt = _option(FACTION_LABELS)
 	player_opt.name = "PlayerRaceOption"
 	player_opt.select(maxi(FACTION_KEYS.find(GameManager.player_faction_name), 0))
@@ -252,6 +309,10 @@ func _tab_game() -> Control:
 	var nm := _check("NoMonkCheck", "монаха нет: ни найма, ни вкладки кузницы", _GS.no_monk())
 	_row(g, "Играть без монаха", nm)
 	nm.toggled.connect(func(on: bool): _GS.set_no_monk(on))
+	# Подсказки новичку (ТЗ 14.11.2026, п. 10) — действуют сразу
+	var tt := _check("TutorialTipsCheck", "три подсказки: панель Tab, фронт [1]/[2], остановка Backspace", _GS.tutorial_tips())
+	_row(g, "Подсказки новичку", tt)
+	tt.toggled.connect(func(on: bool): _GS.set_tutorial_tips(on))
 
 	# Dev Sandbox (ТЗ 02.11.2026): только до начала партии — в партии карта уже собрана
 	if not in_game:
@@ -364,9 +425,9 @@ func _tab_video() -> Control:
 	_row(g, "Камера от края экрана", edge)
 	edge.toggled.connect(func(on: bool): _GS.set_edge_pan(on))
 	# Экспериментальный режим (ТЗ 03.11.2026, третье письмо)
-	var mk := _check("FloatMarkersCheck", "опыт, меч атаки и щит стойки над отрядами",
+	var mk := _check("FloatMarkersCheck", "приказ, стойка, ярость и разгон — значком над отрядом",
 		_GS.float_markers())
-	_row(g, "Маркеры над отрядами (эксп.)", mk, "всплывающие значки со звуком")
+	_row(g, "Значки над отрядами", mk, "всплывающие значки со звуком")
 	mk.toggled.connect(func(on: bool): _GS.set_float_markers(on))
 	# Индикаторы состояний (ТЗ 05.11.2026, второе письмо, п. 4) — действуют сразу
 	var st := _check("StateMarkersCheck", "жёлтый «!» — отряд после бегства идёт в замок, красный «?» — застрял",

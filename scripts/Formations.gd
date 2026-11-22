@@ -29,7 +29,29 @@ const RANK_ORDERS := [
 	["spearman", "archer", "warrior", "swordsman", "horseman", "catapult"],   # 0: копейщики впереди
 	["warrior", "archer", "spearman", "swordsman", "horseman", "catapult"],   # 1: мечники впереди
 	["archer", "spearman", "warrior", "swordsman", "horseman", "catapult"],   # 2: лучники впереди
+	["spearman", "warrior", "swordsman", "archer", "horseman", "catapult"],   # 3: глубокая фаланга
+	["swordsman", "warrior", "spearman", "archer", "horseman", "catapult"],   # 4: таранный кулак
+	["spearman", "archer", "warrior", "swordsman", "catapult", "horseman"],   # 5: конница на флангах
 ]
+## ── ШЕСТЬ РАССТАНОВОК ПО КРУГУ, КЛАВИША [3] (ТЗ 18.11.2026, ночь) ──────────
+## Номер расстановки — тот же formation_front: порядок эшелонов из RANK_ORDERS,
+## deep — геометрия (широкий фронт [1] / глубокий [2]) ставится вместе с ней,
+## flanks — конница не эшелоном, а двумя крыльями по краям фронта
+const CAVALRY := ["horseman", "goblin_rider"]
+const PRESETS := [
+	{"name": "Классика", "desc": "копейщики, лучники, мечники · широкий фронт", "deep": false, "flanks": false},
+	{"name": "Щиты вперёд", "desc": "мечники, лучники, копейщики · широкий фронт", "deep": false, "flanks": false},
+	{"name": "Стрелковая завеса", "desc": "лучники, копейщики, мечники · широкий фронт", "deep": false, "flanks": false},
+	{"name": "Глубокая фаланга", "desc": "копейщики, мечники, лучники в тылу · глубокий строй", "deep": true, "flanks": false},
+	{"name": "Таранный кулак", "desc": "двуручники и мечники, копья, лучники · глубокий строй", "deep": true, "flanks": false},
+	{"name": "Конница на флангах", "desc": "копейщики, лучники, мечники · всадники по краям", "deep": false, "flanks": true},
+]
+
+static func preset(front: int) -> Dictionary:
+	return PRESETS[posmod(front, PRESETS.size())]
+
+static func preset_flanks(front: int) -> bool:
+	return bool(preset(front)["flanks"])
 
 static func rank_order(front: int = 0) -> Array:
 	return RANK_ORDERS[posmod(front, RANK_ORDERS.size())]

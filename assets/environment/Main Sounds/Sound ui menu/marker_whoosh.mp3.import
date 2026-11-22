@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dd77m4r57rqum"
+path="res://.godot/imported/marker_whoosh.mp3-9902a2f0dd16487b8ee9e8c1c5625f31.mp3str"
+
+[deps]
+
+source_file="res://assets/environment/Main Sounds/Sound ui menu/marker_whoosh.mp3"
+dest_files=["res://.godot/imported/marker_whoosh.mp3-9902a2f0dd16487b8ee9e8c1c5625f31.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

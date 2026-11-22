@@ -253,8 +253,10 @@ func _test_catch_up() -> void:
 	GameManager.squad_set_catch_up(sid, false)
 	var slow: float = u._effective_speed()
 	print("  скорость отставшего: без прибавки %.3f, с прибавкой %.3f" % [slow, fast])
-	verdict("B5 отстающий едет ровно на 15% быстрее",
-		absf(fast / maxf(slow, 0.001) - 1.15) < 0.01,
+	# ТЗ 21.11.2026 вечер (tail_catch_up): прибавка читается из констант Unit, а не числом
+	var want_k: float = Unit.CATCH_UP_TAIL if preload("res://scripts/perf_config.gd").tail_catch_up else Unit.CATCH_UP_FACTOR
+	verdict("B5 отстающий едет ровно на прибавку хвоста (%.2f)" % want_k,
+		absf(fast / maxf(slow, 0.001) - want_k) < 0.01,
 		"отношение %.4f" % (fast / maxf(slow, 0.001)))
 
 	# Дошедший (IDLE) прибавку НЕ получает — иначе строй разъезжался бы

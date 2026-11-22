@@ -315,15 +315,48 @@ func request_garrison(squad_id: int, run: bool = true) -> bool:
 	# Отряд идёт ко входу в РЕЖИМЕ ОТХОДА: без стойки, без цели, без перехвата
 	# и сквозь чужие строи (см. Unit.begin_retreat)
 	var gate := _gate_position()
+	# ── ПРИКАЗ ХОДА К ВОРОТАМ — ПОРЦИЯМИ ПО КАДРАМ (ТЗ 19.11.2026) ───────────
+	# Сторож тяжёлых кадров: отряд в 40-70 бойцов получал приказ с маршрутом
+	# одним кадром — 17-30 мс. Отход (begin_retreat) ставится всем сразу, ход к
+	# воротам первым GATE_ORDER_NOW — сразу, остальным — из _process по бюджету
+	var gi := 0
 	for m in members:
 		var u := m as Unit
-		# В замок — БЕГОМ, со сброшенными приёмами и поднятыми копьями (ТЗ
-		# 29.09.2026, второе письмо, п. 2)
 		u.drop_abilities()
 		u.begin_retreat()
-		u.command_move(gate, false, Vector3.ZERO, true, false, run)
+		if _OptB.garrison_order_slice and gi >= GATE_ORDER_NOW:
+			_gate_q.append([u, run, squad_id])
+		else:
+			u.command_move(gate, false, Vector3.ZERO, true, false, run)
+		gi += 1
 	set_process(true)
 	return true
+
+const GATE_ORDER_NOW := 4
+const GATE_ORDER_USEC := 2000
+## [боец, бегом ли, sid] — кому ход к воротам ещё не выдан
+var _gate_q: Array = []
+var _gate_qi: int = 0
+
+func _gate_drain() -> void:
+	var deadline: int = Time.get_ticks_usec() + GATE_ORDER_USEC
+	var gate := _gate_position()
+	while _gate_qi < _gate_q.size():
+		var e: Array = _gate_q[_gate_qi]
+		_gate_qi += 1
+		var raw = e[0]
+		if raw == null or not is_instance_valid(raw):
+			continue
+		var u := raw as Unit
+		# Отход отменён (приказ игрока, отказ замка) — ход к воротам не нужен
+		if u == null or u.is_dead() or u.garrisoned or not u.retreating or not _incoming.has(int(e[2])):
+			continue
+		u.command_move(gate, false, Vector3.ZERO, true, false, bool(e[1]))
+		if Time.get_ticks_usec() >= deadline:
+			break
+	if _gate_qi >= _gate_q.size():
+		_gate_q.clear()
+		_gate_qi = 0
 
 ## ПОСАДИТЬ ОТРЯД ВНУТРЬ СРАЗУ, БЕЗ МАРША К ВОРОТАМ (15.09.2026).
 ## Для стартовой расстановки: башни и крыша крепости красного ИИ выходят на
@@ -368,6 +401,8 @@ func absorb_unit(u: Unit) -> void:
 	if u == null or not is_instance_valid(u) or u.garrisoned:
 		return
 	u.garrisoned = true
+	# Состав сменился — крыша пересобирается в этом же кадре (редкий такт)
+	_roof_acc = ROOF_TICK_FORCE
 	# ПРИНУДИТЕЛЬНО: отход кончился ПО ФАКТУ — боец у ворот, дальше идти некуда.
 	# Обычный вызов отбился бы о замок времени (см. Unit.end_retreat)
 	u.end_retreat(true)      # дошёл — режим отхода больше не нужен
@@ -410,6 +445,7 @@ func release_unit(u: Unit, at: Vector3) -> void:
 	if u == null or not is_instance_valid(u) or not u.garrisoned:
 		return
 	u.garrisoned = false
+	_roof_acc = ROOF_TICK_FORCE
 	u.garrison_host = null
 	u.visible = true
 	# СТРОЙ НА ВЫХОДЕ НЕ ДОЛЖЕН ЛЕЧЬ В ОЗЕРО. Бойцы раскладываются по колоннам
@@ -473,7 +509,8 @@ func _spill_absorbed(squad_id: int) -> void:
 	var to: Vector3 = (sum / float(n)) if n > 0 else gate
 	for i in range(out.size()):
 		var u: Unit = out[i]
-		var off := side * ((float(i) - float(out.size() - 1) * 0.5) * squad_spacing)
+		var off := side * ((float(i) - float(out.size() - 1) * 0.5) * squad_spacing
+			* (_UCfg.formation_spacing_mult(GameManager.squad_type(squad_id)) if _OptB.release_spacing_kind else 1.0))
 		release_unit(u, gate + off)
 		u.command_move(to + off, false, Vector3.ZERO)
 
@@ -505,6 +542,9 @@ func _release_members(squad_id: int) -> void:
 	# поворот давал «ромб», а плотная сетка 0.35 м рвалась разведением —
 	# «выпадает неаккуратной полосой». Интервал — тот же, что у найма
 	var spc: float = spawn_spacing(squad_spacing)
+	# Шаг рода (ТЗ 21.11.2026, третье письмо, п. 1, release_spacing_kind)
+	if _OptB.release_spacing_kind:
+		spc *= _UCfg.formation_spacing_mult(GameManager.squad_type(squad_id))
 	var members := GameManager.squad_members(squad_id)
 	# КВАДРАТ, а не полоса шириной в squad_cols замка: вылеченный отряд выходит
 	# тем же строем, каким его нанимали (см. Building.square_cols)
@@ -636,12 +676,109 @@ func _evacuate_on_death() -> void:
 	_incoming_roof.clear()
 	_patience_told.clear()
 
+## Сводка лечения отряда в гарнизоне для карточки HUD (ТЗ 20.11.2026): состав,
+## доля запаса жизни от полного отряда и оценка времени до полного восстановления
+## (худший раненый по GARRISON_HEAL_PER_SEC, недостающие — по GARRISON_REVIVE_SECONDS)
+func garrison_heal_info(squad_id: int) -> Dictionary:
+	var out := {"have": 0, "want": 0, "frac": 1.0, "eta": 0.0, "type": ""}
+	var sqv: Variant = GameManager.squads.get(squad_id)
+	if sqv == null:
+		return out
+	var t: String = GameManager.squad_type(squad_id)
+	var have := 0
+	var hp := 0.0
+	var mh := 0.0
+	var worst := 0.0
+	for m in ((sqv as Dictionary)["members"] as Array):
+		if m == null or not is_instance_valid(m) or (m as Unit).is_dead():
+			continue
+		var u: Unit = m
+		have += 1
+		hp += maxf(u.current_health, 0.0)
+		mh = maxf(mh, u.max_health)
+		worst = maxf(worst, u.max_health - u.current_health)
+	var want: int = maxi(_UCfg.squad_size(t), have)
+	var mem: Array = (sqv as Dictionary)["members"]
+	var eta: float = worst / _heal_rate_of(mem)
+	if want > have:
+		var rev := 0.0
+		for g in garrison:
+			if int((g as Dictionary)["sid"]) == squad_id:
+				rev = float((g as Dictionary).get("revive", 0.0))
+				break
+		eta = maxf(eta, float(want - have) * _revive_sec_of(mem, want) - rev)
+	out["have"] = have
+	out["want"] = want
+	out["type"] = t
+	out["frac"] = clampf(hp / (float(want) * mh), 0.0, 1.0) if want > 0 and mh > 0.0 else 1.0
+	out["eta"] = maxf(eta, 0.0)
+	return out
+
+## ── ПОТОЛОК ВРЕМЕНИ ЛЕЧЕНИЯ (ТЗ 21.11.2026, п. 8, ручка garrison_heal_cap) ──
+## Темп 1.43 HP/с давал двуручнику (820 HP) почти десять минут в замке.
+## Теперь отряд встаёт на ноги не дольше 90 с (пехота) / 120 с (конница):
+## темп лечения не ниже max_health / потолок, пополнение — не дольше
+## потолок / размер отряда на модель
+const HEAL_CAP_INF_SEC := 90.0
+const HEAL_CAP_CAV_SEC := 120.0
+
+func _heal_cap_of(members: Array) -> float:
+	for m in members:
+		if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+			return HEAL_CAP_CAV_SEC if (m as Unit).is_cavalry() else HEAL_CAP_INF_SEC
+	return HEAL_CAP_INF_SEC
+
+func _heal_rate_of(members: Array) -> float:
+	var r: float = _UCfg.GARRISON_HEAL_PER_SEC
+	if not _OptB.garrison_heal_cap:
+		return r
+	var mh: float = 0.0
+	for m in members:
+		if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+			mh = maxf(mh, (m as Unit).max_health)
+	return maxf(r, mh / _heal_cap_of(members))
+
+func _revive_sec_of(members: Array, want: int) -> float:
+	var r: float = _UCfg.GARRISON_REVIVE_SECONDS
+	if not _OptB.garrison_heal_cap or want <= 0:
+		return r
+	return minf(r, _heal_cap_of(members) / float(want))
+
 ## Сколько бойцов не хватает отряду до полного состава
 func garrison_missing(squad_id: int) -> int:
 	var t: String = GameManager.squad_type(squad_id)
 	return maxi(_UCfg.squad_size(t) - GameManager.squad_members(squad_id).size(), 0)
 
+## Повтор дожима одному и тому же вставшему бойцу в поле, мс игровых часов
+const GARRISON_KICK_UNIT_MS := 400
+## ── РЕДКИЙ ТАКТ ГАРНИЗОНА И КРЫШИ (аудит 17.11.2026, ручка garrison_slow_tick)
+## Партия из сейва «Cav», замес: bld_garrison 0.75 + bld_roof 1.0 мс КАЖДОГО
+## кадра. Лечение шло по каждому бойцу гарнизона в каждом кадре (состав через
+## squad_members, garrison_missing — на отряд в кадре), хотя пост на крыше
+## почти всегда здоров; такт крыши собирал состав, сверял места и вёл словарь
+## перезарядок в каждом кадре, даже без цели. Теперь: лечение и пополнение —
+## раз в GARRISON_HEAL_TICK_SEC с накопленным временем (сумма лечения та же);
+## крыша — раз в ROOF_TICK_HOT_SEC при цели и ROOF_TICK_IDLE_SEC без неё, тоже
+## с накопленным временем (перезарядка и срок залпа считаются по нему же).
+## Приём идущих у ворот (_incoming) остался покадровым. Фаза у каждой
+## постройки своя — иначе все башни тикали бы в один кадр
+const GARRISON_HEAL_TICK_SEC := 0.25
+const ROOF_TICK_HOT_SEC := 0.1
+const ROOF_TICK_IDLE_SEC := 0.3
+## Взвод «тикнуть сейчас»: ставится при смене состава гарнизона. Такт с этим
+## значением получает шаг времени 0 — перезарядки не перескакивают
+const ROOF_TICK_FORCE := 1000.0
+var _gar_acc: float = -1.0
+var _roof_acc: float = -1.0
+
 func _process_garrison(delta: float) -> void:
+	var slow: bool = _OptB.garrison_slow_tick
+	if slow:
+		if _gar_acc < 0.0:
+			_gar_acc = fposmod(float(get_instance_id() % 97) * 0.0103, GARRISON_HEAL_TICK_SEC)
+		_gar_acc += delta
+		if _incoming.is_empty() and _incoming_at.is_empty() and _gar_acc < GARRISON_HEAL_TICK_SEC:
+			return
 	# 1) кто дошёл до ворот — принимаем внутрь
 	var still: Array = []
 	# ── ОЧЕРЕДЬ У ДВЕРЕЙ ЗАСАСЫВАЕТСЯ ЦЕЛИКОМ (ТЗ 29.09.2026, п. 4-5) ──────
@@ -758,6 +895,19 @@ func _process_garrison(delta: float) -> void:
 						idle_kick_ok = _idle_kick_due(sid)
 					if not idle_kick_ok:
 						continue
+				# ── ПРИКАЗ НЕ ВЗЯЛСЯ — НЕ ПОВТОРЯЕМ КАЖДЫЙ КАДР (аудит 17.11.2026,
+				# ручка garrison_kick_unit). Дроссель выше действует только у двери.
+				# В ПОЛЕ боец, который приказ принять не может (ступор после паники,
+				# сбит с ног) или тут же снова встаёт, получал отход и маршрут в
+				# каждом кадре отрисовки: партия из сейва «Cav» — всплески 150-445
+				# приказов хода в секунду у копейщиков, 7.6 тыс. за 7 минут из одной
+				# этой строки. Первый дожим — сразу (сбой по дороге чинится без
+				# задержки), повтор ТОМУ ЖЕ бойцу — не раньше GARRISON_KICK_UNIT_MS
+				if _OptB.garrison_kick_unit:
+					var gk_now: int = Unit.game_ms()
+					if gk_now - u._gar_kick_ms < GARRISON_KICK_UNIT_MS:
+						continue
+					u._gar_kick_ms = gk_now
 				u.begin_retreat()
 				u.command_move(gate, false, Vector3.ZERO, true, false, true)
 			elif u.retreating and u.state == Unit.State.MOVING and u._stuck_streak >= 3 \
@@ -816,6 +966,11 @@ func _process_garrison(delta: float) -> void:
 			_idle_kick_ms.erase(sid_key)
 
 	# 2) лечение и пополнение тех, кто уже внутри
+	if slow:
+		if _gar_acc < GARRISON_HEAL_TICK_SEC:
+			return
+		delta = _gar_acc
+		_gar_acc = 0.0
 	var keep: Array = []
 	var release: Array = []
 	for g in garrison:
@@ -825,17 +980,19 @@ func _process_garrison(delta: float) -> void:
 		if members.is_empty():
 			continue                       # отряд вымер — слот освобождается
 		var healed := true
+		var hrate: float = _heal_rate_of(members)
 		for m in members:
 			var u: Unit = m
 			if u.current_health < u.max_health:
 				u.current_health = minf(u.current_health
-					+ _UCfg.GARRISON_HEAL_PER_SEC * delta, u.max_health)
+					+ hrate * delta, u.max_health)
 			if u.current_health < u.max_health - 0.01:
 				healed = false
 		var missing: int = garrison_missing(sid)
 		if missing > 0:
 			rec["revive"] = float(rec["revive"]) + delta
-			if float(rec["revive"]) >= _UCfg.GARRISON_REVIVE_SECONDS:
+			if float(rec["revive"]) >= _revive_sec_of(members,
+					maxi(_UCfg.squad_size(String(rec["type"])), members.size())):
 				rec["revive"] = 0.0
 				_revive_one(sid, String(rec["type"]))
 				missing = garrison_missing(sid)
@@ -985,6 +1142,8 @@ func _process(delta: float) -> void:
 	var _sy: bool = _OptB.sys_meter
 	var _s0: int = Time.get_ticks_usec() if _sy else 0
 	super._process(delta)
+	if not _gate_q.is_empty():
+		_gate_drain()
 	if not _shelter_in.is_empty():
 		_shelter_tick()
 	if _sy:
@@ -999,7 +1158,15 @@ func _process(delta: float) -> void:
 		_s0 = _s2
 	if _roof != null:
 		if not garrison.is_empty():
-			_roof.tick(delta)
+			if _OptB.garrison_slow_tick:
+				if _roof_acc < 0.0:
+					_roof_acc = fposmod(float(get_instance_id() % 89) * 0.0117, ROOF_TICK_HOT_SEC)
+				_roof_acc += delta
+				if _roof_acc >= (ROOF_TICK_HOT_SEC if _roof.hot() else ROOF_TICK_IDLE_SEC):
+					_roof.tick(_roof_acc if _roof_acc < ROOF_TICK_FORCE else 0.0)
+					_roof_acc = 0.0
+			else:
+				_roof.tick(delta)
 		elif _roof.shown() > 0:
 			_roof.sync()
 	if _sy:

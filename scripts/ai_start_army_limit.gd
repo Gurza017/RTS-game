@@ -523,3 +523,121 @@ const SP_HOLD_SEC := 20.0
 const SP_NEAR_M := 16.0
 const SP_BEHIND := 9.0
 const SP_TOWERS := 2
+
+# ── ПРИОРИТЕТЫ ЦЕЛЕЙ КРАСНОГО (ТЗ 20.11.2026, четвёртое письмо, п. 3) ──
+## Классы целей: имя → роды (stat_id). Порядок ключей = номер класса в ядре
+## (с 1; 0 — «прочие»). Рыцарь — warrior (в интерфейсе «Мечник», тяжёлая
+## броня), мечник-штурмовик — swordsman (двуручник)
+const PRIO_CLASSES := {
+	"spear":  ["spearman", "goblin_spearman"],
+	"archer": ["archer"],
+	"knight": ["warrior"],
+	"sword":  ["swordsman"],
+	"cav":    ["horseman", "goblin_rider"],
+	"giant":  ["troll", "big_goblin", "pig_boss"],
+	"siege":  ["catapult"],
+	"monk":   ["monk"],
+	"worker": ["worker"],
+}
+## Род красного → классы целей по убыванию приоритета (кого нет в списке — вес 1)
+const RED_TARGET_PRIORITY := {
+	"swordsman": ["spear", "archer", "knight"],
+	"warrior":   ["spear", "archer"],
+	"horseman":  ["archer", "siege", "monk", "sword", "knight", "worker"],
+	"spearman":  ["cav"],
+	"archer":    ["giant", "cav"],
+}
+## Вес места в списке: счёт цели = дистанция / вес (1-я в списке — ×3.0 дальше ближайшего)
+const RED_PRIO_WEIGHTS := [3.0, 2.2, 1.7, 1.4, 1.2, 1.1]
+## Классы, которых род сторонится (вес < 1): конница — копья в лоб
+const RED_TARGET_AVOID := {"horseman": {"spear": 0.6}}
+## Радиус, в котором план отряда ищет цель по приоритету, м (дальше — ближайшая, как прежде)
+const RED_PRIO_SCAN_R := 45.0
+## Приоритетная цель — не дальше выбранной планом больше чем на столько, м
+const RED_PRIO_EXTRA_R := 12.0
+
+## Номер класса рода для ядра (0 — прочие)
+static func prio_class_of(stat_id: String) -> int:
+	var k := 1
+	for cls in PRIO_CLASSES:
+		if stat_id in (PRIO_CLASSES[cls] as Array):
+			return k
+		k += 1
+	return 0
+
+## Номер класса по имени класса (0 — нет такого)
+static func prio_class_index(cls: String) -> int:
+	var k := 1
+	for c in PRIO_CLASSES:
+		if String(c) == cls:
+			return k
+		k += 1
+	return 0
+
+## Таблица весов PrioK×PrioK для ядра (строка — класс смотрящего красного)
+static func prio_table(k_dim: int) -> PackedFloat32Array:
+	var tab := PackedFloat32Array()
+	tab.resize(k_dim * k_dim)
+	tab.fill(1.0)
+	for uid in RED_TARGET_PRIORITY:
+		var row: int = prio_class_of(String(uid))
+		if row <= 0 or row >= k_dim:
+			continue
+		var lst: Array = RED_TARGET_PRIORITY[uid]
+		for r in range(lst.size()):
+			var col: int = prio_class_index(String(lst[r]))
+			if col > 0 and col < k_dim:
+				tab[row * k_dim + col] = float(RED_PRIO_WEIGHTS[mini(r, RED_PRIO_WEIGHTS.size() - 1)])
+		var av: Dictionary = RED_TARGET_AVOID.get(uid, {})
+		for c2 in av:
+			var col2: int = prio_class_index(String(c2))
+			if col2 > 0 and col2 < k_dim:
+				tab[row * k_dim + col2] = float(av[c2])
+	return tab
+
+## Вес цели рода `target_id` для смотрящего рода `uid` красного (1 — без приоритета)
+static func prio_weight(uid: String, target_id: String) -> float:
+	var tc: String = ""
+	for cls in PRIO_CLASSES:
+		if target_id in (PRIO_CLASSES[cls] as Array):
+			tc = String(cls)
+			break
+	if tc == "":
+		return 1.0
+	var lst: Array = RED_TARGET_PRIORITY.get(uid, [])
+	var r: int = lst.find(tc)
+	if r >= 0:
+		return float(RED_PRIO_WEIGHTS[mini(r, RED_PRIO_WEIGHTS.size() - 1)])
+	var av: Dictionary = RED_TARGET_AVOID.get(uid, {})
+	return float(av.get(tc, 1.0))
+
+## Патруль красного меняет точку дуги не чаще этого, с (ручка red_patrol_calm; без неё — PATROL_DWELL)
+const RED_PATROL_HOLD_SEC := 45.0
+
+# ── БЛОК КРАСНОЙ ВОЛНЫ (ТЗ 20.11.2026, четвёртое письмо, п. 3, scripts/ai/RedFront.gd) ──
+## Ширина линии блока по фронту, м (лишние отряды — следующей линией за ней)
+const RED_BLOCK_WIDTH := 70.0
+## Курс блока у цели меняется только при повороте больше этого, градусы
+const RED_BLOCK_TURN_DEG := 30.0
+## Якорь блока у цели переносится, только когда цель ушла дальше этого, м
+const RED_BLOCK_ANCHOR_EPS := 12.0
+## Сбор после боя (red_regroup_calm): отряды в RG_INPLACE_M, м, от точки роли не собираются; новый сбор отряда — не раньше RG_COOLDOWN_SEC после прошлого
+const RG_INPLACE_M := 10.0
+const RG_COOLDOWN_SEC := 40.0
+## Рубеж красного (red_line_steady): шаг держится, пока новый отличается не больше чем на долю; место — прежнее, если новое ближе доли шага
+const RED_LINE_STEP_HYST := 0.35
+const RED_LINE_KEEP_FRAC := 0.75
+## red_line_calm (ТЗ 21.11.2026): центр рубежа держится, пока новый ближе этого (м); курс — пока поворот меньше этого (°)
+const RED_LINE_CENTRE_HOLD_M := 12.0
+const RED_LINE_COURSE_HOLD_DEG := 8.0
+## Ответный удар: курс держится, пока поворот меньше, град (red_retal_stable)
+const RED_RETAL_TURN_DEG := 15.0
+## Та же роль: сдвиг точки переиздаётся не чаще, с, и сразу — только дальше, м (red_reissue_cooldown)
+const RED_REISSUE_SAME_SEC := 12.0
+const RED_REISSUE_BIG_M := 25.0
+## Подталкивание не раньше, с после свежего плана (red_nudge_after_plan)
+const RED_NUDGE_AFTER_PLAN_SEC := 10.0
+## Защёлка режима армии после часа штурма (red_no_army_swing): выход из волны —
+## армия ниже этой доли порога волны; в режиме — не меньше, с
+const RED_ASSAULT_KEEP_FRAC := 0.6
+const RED_MODE_MIN_SEC := 120.0

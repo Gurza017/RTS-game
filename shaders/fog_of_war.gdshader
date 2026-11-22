@@ -14,7 +14,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never,
 	depth_test_disabled, shadows_disabled, fog_disabled;
 
-uniform sampler2D fog_mask : filter_linear, source_color;
+uniform sampler2D fog_mask : filter_linear, repeat_disable, source_color;
 // Полуразмеры карты в метрах: по ним мировые координаты переводятся в UV.
 // UV считается ИЗ МИРОВОЙ ТОЧКИ, а не из встроенного UV квада, чтобы поворот
 // или размер плоскости нельзя было рассогласовать с маской по невнимательности

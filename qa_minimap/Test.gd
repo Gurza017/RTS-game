@@ -202,7 +202,8 @@ func _input_checks() -> void:
 	verdict("C2", sm.selected_units.size() == members.size(),
 		"выделено %d из %d после клика по мини-карте" % [sm.selected_units.size(), members.size()])
 	# D1: ПКМ — марш в точку
-	var dst := Vector3(-20.0, 0.0, 50.0)
+	# Русло S-дугой (13.11.2026): (-20, 50) легла в воду, точку приказа выносило на берег
+	var dst := Vector3(-50.0, 0.0, 50.0)
 	await _click(dst, MOUSE_BUTTON_RIGHT)
 	await pframes(2)
 	var mp: Vector3 = _median_post(_pl_sid)

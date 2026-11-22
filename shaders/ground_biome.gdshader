@@ -22,6 +22,10 @@ uniform float seam_w = 4.0;
 uniform vec3 orc_dark : source_color = vec3(0.33, 0.17, 0.10);
 uniform vec3 orc_mid : source_color = vec3(0.62, 0.36, 0.20);
 uniform vec3 orc_light : source_color = vec3(0.84, 0.58, 0.33);
+// ТЗ 14.11.2026, п. 1: 1 — правый берег тёмной травой того же тайла
+// (зелёный × orc_grass_k), без рыжей палитры и пятен; 0 — палитра 13.11
+uniform float orc_grass = 0.0;
+uniform vec3 orc_grass_k : source_color = vec3(0.70, 0.80, 0.66);
 // Яркость тайла травы: от lum_lo (тени) до lum_hi (блики)
 uniform float lum_lo = 0.30;
 uniform float lum_hi = 0.68;
@@ -73,6 +77,9 @@ void fragment() {
 	float rx = meander * sin(wp.z * meander_k) + meander2 * sin(wp.z * meander2_k);
 	float w = biome_on * smoothstep(-seam_w, seam_w, wp.x - rx);
 	vec3 orc = w > 0.0 ? orc_patches(orc_palette(t.rgb), wp.xz) : vec3(0.0);
+	if (orc_grass > 0.5) {
+		orc = t.rgb * tint.rgb * orc_grass_k;
+	}
 	ALBEDO = mix(green, orc * COLOR.rgb, w);
 	ROUGHNESS = 0.9;
 }

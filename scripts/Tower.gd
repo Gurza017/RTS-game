@@ -234,7 +234,12 @@ func _fort_look() -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	_ballista_process()
+	if _OptB.sys_meter:
+		var _bt: int = Time.get_ticks_usec()
+		_ballista_process()
+		_OptB.sys_add("bld_ballista", Time.get_ticks_usec() - _bt)
+	else:
+		_ballista_process()
 	if _fort_left > 0.0:
 		_fort_left -= delta
 		if _fort_left <= 0.0:

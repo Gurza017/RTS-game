@@ -82,6 +82,8 @@ func _ready() -> void:
 	GameManager.credit_kills(int(sids[0]), need)
 	fm.squads_order([sids[1], sids[2]], fm.KIND_SWORD)
 	fm.squads_order([sids[3]], fm.KIND_SHIELD)
+	for i in range(fm.ICON_NAMES.size()):
+		fm.spawn(spot + Vector3(float(i) * 4.6 - 18.0, 3.2, -6.0), load(fm.ICON_DIR + fm.ICON_NAMES[i] + ".png"), "", Color.WHITE, 3.0, 0.45, fm.STATE_ICON_H if i >= 7 else fm.ORDER_ICON_H, 100 + i)
 	var ingot: Texture2D = load("res://assets/factions/humans/icons/hud/Gold_Resource.png")
 	fm.spawn(spot + Vector3(0.0, 4.0, -8.0), ingot, "+%d" % _Spawn.LAIR_REWARD_GOLD,
 		Color(1.0, 0.85, 0.25), _Spawn.LAIR_REWARD_SEC, _Spawn.LAIR_REWARD_RISE, 1.2, fm.KIND_GOLD)

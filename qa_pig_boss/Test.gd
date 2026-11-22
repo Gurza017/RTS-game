@@ -38,6 +38,8 @@ var _boss: Unit = null
 var _boss_sid: int = 0
 
 func _ready() -> void:
+	# Свита босса рождается очередью (ТЗ 20.11.2026, boss_spawn_slice) — стенд читает состав сразу
+	load("res://scripts/perf_config.gd").boss_spawn_slice = false
 	call_deferred("_run")
 	get_tree().create_timer(600.0).timeout.connect(func():
 		print("  СТОРОЖ: стенд не завершился за 600 с")

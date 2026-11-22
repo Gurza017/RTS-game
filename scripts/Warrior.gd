@@ -148,6 +148,8 @@ func start_rage_dash() -> void:
 	GameManager.tm_ability("rage_dash", faction)
 	if state == State.DEAD:
 		return
+	_rage_light = false
+	GameManager.squad_marker_event(squad_id, faction, 5)
 	_rage_left = rage_hits_total()
 	_rage_step = 0
 	_rage_until_ms = Unit.game_ms() + int(RAGE_SEC * 1000.0)
@@ -157,8 +159,58 @@ func start_rage_dash() -> void:
 	# переписывает _update_guard, и прямая запись погасла бы в тот же тик
 	mark_pose_dirty(19)
 
+## ── СРЫВ СТЕНЫ ЩИТОВ (ТЗ 15.11.2026, ручка wall_charge) ──────────────────
+## Отряд в «Защите» под приказом атаки игрока за WALL_CHARGE_DIST до цели
+## ЦЕЛИКОМ бросает стену и идёт в рывок (GameManager._sweep_wall_charge).
+## full — «Яростная атака» куплена и готова: обычный набег; иначе облегчённая
+## серия: рубеж WALL_CHARGE_LIGHT_DIST, WALL_LIGHT_HITS ударов, слабее темп,
+## перезарядка и толчок. Щит опущен до первого удара (или WALL_CHARGE_OPEN_MS)
+static var WALL_LIGHT_HITS: int = 4
+static var WALL_LIGHT_SPEED_MULT: float = 1.25
+static var WALL_LIGHT_CD_MULT: float = 0.75
+static var WALL_LIGHT_PUSH_MULT: float = 1.4
+const WALL_LIGHT_SEC := 9.0
+const WALL_CHARGE_OPEN_MS := 6000
+var _rage_light: bool = false
+var _wall_charge_until_ms: int = 0
+var _wall_push_until_ms: int = 0    # до этого срока после срыва давит сильнее
+var wall_charges: int = 0           # стендам
+
+func rage_light() -> bool:
+	return _rage_light and rage_active()
+
+func _series_full_pace() -> bool:
+	return rage_active()
+
+func start_wall_charge(full: bool) -> void:
+	GameManager.squad_marker_event(squad_id, faction, 5)
+	if state == State.DEAD:
+		return
+	wall_charges += 1
+	GameManager.squad_rush_push(squad_id)
+	_wall_push_until_ms = Unit.game_ms() + int(_Opt.wall_push_sec * 1000.0)
+	_wall_charge_until_ms = Unit.game_ms() + WALL_CHARGE_OPEN_MS
+	if full:
+		if not rage_active():
+			start_rage_dash()
+		_rage_light = false
+	else:
+		_rage_light = true
+		_rage_left = WALL_LIGHT_HITS
+		_rage_step = 0
+		_rage_until_ms = Unit.game_ms() + int(WALL_LIGHT_SEC * 1000.0)
+		_rush_pending = true
+	# Шаг подхода мог вести автопилот ядра со скоростью, снятой ДО срыва
+	# (отряд шёл к врагу шагом всю серию): аренда снимается, шаг — заново
+	_core_release()
+	wake_physics()
+	mark_pose_dirty(19)
+	_wake_process()
+
 func drop_abilities() -> void:
 	super.drop_abilities()
+	_rage_light = false
+	_wall_charge_until_ms = 0
 	_rage_left = 0
 	_rage_until_ms = 0
 	_rush_pending = false
@@ -204,6 +256,9 @@ func rage_left() -> int:
 ## чем меняется
 func shield_wall_active() -> bool:
 	if not rage_active():
+		return false
+	# Срыв стены: щит убран до первого удара
+	if _wall_charge_until_ms > Unit.game_ms():
 		return false
 	var t = attack_target
 	if t == null or not is_instance_valid(t):
@@ -260,7 +315,9 @@ func _after_melee_hit(tgt: Node3D, dmg: float, dir: Vector3) -> void:
 	if _angry_pending:
 		_angry_pending = false
 		angry_shouts += 1
-		AudioManager.squad_voice("knight_roar" if _Opt.knight_roar else "knight_angry", _voice_key(), global_position, 1.0, AudioManager.KNIGHT_ANGRY_GAP)
+		# Рык — в 2-3 раза реже (письмо 15.11.2026, ручка roar_rare)
+		AudioManager.squad_voice("knight_roar" if _Opt.knight_roar else "knight_angry", _voice_key(), global_position,
+			AudioManager.roar_chance(1.0) if _Opt.knight_roar else 1.0, AudioManager.KNIGHT_ANGRY_GAP)
 	cleave_last = 0
 	var n: int = cleave_targets()
 	if n <= 0:
@@ -309,7 +366,7 @@ const RAGE_CD_FLOOR := 0.26
 func _effective_cooldown() -> float:
 	var c: float = super._effective_cooldown()
 	if rage_active():
-		c *= maxf(RAGE_COOLDOWN_MULT - vet_rage_cd, RAGE_CD_FLOOR)
+		c *= maxf((WALL_LIGHT_CD_MULT if _rage_light else RAGE_COOLDOWN_MULT) - vet_rage_cd, RAGE_CD_FLOOR)
 	elif _Opt.warrior_shield_wall and _stance_holds_ground():
 		c *= WALL_CD_MULT
 	return c
@@ -320,7 +377,9 @@ func _effective_cooldown() -> float:
 func _push_power() -> float:
 	var p: float = super._push_power()
 	if rage_active():
-		p *= RAGE_PUSH_MULT
+		p *= WALL_LIGHT_PUSH_MULT if _rage_light else RAGE_PUSH_MULT
+	elif now_ms < _wall_push_until_ms:
+		p *= WALL_LIGHT_PUSH_MULT
 	return p
 
 ## ── А ВОТ НАСКОЛЬКО СДВИНЕТСЯ — РЕШАЕТ МНОЖИТЕЛЬ ПОСЛЕ ПОТОЛКА ────────────
@@ -335,7 +394,9 @@ func _push_power() -> float:
 func _push_after_cap() -> float:
 	var m: float = super._push_after_cap()
 	if rage_active():
-		m *= RAGE_PUSH_MULT
+		m *= WALL_LIGHT_PUSH_MULT if _rage_light else RAGE_PUSH_MULT
+	elif now_ms < _wall_push_until_ms:
+		m *= WALL_LIGHT_PUSH_MULT
 	return m
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -540,7 +601,9 @@ func _update_guard() -> void:
 		_rush_aggro()
 	var want := false
 	# Часы армии (now_ms), а не движка: тик картинки идёт у тысяч мечников
-	if auto_guard and state != State.DEAD and now_ms >= _anim_lock_until_ms:
+	if _wall_charge_until_ms > now_ms:
+		pass                       # срыв стены: щит убран до первого удара
+	elif auto_guard and state != State.DEAD and now_ms >= _anim_lock_until_ms:
 		# ЩИТ В НАБЕГЕ ПОДНЯТ БЕЗУСЛОВНО (заказ: «рывок с зафиксированными
 		# щитами»), и требование auto_guard тут не при чём — режим включил сам
 		# игрок двойным ПКМ
@@ -585,8 +648,10 @@ func _effective_speed() -> float:
 		# ТЗ 13.11.2026 (вечер): ярость на ~10 % быстрее простого рывка —
 		# rush_mult() под яростью; рывок базы уже умножил шаг — второй раз нет
 		if _rush_on:
-			return s
-		var m: float = maxf(RAGE_SPEED_MULT, rush_mult())
+			# Рывок базы уже умножил шаг; стена щитов на последних метрах — поверх
+			# (спринт 15; с рывка 13.11 ранний выход съедал +30 %, qa_swordsmen_charge B3)
+			return s * SHIELD_WALL_SPEED_MULT if shield_wall_active() else s
+		var m: float = maxf(WALL_LIGHT_SPEED_MULT if _rage_light else RAGE_SPEED_MULT, rush_mult())
 		if shield_wall_active():
 			m *= SHIELD_WALL_SPEED_MULT
 		return s * m
@@ -684,6 +749,7 @@ func _setup_warrior_visual() -> void:
 ## приёма повода не даёт
 func _on_attack_fired(target: Node3D, damage: float) -> void:
 	super._on_attack_fired(target, damage)
+	_wall_charge_until_ms = 0
 	# Ритм щита в рукопашной: серия ударов — окно без щита
 	_melee_until_ms = now_ms + MELEE_CONTACT_MS
 	_melee_strikes += 1

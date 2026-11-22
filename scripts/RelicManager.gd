@@ -306,6 +306,12 @@ func _tick_carriers() -> void:
 					_refresh_visual(d)
 					_aura_t = 0.0
 				else:
+					# Лежит там, где пал: позиция в d["pos"] — с прошлого такта, а
+					# идущий носитель за такт уходит на полметра (qa_relic E2)
+					if is_instance_valid(c) and not (c as Unit).garrisoned:
+						var pd: Vector3 = (c as Unit).global_position
+						pd.y = 0.0
+						d["pos"] = pd
 					_drop(d)
 			elif not (c as Unit).garrisoned:
 				var p: Vector3 = (c as Unit).global_position

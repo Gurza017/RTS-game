@@ -1,0 +1,30 @@
+Godot Engine v4.7.1.stable.mono.official.a13da4feb - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 4070
+
+  окно стенда в фоне (bg=1): без фокуса, за экраном
+[SANDBOX] Песочница: кисть — иконка слева (игрок) или справа (противник), ПКМ по карте — поставить, ЛКМ — снять кисть / выбрать отряд
+  окно (1280.0, 720.0)
+  ВЕРДИКТ 1а четыре отряда пехоты — табличка Tab слева, свёрнутая: ПРОШЛО  — сейчас «tab»
+  снимок C:/Users/Vitalik/AppData/Local/Temp/claude/10545053e2bed4cc/f2506a04-2998-4d6e-b39c-7555bb83d8d4/scratchpad/tips/1_tab_chip.png
+  ВЕРДИКТ 1б клик по табличке разворачивает её, выделение цело: ПРОШЛО  — выделено 240 из 240
+  снимок C:/Users/Vitalik/AppData/Local/Temp/claude/10545053e2bed4cc/f2506a04-2998-4d6e-b39c-7555bb83d8d4/scratchpad/tips/1_tab_open.png
+  ВЕРДИКТ 2а растяг ПКМ: окно «[1] широкий / [2] глубокий» на экране: ПРОШЛО  — растяг true, окно true, строй 1
+  снимок C:/Users/Vitalik/AppData/Local/Temp/claude/10545053e2bed4cc/f2506a04-2998-4d6e-b39c-7555bb83d8d4/scratchpad/tips/2_front_mode1.png
+  ВЕРДИКТ 2б клавиша строя во время растяга переключает строй и подсветку схемы: ПРОШЛО  — строй 1 → 2
+  снимок C:/Users/Vitalik/AppData/Local/Temp/claude/10545053e2bed4cc/f2506a04-2998-4d6e-b39c-7555bb83d8d4/scratchpad/tips/2_front_mode2.png
+  ВЕРДИКТ 2в отпустили ПКМ — окно ушло, отряды пошли: ПРОШЛО  — идут 240 из 240
+  ВЕРДИКТ 3а отряды в движении — табличка Backspace слева: ПРОШЛО  — сейчас «backspace»
+  снимок C:/Users/Vitalik/AppData/Local/Temp/claude/10545053e2bed4cc/f2506a04-2998-4d6e-b39c-7555bb83d8d4/scratchpad/tips/3_backspace_chip.png
+  снимок C:/Users/Vitalik/AppData/Local/Temp/claude/10545053e2bed4cc/f2506a04-2998-4d6e-b39c-7555bb83d8d4/scratchpad/tips/3_backspace_open.png
+  ВЕРДИКТ 3б Backspace настоящей клавишей останавливает армию: ПРОШЛО  — шли 240 → идут 0
+
+═════ ИТОГ qa_tz1118/Shot: прошло 7, провалов: 0 ═════
+ERROR: 2 RID allocations of type 'N5GLES37TextureE' were leaked at exit.
+ERROR: Texture with GL ID of 23: leaked 3468 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 24: leaked 4540 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Parameter "RenderingServer::get_singleton()" is null.
+   at: ~ImageTexture (scene/resources/image_texture.cpp:245)
+ERROR: Parameter "RenderingServer::get_singleton()" is null.
+   at: ~ImageTexture (scene/resources/image_texture.cpp:245)

@@ -124,6 +124,93 @@ func _run() -> void:
 	var ui_rect: Rect2 = fp.get_global_rect()
 	verdict("B5 окно не наезжает на нижнюю панель", ui_rect.end.y <= hud._bottom_panel.get_global_rect().position.y + 1.0,
 		"%s / %s" % [ui_rect, hud._bottom_panel.get_global_rect()])
+	# D. ТОП-5 (ТЗ 13.11.2026, вечер): отрядов больше пяти — строк пять
+	var extra: Array = []
+	for k in range(4):
+		var sx: int = _squad("spearman" if k % 2 == 0 else "archer", base + Vector3(-22 + k * 7, 0, 18), 8)
+		extra.append(sx)
+		var kk: Unit = (GameManager.squads[sx]["members"] as Array)[0]
+		for i in range(12 + k * 5):
+			GameManager.credit_kill(kk, null)
+	fp.call("refresh")
+	await frames(3)
+	rows = fp.get("rows")
+	var lst: VBoxContainer = fp.get("_list")
+	verdict("D1 в зале славы не больше пяти строк при семи отрядах", rows.size() == 5 and lst.get_child_count() == 5,
+		"строк %d, узлов %d" % [rows.size(), lst.get_child_count()])
+	verdict("D2 первым — отряд с наибольшим счётом", int(rows[0]["sid"]) == int(extra[3]),
+		str(rows.map(func(e): return int(e["kills"]))))
+	hud._place_fame_panel()
+	await frames(3)
+	var pr: Rect2 = fp.get_global_rect()
+	var inside := true
+	var worst := ""
+	for row in lst.get_children():
+		for lb in (row as Control).find_children("*", "Label", true, false):
+			var r: Rect2 = (lb as Control).get_global_rect()
+			if r.end.x > pr.end.x - 12.0:
+				inside = false
+				worst = "%s: %.0f > %.0f" % [(lb as Label).text, r.end.x, pr.end.x - 12.0]
+	verdict("D3 столбец убийств внутри рамки окна", inside, worst)
+	# E. график численности армий
+	var ah: Node = hud.get_node_or_null("ArmyHistory")
+	var ch: Control = fp.get("chart")
+	verdict("E1 у HUD есть история численности, в окне — график", ah != null and ch != null \
+		and ch.is_visible_in_tree() and ch.get("history") == ah and ch.size.x >= 300.0 and ch.size.y >= 120.0,
+		"график %s" % (str(ch.size) if ch != null else "нет"))
+	var n0: int = int(ah.call("size")) if ah != null else 0
+	var mc0: float = float(main.get("_match_clock"))
+	main.set("_match_clock", mc0 + 60.0)
+	ah.call("sample_now")
+	main.set("_match_clock", mc0 + 120.0)
+	ah.call("sample_now")
+	var live_p := 0
+	for sid in GameManager.squads:
+		var sq: Dictionary = GameManager.squads[sid]
+		if int(sq["faction"]) == F and String(sq["type"]) != "worker":
+			live_p += (sq["members"] as Array).size()
+	var n1: int = int(ah.call("size"))
+	verdict("E2 сэмплер получает точки по часам партии", n1 >= n0 + 2 and n1 >= 2, "%d → %d" % [n0, n1])
+	verdict("E3 точка игрока = живые бойцы в отрядах", int(ah.call("value", n1 - 1, 0)) == live_p,
+		"%d / %d" % [int(ah.call("value", n1 - 1, 0)), live_p])
+	# Шаг снимка — по игровым часам: без хода игры точек не прибавляется
+	var n2: int = int(ah.call("size"))
+	await frames(10)
+	verdict("E4 без хода часов партии новых точек нет", int(ah.call("size")) <= n2 + 1, "%d → %d" % [n2, int(ah.call("size"))])
+	# Переполнение кольца — прореживание вдвое
+	var hist2: Node = load("res://scripts/ui/ArmyHistory.gd").new()
+	add_child(hist2)
+	for i in range(800):
+		main.set("_match_clock", 1000.0 + float(i) * 12.0)
+		hist2.call("sample_now")
+	verdict("E5 кольцо не длиннее 720 точек, шаг вырос", int(hist2.call("size")) <= 720 \
+		and float(hist2.get("step")) > 12.0, "%d точек, шаг %.0f с" % [int(hist2.call("size")), float(hist2.get("step"))])
+	main.set("_match_clock", mc0 + 120.0)
+	# Сейв: история в слепке и восстанавливается
+	var st: Dictionary = load("res://scripts/SaveLoadManager.gd").capture(main)
+	var hist3: Node = load("res://scripts/ui/ArmyHistory.gd").new()
+	add_child(hist3)
+	hist3.call("restore", st.get("army_history"))
+	verdict("E6 история едет в слепке сохранения", st.has("army_history") \
+		and int(hist3.call("size")) == int(ah.call("size")) \
+		and int(hist3.call("value", n1 - 1, 0)) == int(ah.call("value", n1 - 1, 0)))
+	hist2.queue_free()
+	hist3.queue_free()
+	# Для снимка — правдоподобная партия на 42 минуты (сэмплы стенда не в счёт)
+	var tt := PackedFloat32Array()
+	var cc := PackedInt32Array()
+	for i in range(211):
+		var m: float = float(i) * 0.2
+		tt.append(m)
+		var pl: float = 60.0 + 34.0 * m - 160.0 * exp(-pow(m - 24.0, 2.0) / 6.0) - 120.0 * exp(-pow(m - 35.0, 2.0) / 3.0)
+		var rd: float = 60.0 + 26.0 * m - 380.0 * exp(-pow(m - 30.0, 2.0) / 8.0) * (1.0 if m > 22.0 else 0.0)
+		var hd: float = 320.0 + 260.0 * sin(m * 0.35) + 10.0 * m - (180.0 if m > 33.0 else 0.0)
+		cc.append(maxi(0, int(pl)))
+		cc.append(maxi(0, int(rd)))
+		cc.append(maxi(0, int(hd)))
+	ah.call("restore", {"t": tt, "n": cc, "step": 12.0})
+	fp.call("refresh")
+	await frames(3)
 	if not _out.is_empty():
 		await frames(4)
 		await RenderingServer.frame_post_draw

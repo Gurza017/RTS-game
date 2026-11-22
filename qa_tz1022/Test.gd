@@ -398,7 +398,7 @@ func _largest_component(men: Array, link: float) -> int:
 
 func _d_castle_split() -> void:
 	print("\n═════ D. АТАКА КРЕПОСТИ ДВУМЯ ОТРЯДАМИ ═════")
-	var at := Vector3(-40, 0, 40)
+	var at := Vector3(-70, 0, 40)   # русло S-дугой 13.11: у x=-40 второй отряд рождался в воде
 	_clear(at, 60.0)
 	await pframes(3)
 	var c: Building = Castle.new()

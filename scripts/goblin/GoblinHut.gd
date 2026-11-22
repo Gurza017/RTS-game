@@ -58,6 +58,13 @@ const HUT_GATE := 3.2
 func sprite_fps() -> float:
 	return _GobCfg.HUT_SMOKE_FPS
 
+## Пепелище в размер РИСУНКА хижины (ТЗ 13.11.2026, ночь): хижина нарисована
+## вдвое крупнее своей коробки, а общая «домовая» руина считается от коробки —
+## на месте большого шатра оставался крошечный обломок
+## 14.11.2026: 1.7 вышло крупнее живого шатра — число в perf_config.goblin_ruin_scale
+func ruin_scale() -> float:
+	return float(preload("res://scripts/perf_config.gd").goblin_ruin_scale)
+
 ## Не дальше периметра рисунка — см. Building.gate_depth
 func gate_depth() -> float:
 	if _draw_half_w >= 0.0:

@@ -532,6 +532,28 @@ static func horde_offset(idx: int, total: int, seed_id: int) -> Vector2:
 static func horde_radius(total: int) -> float:
 	return sqrt(float(maxi(total, 1)) / PI) * HORDE_SPOT * horde_spread() + HORDE_SPOT * horde_jitter()
 
+## ── ТОЛПА ТУШ (ТЗ 20.11.2026, четвёртое письмо, п. 6; ручка big_spacing) ──
+## Та же спираль золотого угла, но шаг big_spot_m и БЕЗ сдвига: сдвиг ±0.37 м
+## у гоблинской толпы сводил соседей до 0.24 м шага, и туши стояли в 0.66 м
+## (держало их только расталкивание). Спираль с шагом 3.5 м — ближайший
+## сосед 3.05-3.3 м при любом размере отряда 2-12
+static func big_layout(uid: String) -> bool:
+	return _OptGC.big_spacing and uid == "big_goblin"
+
+static func horde_offset_for(idx: int, total: int, seed_id: int, uid: String) -> Vector2:
+	if not big_layout(uid):
+		return horde_offset(idx, total, seed_id)
+	var n: int = maxi(total, 1)
+	var r_max: float = sqrt(float(n) / PI) * _OptGC.big_spot_m
+	var ang: float = float(idx) * 2.39996323
+	var r: float = sqrt((float(idx) + 0.5) / float(n)) * r_max
+	return Vector2(cos(ang) * r, sin(ang) * r)
+
+static func horde_radius_for(total: int, uid: String) -> float:
+	if not big_layout(uid):
+		return horde_radius(total)
+	return sqrt(float(maxi(total, 1)) / PI) * _OptGC.big_spot_m
+
 # ── МЕСТА ХИЖИН ──
 ## Сетка в шахматку вокруг центра: смещения хижин от центра деревни
 static func hut_offsets() -> Array:

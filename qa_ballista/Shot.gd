@@ -78,6 +78,10 @@ func _ready() -> void:
 	tw.global_position = Vector3(spot.x, GameManager.get_terrain_height(spot.x, spot.z), spot.z)
 	await pframes(4)
 	tw.call("ballista_apply", true, 1)
+	# Раненая башня: полоска жизни видна — круг перезарядки обязан стоять
+	# НАД ней и не перекрывать (ТЗ 13.11.2026, «Визуал защитной вышки»)
+	tw.current_health = tw.max_health * 0.55
+	tw.call("refresh_hp_bar")
 	# Цель справа-спереди: баллиста довернёт к ней
 	var foes: Array = []
 	for i in range(8):

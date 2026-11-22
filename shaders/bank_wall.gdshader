@@ -42,12 +42,16 @@ uniform float biome_on = 1.0;
 uniform vec3 orc_dark : source_color = vec3(0.33, 0.17, 0.10);
 uniform vec3 orc_mid : source_color = vec3(0.62, 0.36, 0.20);
 uniform vec3 orc_light : source_color = vec3(0.84, 0.58, 0.33);
+uniform float orc_grass = 0.0;             // ТЗ 14.11: правый берег тёмной травой (как ground_biome)
+uniform vec3 orc_grass_k : source_color = vec3(0.70, 0.80, 0.66);
 uniform vec3 rock_w_dark : source_color = vec3(0.25, 0.36, 0.38);
 uniform vec3 rock_w_mid : source_color = vec3(0.40, 0.57, 0.58);
 uniform vec3 rock_w_light : source_color = vec3(0.60, 0.78, 0.76);
 uniform vec3 rock_e_dark : source_color = vec3(0.30, 0.16, 0.11);
 uniform vec3 rock_e_mid : source_color = vec3(0.52, 0.31, 0.20);
 uniform vec3 rock_e_light : source_color = vec3(0.76, 0.52, 0.34);
+uniform float east_wall_k = 0.15;          // доля высоты обрыва на правом берегу
+uniform float west_wall_k = 0.25;          // и на левом (ТЗ 13.11, второе письмо: без «лент» камня)
 
 varying vec3 wp;
 varying vec2 bq;      // (длина дуги вдоль русла, отступ от уреза по перпендикуляру), м
@@ -104,19 +108,21 @@ vec3 orc_patches(vec3 col, vec2 xz) {
 vec3 grass_col(vec3 c, float east, float vt, vec2 xz) {
 	vec3 g = c * grass_tint.rgb;
 	vec3 o = east > 0.0 ? orc_patches(orc_palette(c), xz) : vec3(0.0);
+	if (orc_grass > 0.5) {
+		o = g * orc_grass_k;
+	}
 	return mix(g, o, east) * vt;
 }
 
-// Скалы: глыбы Вороного в координатах (вдоль русла, от уреза), м
-vec3 rock_col(vec2 r, float east, float scale) {
-	vec2 cs = vec2(0.95, 0.55) * scale;        // глыбы шире, чем выше
+// Ячейки Вороного в метрах: (f1, f2) и смещение от центра + номер ячейки
+void voro(vec2 r, vec2 cs, out float f1, out float f2, out vec2 best, out vec2 bid) {
 	vec2 g = r / cs;
 	vec2 gi = floor(g);
 	vec2 gf = fract(g);
-	float f1 = 8.0;
-	float f2 = 8.0;
-	vec2 best = vec2(0.0);
-	vec2 bid = vec2(0.0);
+	f1 = 8.0;
+	f2 = 8.0;
+	best = vec2(0.0);
+	bid = vec2(0.0);
 	for (int j = -1; j <= 1; j++) {
 		for (int i = -1; i <= 1; i++) {
 			vec2 o = vec2(float(i), float(j));
@@ -133,12 +139,37 @@ vec3 rock_col(vec2 r, float east, float scale) {
 			}
 		}
 	}
+}
+
+// Скалы: глыбы Вороного в координатах (вдоль русла, от уреза), м.
+// РАЗМЕРЫ ВПЕРЕМЕШКУ (ТЗ 13.11.2026, ночь): прежде масштаб плыл шумом вдоль
+// русла, и берег шёл полосами — метров двадцать средних, потом мелкие, потом
+// крупные. Теперь крупная глыба — ячейка верхнего уровня, и по жребию САМОЙ
+// ячейки она остаётся целой, колется на средние или на мелкие: три размера
+// соседствуют в любом месте берега. Трещины верхнего уровня остаются
+// контурами, так что расколотая глыба читается россыпью, а не шумом
+vec3 rock_col(vec2 r, float east) {
+	vec2 cs = vec2(1.05, 0.62);                // крупные: шире, чем выше
+	float f1;
+	float f2;
+	vec2 best;
+	vec2 bid;
+	voro(r + vec2(0.0, 0.31), cs, f1, f2, best, bid);
+	float edge = f2 - f1;
+	float pick = hash12(bid * 0.731 + 2.9);
+	if (pick > 0.38 && edge >= 0.035) {
+		float sub = pick > 0.72 ? 0.36 : 0.58;  // мелкие / средние
+		vec2 bid2;
+		voro(r + bid * 0.37, cs * sub, f1, f2, best, bid2);
+		edge = min(edge, f2 - f1);
+		bid = bid * 7.0 + bid2;
+		cs *= sub;
+	}
 	vec3 dark = mix(rock_w_dark, rock_e_dark, east);
 	vec3 mid = mix(rock_w_mid, rock_e_mid, east);
 	vec3 light = mix(rock_w_light, rock_e_light, east);
-	float edge = f2 - f1;
 	if (edge < 0.035) {
-		return mix(outline, dark * 0.45, east);  // трещина
+		return mix(outline, dark * 0.8, east);  // трещина (справа — мягкая, без чёрного контура)
 	}
 	// Свет сверху (от суши): верх глыбы светлее, низ в тени
 	float rad = max(f1, 1e-3);
@@ -157,11 +188,11 @@ vec3 rock_col(vec2 r, float east, float scale) {
 	} else {
 		col = light;
 	}
-	// Своя порода у глыбы: чуть теплее/холоднее, светлее/темнее
-	col *= 0.86 + 0.26 * tone;
+	// Своя порода у глыбы: светлее/темнее (справа разброс меньше — не бросается в глаза)
+	col *= mix(0.86 + 0.26 * tone, 0.95 + 0.08 * tone, east);
 	// Тёмный подкант у трещины снизу глыбы — объём
 	if (edge < 0.07 && up < 0.0) {
-		col = mix(col, dark, 0.6);
+		col = mix(col, dark, mix(0.6, 0.3, east));
 	}
 	return col;
 }
@@ -190,6 +221,9 @@ void fragment() {
 	// Высота обрыва гуляет вдоль берега: уступы и бухточки
 	float hv = 0.65 * vnoise(vec2(sd * 0.16, 1.3)) + 0.35 * vnoise(vec2(sd * 0.55, 7.9));
 	float h = wall_h * taper * (0.65 + 0.7 * hv);
+	// Правый берег (ТЗ 13.11.2026, ночь): камень почти не виден — обрыв
+	// низкий, серый и мягкий, сливается с выжженной землёй
+	h *= mix(west_wall_k, east_wall_k, east);
 	if (h < 0.05) {
 		discard;
 	}
@@ -226,8 +260,7 @@ void fragment() {
 		}
 	}
 	if (rock) {
-		float scale = mix(0.62, 1.1, vnoise(vec2(sd * 0.09, 4.4)));
-		col = rock_col(vec2(sd, q), east, scale);
+		col = rock_col(vec2(sd, q), east);
 		// Слоистость породы — редкие тёмные прожилки поперёк обрыва
 		float strata = fract(q * 2.1 + 0.8 * vnoise(vec2(sd * 0.35, 6.1)));
 		if (strata < 0.045) {

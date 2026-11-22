@@ -205,7 +205,7 @@ func _run() -> void:
 		print("  карточка мечника: %s" % txt)
 		verdict("C1 карточка мечника без «ветераном», «Содержание», «ЛКМ»",
 			not txt.is_empty() and not ("ветераном" in txt or "Содержание" in txt or "ЛКМ" in txt))
-		verdict("C2 «Умения / Особое умение» без «Тип» (ТЗ 04.11)", not ("Тип:" in txt) and "Умения:" in txt and "Особое умение:" in txt)
+		verdict("C2 «Умение 1 / Умение 2» без «Тип» (ТЗ 04.11)", not ("Тип:" in txt) and "Умение 1:" in txt and "Умение 2:" in txt)
 		verdict("C3 столбик: Здоровье, Атака, Броня, Скорость", "Здоровье" in txt and "Атака" in txt
 			and "Броня" in txt and "Скорость" in txt)
 		var cr2: Rect2 = hud._stat_card.get_global_rect()

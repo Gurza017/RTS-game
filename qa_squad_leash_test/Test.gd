@@ -278,6 +278,24 @@ func _case(tag: String, title: String, kind: String, dist: float, mode: String,
 					print("      box_goal=%s row=%d pos=%s post=%s" % [u._box_goal, u._box_row, u.global_position, u.post_pos])
 			worst = maxf(worst, d)
 		worst_cnt = maxi(worst_cnt, cnt)
+		if _diag and gone_t >= 0 and t % 60 == 0 and mode == "rout":
+			var shown := 0
+			var far_n := 0
+			for m9 in _alive(men):
+				var u9 := m9 as Unit
+				var tg9 = u9.attack_target
+				if tg9 == null or not is_instance_valid(tg9):
+					continue
+				var td: float = u9.global_position.distance_to((tg9 as Node3D).global_position)
+				if td < 20.0:
+					continue
+				far_n += 1
+				if shown < 3:
+					shown += 1
+					print("    FAR t=%.1f id=%d st=%d до цели %.1f от поста %.1f v=%.2f ap=%s rp=%s iw=%s sn=%s forced=%s lf=%s cd=%d pf=%d" % [float(t) / 60.0, u9.get_instance_id() % 1000, u9.state, td,
+						u9.global_position.distance_to(u9.post_pos), u9.velocity.length(), u9._auto_pilot, u9._rear_press, u9._idle_wait, u9._atk_snooze, u9._attack_is_forced,
+						u9._leash_from.x != INF, u9._leash_cd_ms - Unit.game_ms(), u9._last_pf])
+			print("    FAR t=%.1f всего с дальней целью %d" % [float(t) / 60.0, far_n])
 		# Раздражитель ушёл: дальше 30 м от отряда или погиб
 		var near := false
 		for f3 in _alive(foes):
@@ -285,6 +303,9 @@ func _case(tag: String, title: String, kind: String, dist: float, mode: String,
 				near = true
 		if not near and gone_t < 0 and t > 120:
 			gone_t = t
+			if _diag:
+				preload("res://scripts/perf_config.gd").cmd_other_stacks = true
+				preload("res://scripts/perf_config.gd").cmd_stacks.clear()
 		if gone_t >= 0 and t - gone_t > int(RETURN_SEC * 60.0):
 			break
 	var home := 0
@@ -297,6 +318,21 @@ func _case(tag: String, title: String, kind: String, dist: float, mode: String,
 			print("    NOTHOME d=%.1f st=%d pos=%s post=%s mt=%s rip=%d tgt=%s" % [u.global_position.distance_to(u.post_pos), u.state,
 				u.global_position, u.post_pos, u.move_target, Unit.game_ms() - u._rip_last_ms,
 				("y" if u.attack_target != null and is_instance_valid(u.attack_target) else "-")])
+			if u.attack_target != null and is_instance_valid(u.attack_target) and u.attack_target is Unit:
+				var tu := u.attack_target as Unit
+				print("      цель %s сост=%d отход=%s паника=%s бег=%s автопилот=%s до цели %.1f м, цель от площадки %.1f м, в списке врагов=%s, замок=%s forced=%s" % [
+					tu.stat_id, tu.state, tu.retreating, tu._panicked, tu.sprinting, tu._auto_pilot,
+					u.global_position.distance_to(tu.global_position), tu.global_position.distance_to(at),
+					foes.has(tu), u.target_lock, u._attack_is_forced])
+				print("      pa_tag=%d leash_from=%s автопилот=%s дрёма=%s cd=%d стойка=%s" % [u._pa_tag, u._leash_from, u._auto_pilot, u._atk_snooze, u._leash_cd_ms - Unit.game_ms(), u.get("stance")])
+	if _diag:
+		var st_rows: Array = []
+		for sk in preload("res://scripts/perf_config.gd").cmd_stacks:
+			st_rows.append([sk, int(preload("res://scripts/perf_config.gd").cmd_stacks[sk])])
+		st_rows.sort_custom(func(x, y): return int(x[1]) > int(y[1]))
+		for si in range(mini(14, st_rows.size())):
+			print("    STACK %4d %s" % [int(st_rows[si][1]), String(st_rows[si][0])])
+		preload("res://scripts/perf_config.gd").cmd_other_stacks = false
 	if _diag:
 		print("    RIP halts=%d repaths=%d poses=%d" % [Unit.rip_halts, Unit.rip_repaths, Unit.rip_poses])
 	print("  %s: худший отрыв от поста %.1f м, оторвавшихся (> %.1f) в пике %d из %d; на постах после ухода врага %d из %d" % [

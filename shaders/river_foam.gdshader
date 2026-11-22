@@ -21,6 +21,7 @@ uniform float meander2_k = 0.045;
 uniform float ford_z = 0.0;
 uniform float ford_half = 18.0;
 uniform float flow_on = 1.0;
+uniform float band_k = 0.45;       // непрозрачность прижатой полосы (была 0.82)
 uniform vec3 foam : source_color = vec3(0.78, 0.94, 0.88);
 uniform vec3 foam_hi : source_color = vec3(0.92, 1.0, 0.97);
 
@@ -68,7 +69,10 @@ void fragment() {
 	ring *= step(0.0, d) * flow_on;
 	// К броду пена сходит на нет (там своя кайма у мели)
 	float taper = smoothstep(ford_half, ford_half + 4.0, abs(wp.z - ford_z));
-	float a = max(band * 0.82, ring * 0.55) * taper;
+	// ТЗ 13.11.2026 (второе письмо, п. 5): сплошная светлая полоса читалась
+	// «лентой» вдоль всего уреза — теперь она рвётся пятнами и вдвое прозрачнее
+	float brk = mix(0.25, 1.0, smoothstep(0.35, 0.7, vnoise(vec2(s * 0.3, t * 0.08 + 3.3))));
+	float a = max(band * band_k * brk, ring * 0.45) * taper;
 	if (a < 0.02) {
 		discard;
 	}

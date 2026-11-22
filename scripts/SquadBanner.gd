@@ -186,6 +186,7 @@ static func create(level: int, elite: bool = false, goblin: bool = false,
 ## flags — ступень престижа легенды, хвост под золотом (ТЗ 28.10.2026)
 func build(level: int, elite: bool = false, goblin: bool = false, elite_lvl: int = 1,
 		flags: int = 0, boss: bool = false, side: int = 0) -> void:
+	_gar.clear()
 	shown_side = side
 	shown_level = maxi(level, 1)
 	shown_white = false
@@ -207,6 +208,7 @@ func build(level: int, elite: bool = false, goblin: bool = false, elite_lvl: int
 ## У ОРДЫ БЕЛЕЕТ ЕЁ ЖЕ ФЛАГ (ТЗ 25.10.2026): те же язычки, белая ткань —
 ## а не людской белый вымпел
 func show_white(level: int, goblin: bool = false) -> void:
+	_gar.clear()
 	shown_level = level
 	if goblin:
 		shown_goblin = true
@@ -215,6 +217,35 @@ func show_white(level: int, goblin: bool = false) -> void:
 	shown_white = true
 	var sp: Array = spec(level, false, shown_goblin, 0, 0, true)
 	build_texture(sp[0], float(sp[1]), float(sp[2]))
+
+## ── ГИРЛЯНДА ПАНИКИ (ТЗ 22.11.2026, п. Б2, ручка panic_garland) ───────────
+## Два готовых квада — боевой и белый; StateMarkers переключает их в такт
+## мигающего «!». [квад, сдвиг древка, высота центра] × 2
+var _gar: Array = []
+func garland_on() -> bool:
+	return _gar.size() == 2
+
+func garland_prepare(level: int, elite: bool, goblin: bool, elite_lvl: int,
+		flags: int, boss: bool, side: int) -> void:
+	var lvl: int = maxi(level, 1)
+	var sp: Array = spec(lvl, elite, goblin, elite_lvl, flags, false, boss, side)
+	build_texture(sp[0], float(sp[1]), float(sp[2]))
+	var norm: Array = [mesh, pole_offset, _center_y]
+	var spw: Array = spec(lvl, false, goblin, 0, 0, true)
+	build_texture(spw[0], float(spw[1]), float(spw[2]))
+	var wht: Array = [mesh, pole_offset, _center_y]
+	_gar = [norm, wht]
+	shown_level = level
+	shown_goblin = goblin
+	shown_white = true    # по концу паники refresh_squad_banner перестроит знамя
+
+func garland_set(white_now: bool) -> void:
+	if _gar.size() != 2:
+		return
+	var e: Array = _gar[1] if white_now else _gar[0]
+	mesh = e[0]
+	pole_offset = float(e[1])
+	_center_y = float(e[2])
 
 ## Собрать квад под ГОТОВУЮ ленту. Вынесено из build() ради белого флага
 ## паники: у него нет уровня, а всё остальное — размер, ветровой материал,

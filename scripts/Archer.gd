@@ -323,9 +323,24 @@ func _apply_sniper_range() -> void:
 		+ GameManager.unit_bonus(faction, stat_id, "bonus_range")
 	if _sniper:
 		base = maxf(base, _UStats.SNIPE_RANGE)
-	attack_range = clamp_attack_range(base)
+	attack_range = clamp_attack_range(base) + _def_range_add
 	if _soa >= 0 and not garrisoned:
 		_soa_push_stats()
+
+## «ЗАЩИТА» ДАЁТ СТРЕЛКАМ ДАЛЬНОСТЬ (ТЗ 18.11.2026): +DEFENSE_RANGE_BONUS м
+## поверх потолка, пока отряд в стойке; снимается со сменой стойки
+const DEFENSE_RANGE_BONUS := 5.0
+var _def_range_add: float = 0.0
+func set_stance(new_stance: String) -> void:
+	super.set_stance(new_stance)
+	var want: float = 0.0
+	if new_stance == "defense":
+		want = _UStats.stat(stat_id, "defense_range_bonus", DEFENSE_RANGE_BONUS)
+	if want != _def_range_add:
+		attack_range += want - _def_range_add
+		_def_range_add = want
+		if _soa >= 0 and not garrisoned:
+			_soa_push_stats()
 
 func clamp_attack_range(r: float) -> float:
 	if _sniper:
@@ -473,11 +488,62 @@ func _snipe_launch() -> void:
 		self, faction, false, true)
 	snipe_shots += 1
 
+## Терпение стрелка: с какого момента готовый ждёт окна, когда спрашивал
+var _vol_wait_ms: int = 0
+var _vol_ask_ms: int = 0
+## Стендам: выстрелов «по терпению» и «редким строем» вне окна
+static var patience_shots: int = 0
+static var free_shots: int = 0
+const POINT_BLANK_M := 4.0
+static var point_blank_shots: int = 0
+
 func _may_strike_now() -> bool:
 	# Отряда нет (одиночный лучник стенда) или режим выключен — обычная стрельба
 	if squad_id <= 0 or not GameManager.squad_volley_mode(squad_id):
 		return true
-	return GameManager.squad_volley_open(squad_id)
+	if GameManager.squad_volley_open(squad_id):
+		_vol_wait_ms = 0
+		return true
+	# ── ВРАГ В УПОРЕ — ПО ГОТОВНОСТИ (ТЗ 19.11.2026, стенд брода) ─────────
+	# Свиноконница на стрелках: 58 % эпизодов «лучник молчит > 4 с» — цель
+	# в 3 м, а стрелок ждёт сбора залпа, которого в свалке нет. Залп в упор
+	# смысла не имеет: бьёт сам
+	if _OptA.volley_point_blank and attack_target != null and is_instance_valid(attack_target):
+		var tp: Vector3 = (attack_target as Node3D).global_position
+		var mp: Vector3 = global_position
+		if (tp.x - mp.x) * (tp.x - mp.x) + (tp.z - mp.z) * (tp.z - mp.z) <= POINT_BLANK_M * POINT_BLANK_M:
+			point_blank_shots += 1
+			return true
+	if not _Opt.volley_patience:
+		return false
+	# Редкий строй / почти никто не достаёт — залп не собирается вовсе
+	if GameManager.squad_volley_free(squad_id):
+		free_shots += 1
+		return true
+	# Первый залп отряд собирает целиком: терпение — только в идущей
+	# перестрелке (был залп за recent_ms), иначе берущие цель вразнобой
+	# расстреливались поодиночке и залп не складывался вовсе
+	if not GameManager.squad_volley_recent(squad_id, int(_UStats.VOLLEY["recent_ms"])):
+		return false
+	# ── ТЕРПЕНИЕ ────────────────────────────────────────────────────────────
+	# Ожидание считается непрерывным, пока стрелок спрашивает каждый такт;
+	# потерял цель или дальность — отсчёт заново
+	if _vol_wait_ms == 0 or now_ms - _vol_ask_ms > 400:
+		_vol_wait_ms = now_ms
+	_vol_ask_ms = now_ms
+	if now_ms - _vol_wait_ms < int(_UStats.VOLLEY["patience_ms"]):
+		return false
+	_vol_wait_ms = 0
+	patience_shots += 1
+	# ── ВОЗВРАТ В ТАКТ: перезарядка этого выстрела подгоняется к следующему
+	# залпу отряда (в пределах resync_frac), иначе выпавший стреляет вразнобой
+	# до конца боя и залп редеет
+	var cd: float = _effective_cooldown()
+	var lead_ms: int = GameManager.squad_volley_eta(squad_id, now_ms + int(cd * 850.0))
+	if lead_ms >= 0:
+		var lim: float = cd * float(_UStats.VOLLEY["resync_frac"])
+		_reload_debt += clampf(float(lead_ms - now_ms) * 0.001 - cd, -lim, lim)
+	return true
 
 func _damage_on_strike() -> bool:
 	return false   # урон несёт стрела и списывает его при касании
@@ -516,6 +582,9 @@ func may_sleep_physics() -> bool:
 
 func pursues_target() -> bool:
 	return false
+
+func ranged_kind() -> bool:
+	return true
 
 func _announces_squad_shot() -> bool:
 	return not _sniper

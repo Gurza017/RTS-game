@@ -373,7 +373,7 @@ func _move(sid: int, goal: Vector3, keep_retreat: bool = false) -> void:
 	var n: int = ms.size()
 	var slots: Array = []
 	for k in range(n):
-		var ho: Vector2 = _GobCfgR.horde_offset(k, n, sid)
+		var ho: Vector2 = _GobCfgR.horde_offset_for(k, n, sid, String((GameManager.squads.get(sid, {}) as Dictionary).get("type", "")))
 		slots.append(Vector3(goal.x + ho.x, 0.0, goal.z + ho.y))
 	var c: Vector3 = _centre(sid)
 	var course: Vector3 = (goal - c) if c != Vector3.INF else Vector3.FORWARD

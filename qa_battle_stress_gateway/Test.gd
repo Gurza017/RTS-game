@@ -926,7 +926,9 @@ func _block_c() -> void:
 	_freeze_horde()
 	# Площадка — подальше от пня (−151, 0): его овцы в 60 м уводили
 	# стоящую тушу на охоту с лентой удара (ложное «залипание» C5)
-	var p := Vector3(-70.0, 0.0, 30.0)
+	# Русло S-дугой (ТЗ 13.11.2026): у z=+30 оно ушло к x≈−9, и цель марша
+	# p+60 легла в воду. На z<0 дуга уходит от левого берега
+	var p := Vector3(-75.0, 0.0, -34.0)
 	_clear_spot(p, 60.0)
 	_kill_units_near(G, p, 80.0)
 	for sh in get_tree().get_nodes_in_group("sheep"):
@@ -1036,6 +1038,9 @@ func _block_c() -> void:
 		gsids.append(_squad("goblin_spearman", G, at + Vector3(-8.0, 0.0, 0.0), 30, 6, 0.9))
 	await pframes(20)
 	var mdest: Vector3 = p + Vector3(60.0, 0.0, 0.0)
+	# Сторож геометрии: следующая переделка карты не должна дать тихий ложный красный
+	if main.is_water(mdest.x, mdest.z):
+		verdict("C6 площадка марша туш сухая (стенд устарел: цель в воде)", false)
 	_clear_spot(mdest, 40.0)
 	var all_sids: Array = bsids + gsids
 	var shift: Vector3 = mdest - _army_median(all_sids)

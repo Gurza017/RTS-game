@@ -244,13 +244,25 @@ func _process(delta: float) -> void:
 func _process_timed(delta: float) -> void:
 	if not enabled or cols <= 0:
 		return
+	# Пробуждение спрятанных туманом — кадром позже пересчёта маски (ТЗ 19.11.2026,
+	# ручка fog_wake_split): оба прохода в одном кадре — 6-10 мс раз в 0.15 с
+	if _wake_pending:
+		_wake_pending = false
+		var _w0: int = Time.get_ticks_usec() if _Opt.sys_meter else 0
+		GameManager.wake_hidden_sleepers()
+		if _Opt.sys_meter: _Opt.sys_add("fog_wake", Time.get_ticks_usec() - _w0)
 	_timer -= delta
 	if _timer > 0.0:
 		return
 	_timer = UPDATE_INTERVAL
+	_wake_defer = _Opt.fog_wake_split
 	refresh()
+	_wake_defer = false
 
 ## Пересобрать маску прямо сейчас (стенды зовут напрямую, не дожидаясь таймера)
+var _wake_pending: bool = false
+var _wake_defer: bool = false
+
 func refresh() -> void:
 	if cols <= 0:
 		return
@@ -293,7 +305,10 @@ func refresh() -> void:
 		var _f1: int = Time.get_ticks_usec() if _sy else 0
 		_apply_enemy_building_visibility()
 		var _f2: int = Time.get_ticks_usec() if _sy else 0
-		GameManager.wake_hidden_sleepers()
+		if _wake_defer:
+			_wake_pending = true
+		else:
+			GameManager.wake_hidden_sleepers()
 		var _f3: int = Time.get_ticks_usec() if _sy else 0
 		_upload_rgba(GameManager.army.fog_rgba())
 		if _sy:

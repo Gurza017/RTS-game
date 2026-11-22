@@ -68,10 +68,16 @@ static func beat(delta: float) -> void:
 	var clk: float = -1.0
 	if m != null and is_instance_valid(m) and m.has_method("game_clock"):
 		clk = float(m.call("game_clock"))
-	_line("t=%.0f g=%.0f fps=%d units=%d squads=%d corpses=%d mem=%dMB obj=%d" % [clk, Unit.game_sec,
+	# node/orph/res (разбор лога .exe 13.11.2026): obj рос ~440/мин при вдвое
+	# меньшей армии — что копится, узлы, сироты вне дерева или ресурсы;
+	# MEMORY_STATIC в релизном шаблоне — ноль, память процесса — get_static_memory_usage
+	_line("t=%.0f g=%.0f fps=%d units=%d squads=%d corpses=%d mem=%dMB obj=%d node=%d orph=%d res=%d" % [clk, Unit.game_sec,
 		int(Engine.get_frames_per_second()), GameManager._live_units.size(), GameManager.squads.size(),
 		GameManager.corpses.count() if GameManager.corpses != null else -1,
-		int(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0),
-		int(Performance.get_monitor(Performance.OBJECT_COUNT))])
+		int(maxf(Performance.get_monitor(Performance.MEMORY_STATIC), float(OS.get_static_memory_usage())) / 1048576.0),
+		int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+		int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+		int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)),
+		int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))])
 
 const _Opt := preload("res://scripts/perf_config.gd")

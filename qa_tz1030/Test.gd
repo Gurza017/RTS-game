@@ -34,6 +34,8 @@ var _boss_sid: int = 0
 var _only: String = "abc"
 
 func _ready() -> void:
+	# Свита босса рождается очередью (ТЗ 20.11.2026, boss_spawn_slice) — стенд читает состав сразу
+	load("res://scripts/perf_config.gd").boss_spawn_slice = false
 	for a in OS.get_cmdline_user_args():
 		if String(a).begins_with("only="):
 			_only = String(a).substr(5)

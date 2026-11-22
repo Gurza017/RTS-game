@@ -314,6 +314,7 @@ const DEATH_FPS := 8.0
 ## Кадр ленты гибели, на котором туша касается земли (облако пыли GroundFX)
 const FALL_TOUCH_FRAME := 5
 const _GSTroll := preload("res://scripts/game_settings.gd")
+const _OptT := preload("res://scripts/perf_config.gd")
 const DEATH_LIFE_SEC := 900.0     # как у тел общего слоя (CorpseRenderer.LIFE_SEC)
 const CORPSE_NAME := "TrollCorpse"
 var _last_hit_from: Vector3 = Vector3.INF
@@ -331,37 +332,63 @@ func _falls_screen_right() -> bool:
 	var away: Vector3 = global_position - _last_hit_from
 	return away.x * right.x + away.z * right.z > 0.0
 
+## ── КАДРЫ ТУШИ РЕЖУТСЯ ОДИН РАЗ (ТЗ 19.11.2026, ручка troll_corpse_cache) ──
+## Прежде КАЖДАЯ гибель тролля читала лист Troll_Dead с диска (исходник никто
+## не держит), снимала картинку, искала срез по строкам и нарезала кадры в
+## новые текстуры (+4.5 МБ видеопамяти) — 30-65 мс одним кадром. Гибель идёт из
+## тика бойцов (удар) или из _process (стрела): это и были редкие «тик бойцов
+## 54-59 мс» и «GameManager._process 45 мс» партии 18.11. Нарезка общая на все
+## туши (текстуры только читаются); зеркало — отдельный набор.
+## Ответ: [кадры, ширина кадра px, высота среза px] или [] — листа нет
+static var _corpse_cut: Dictionary = {}
+
+static func corpse_cut(mirror: bool) -> Array:
+	var keep: bool = _OptT.troll_corpse_cache
+	if keep:
+		var hit: Variant = _corpse_cut.get(mirror)
+		if hit != null:
+			return hit
+	var res: Array = []
+	var tex := load(SHEET_DIR + String(SHEETS["death"])) as Texture2D
+	var img: Image = tex.get_image() if tex != null else null
+	if img != null:
+		var h: int = img.get_height()
+		var frames: int = maxi(img.get_width() / maxi(h, 1), 1)
+		var fw: int = img.get_width() / frames
+		var top: int = h
+		var bot: int = 0
+		for f in range(frames):
+			var r: Rect2i = img.get_region(Rect2i(f * fw, 0, fw, h)).get_used_rect()
+			if r.size.y <= 0:
+				continue
+			top = mini(top, r.position.y)
+			bot = maxi(bot, r.end.y)
+		if bot > top:
+			var ch: int = bot - top
+			var texs: Array = []
+			for f2 in range(frames):
+				var fr: Image = img.get_region(Rect2i(f2 * fw, top, fw, ch))
+				if mirror:
+					fr.flip_x()
+				texs.append(ImageTexture.create_from_image(fr))
+			res = [texs, fw, ch]
+	if keep:
+		_corpse_cut[mirror] = res
+	return res
+
 func _leave_corpse() -> void:
 	var main = GameManager.main
 	if main == null:
 		return
-	var tex := load(SHEET_DIR + String(SHEETS["death"])) as Texture2D
-	var img: Image = tex.get_image() if tex != null else null
-	if img == null:
-		super._leave_corpse()
-		return
-	var h: int = img.get_height()
-	var frames: int = maxi(img.get_width() / maxi(h, 1), 1)
-	var fw: int = img.get_width() / frames
-	var top: int = h
-	var bot: int = 0
-	for f in range(frames):
-		var r: Rect2i = img.get_region(Rect2i(f * fw, 0, fw, h)).get_used_rect()
-		if r.size.y <= 0:
-			continue
-		top = mini(top, r.position.y)
-		bot = maxi(bot, r.end.y)
-	if bot <= top:
-		super._leave_corpse()
-		return
 	var mirror: bool = _falls_screen_right()
-	var ch: int = bot - top
-	var texs: Array = []
-	for f2 in range(frames):
-		var fr: Image = img.get_region(Rect2i(f2 * fw, top, fw, ch))
-		if mirror:
-			fr.flip_x()
-		texs.append(ImageTexture.create_from_image(fr))
+	var cut: Array = corpse_cut(mirror)
+	if cut.is_empty():
+		super._leave_corpse()
+		return
+	var texs: Array = cut[0]
+	var fw: int = int(cut[1])
+	var ch: int = int(cut[2])
+	var frames: int = texs.size()
 	var px: float = _GobCfgT.TROLL_PIXEL_SIZE
 	var q := QuadMesh.new()
 	q.size = Vector2(float(fw) * px, float(ch) * px)
@@ -397,6 +424,23 @@ func _leave_corpse() -> void:
 	mi.set_meta("frame", 0)
 	var gp: Vector3 = global_position
 	var gy: float = GameManager.get_terrain_height(gp.x, gp.z)
+	# ── ЖИВЫЕ ВСЕГДА ПОВЕРХ ТУШИ (ТЗ 14.11.2026, п. 6) ─────────────────────
+	# Глубина всего билборда бралась у точки гибели, а нарисована туша на
+	# 11.8 м вширь и вверх по экрану: боец, стоящий «на» туше севернее точки
+	# гибели, проигрывал сортировку и уходил под неё. Теперь туша — мусор на
+	# земле, как пепелище (ground_decal в cyl_billboard): глубина пикселя —
+	# грунт под ним; плоскость — по высшей точке грунта в пятне рисунка
+	if _OptT.big_corpse_under:
+		var top_y: float = gy
+		var hx: float = q.size.x * 0.5
+		for ix in range(-2, 3):
+			for iz in range(-2, 3):
+				top_y = maxf(top_y, GameManager.get_terrain_height(
+					gp.x + hx * float(ix) * 0.5, gp.z + hx * float(iz) * 0.5))
+		mat.set_shader_parameter("ground_decal", 1.0)
+		mat.set_shader_parameter("depth_anchor_on", 1.0)
+		mat.set_shader_parameter("depth_anchor", Vector3(gp.x, top_y, gp.z))
+		mat.set_shader_parameter("decal_lift", 0.10)
 	main.world_root().add_child(mi)
 	mi.global_position = Vector3(gp.x, gy + q.size.y * 0.5, gp.z)
 	# Кадры листает свой таймер под узлом тела: лента идёт с НУЛЕВОГО кадра

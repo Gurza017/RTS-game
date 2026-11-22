@@ -56,6 +56,8 @@ func on() -> bool:
 
 ## Потолок рабочих
 func worker_limit() -> int:
+	if _Opt.red_hq_simple:
+		return preload("res://scripts/ai/RedHQ.gd").WORKER_LIMIT
 	return int(round(float(_Diff.ai_worker_limit()) * _AICfg.ECO_WORKER_LIMIT_MULT))
 
 ## До скольких рабочих найм идёт в голову очереди замка

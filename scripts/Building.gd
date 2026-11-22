@@ -1293,6 +1293,7 @@ func _process(delta: float) -> void:
 					"has_rally": r_has, "rally": r_pos, "spot": r_spot,
 				})
 
+const _OptSpawn := preload("res://scripts/perf_config.gd")
 func _drain_pending_spawns(delta: float = 0.0) -> void:
 	if _pending_spawns.is_empty():
 		_row_gate = 0.0
@@ -1310,7 +1311,12 @@ func _drain_pending_spawns(delta: float = 0.0) -> void:
 	var n := 0
 	if SPAWN_WHOLE_SQUAD and sid0 > 0:
 		# Весь заказ одного отряда — одним кадром
-		while n < _pending_spawns.size() and int((_pending_spawns[n] as Dictionary).get("squad", 0)) == sid0:
+		# РОЖДЕНИЕ ОТРЯДА ПОРЦИЯМИ (ТЗ 19.11.2026, ручка spawn_slice): 60 бойцов
+		# одним кадром — 6-8 мс здесь и ещё 13-25 мс отложенных add_child/_ready/
+		# расстановки в хвосте кадра (кадры 50-54 мс по сторожу). Порция —
+		# spawn_slice_n бойцов за кадр, без паузы между порциями одного отряда
+		var cap: int = maxi(_OptSpawn.spawn_slice_n, 1) if _OptSpawn.spawn_slice else 1000000
+		while n < cap and n < _pending_spawns.size() and int((_pending_spawns[n] as Dictionary).get("squad", 0)) == sid0:
 			n += 1
 	else:
 		while n < _pending_spawns.size() and n < SPAWN_PER_FRAME * 4:
@@ -1337,6 +1343,9 @@ func _drain_pending_spawns(delta: float = 0.0) -> void:
 		else:
 			call_deferred("_commit_spawn_formation", last_sid)
 	_row_gate = ROW_RELEASE_SEC
+	# Остаток того же отряда выходит следующим кадром, без паузы шеренги
+	if SPAWN_WHOLE_SQUAD and last_sid > 0 and not _pending_spawns.is_empty() 			and int((_pending_spawns[0] as Dictionary).get("squad", 0)) == last_sid:
+		_row_gate = 0.0
 
 func _commit_spawn_formation(sid: int) -> void:
 	var slots: Variant = _spawn_slots.get(sid)
@@ -2327,7 +2336,23 @@ func spawn_ruin() -> Node3D:
 	# земли — высота основания постройки
 	rmat.set_shader_parameter("ground_decal", 1.0)
 	rmat.set_shader_parameter("depth_anchor_on", 1.0)
-	rmat.set_shader_parameter("depth_anchor", global_position)
+	# ── ПЛОСКОСТЬ — ПО ВЫСШЕЙ ТОЧКЕ ГРУНТА ПОД РИСУНКОМ (ТЗ 13.11.2026, ночь) ──
+	# Хижины орды стоят на НЕвыровненной земле (площадку под ними не
+	# разглаживают, как под замком): грунт под пепелищем гуляет на 0.1-0.3 м,
+	# и треугольники рельефа выше плоскости основания срезали руину косыми
+	# клиньями («разрушенный домик сильно обрезан»). Плоскость берётся по
+	# самой высокой точке грунта в пятне рисунка, подъём к камере — с запасом
+	var anchor: Vector3 = global_position
+	var hx: float = quad.size.x * 0.5
+	var top_y: float = anchor.y
+	for ix in range(-2, 3):
+		for iz in range(-2, 3):
+			var sx: float = anchor.x + hx * float(ix) * 0.5
+			var sz: float = anchor.z + _draw_z + hx * float(iz) * 0.5
+			top_y = maxf(top_y, GameManager.get_terrain_height(sx, sz))
+	anchor.y = top_y
+	rmat.set_shader_parameter("depth_anchor", anchor)
+	rmat.set_shader_parameter("decal_lift", 0.10)
 	ruin.add_child(mi)
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()

@@ -59,8 +59,10 @@ extends RefCounted
 ## внятным сообщением вместо тихой порчи партии.
 
 const _UCfg  := preload("res://scripts/unit_stats_config.gd")
+const _OptSave := preload("res://scripts/perf_config.gd")
 ## Игра без монаха (ТЗ 09.11.2026): монахи из файла не восстанавливаются
 const _GSSave := preload("res://scripts/game_settings.gd")
+const _ArmyHistS := preload("res://scripts/ui/ArmyHistory.gd")
 const _Diff  := preload("res://scripts/game_difficulty_config.gd")
 
 ## Магия файла: «TTSS» (Ten Thousand Spearmen Save). Первое, что читается, и
@@ -127,7 +129,39 @@ static func _save_dir() -> String:
 static func slot_path(slot: int) -> String:
 	if slot <= AUTOSAVE_SLOT:
 		return AUTOSAVE_PATH
-	return SAVE_DIR + "save_%d.tts" % clampi(slot, 1, SLOT_COUNT)
+	return SAVE_DIR + "save_%d.tts" % maxi(slot, 1)
+
+## ── СОХРАНЕНИЙ СКОЛЬКО УГОДНО (ТЗ 21.11.2026, п. 10) ──────────────────────
+## Номера ручных сохранений (save_N.tts, N ≥ 1) в каталоге, свежие первыми.
+## DirAccess здесь законен: user:// — каталог игрока, а не ассеты экспорта
+static func list_saves() -> Array:
+	var out: Array = []
+	var d := DirAccess.open(SAVE_DIR)
+	if d == null:
+		return out
+	for fn in d.get_files():
+		var s: String = String(fn)
+		if s.begins_with("save_") and s.ends_with(".tts"):
+			var mid: String = s.substr(5, s.length() - 9)
+			if mid.is_valid_int() and int(mid) >= 1:
+				out.append(int(mid))
+	var mt: Dictionary = {}
+	for n in out:
+		mt[n] = FileAccess.get_modified_time(slot_path(int(n)))
+	out.sort_custom(func(a, b):
+		return int(mt[a]) > int(mt[b]) or (int(mt[a]) == int(mt[b]) and int(a) > int(b)))
+	return out
+
+## Номер для нового сохранения — следующий за наибольшим
+static func new_slot() -> int:
+	var hi: int = 0
+	for n in list_saves():
+		hi = maxi(hi, int(n))
+	return hi + 1
+
+## Подписи по (путь → [время изменения, длина, подпись]): список читает файлы
+## один раз, а не на каждое открытие меню
+static var _label_cache: Dictionary = {}
 
 # ═════════════════════════════════════════════════════════════════════════════
 # СНЯТЬ СЛЕПОК
@@ -157,6 +191,12 @@ static func capture(main: Node) -> Dictionary:
 	# Копилка опыта армии и реликвии (ТЗ 10.10.2026): несомая — номером
 	# отряда носителя, лежащая — точкой; ПОСЛЕ бойцов, по sid_map
 	state["relics"] = GameManager.relic_mgr().capture()
+	# История численности армий — график окна дома (ТЗ 13.11.2026)
+	var ah: Node = _ArmyHistS.of_main(main)
+	if ah != null:
+		state["army_history"] = ah.call("capture")
+	# Тела павших (ТЗ 16.11.2026): колонками, см. CorpseRenderer.capture
+	state["corpses"] = GameManager.corpses.capture()
 	return state
 
 static func _capture_meta(main: Node) -> Dictionary:
@@ -395,6 +435,16 @@ static func _garrisoned_units(main: Node) -> Array:
 	var out: Array = []
 	var blds: Array = _buildings_list(main)
 	for i in range(blds.size()):
+		# ── РАБОЧИЕ ВНУТРИ РУДНИКА (ТЗ 16.11.2026, «красный с нуля») ─────────
+		# Mine._absorb снимает рабочего из групп, а слепок собирал бойцов по
+		# группам: артель рудника в файл не попадала вовсе, и после загрузки
+		# рудник стоял пустой — у красного это были ВСЕ его рабочие
+		var mn := blds[i] as Mine
+		if mn != null:
+			for w in mn.workers:
+				if is_instance_valid(w) and w is Unit and not (w as Unit).is_dead():
+					out.append([w, i])
+			continue
 		var c := blds[i] as Castle
 		if c == null:
 			continue
@@ -411,6 +461,146 @@ static func _garrisoned_units(main: Node) -> Array:
 ## Шесть тысяч словарей по пять ключей — это шесть тысяч аллокаций при чтении
 ## и вчетверо больший файл. Колонка — один блок памяти, который store_var
 ## пишет и читает целиком (тот же приём, что в ядре армии: см. ArmySoA).
+## Тот же слепок бойцов, что у _capture_units, бит в бит: колонки нужного размера сразу, точки — PackedVector3Array (ручка save_fast_units)
+static func _capture_units_fast(m: Node) -> Dictionary:
+	var types: Array = []
+	var type_ix: Dictionary = {}
+	var units: Array = _live_units(m)
+	var n_map: int = units.size()
+	var gar: Array = _garrisoned_units(m)
+	var n: int = n_map + gar.size()
+	var col_host := PackedInt32Array()
+	col_host.resize(n)
+	col_host.fill(-1)
+	for i in range(gar.size()):
+		units.append(gar[i][0])
+		col_host[n_map + i] = int(gar[i][1])
+	var row_of: Dictionary = {}
+	for i in range(n):
+		row_of[(units[i] as Unit).get_instance_id()] = i
+	var bld_of: Dictionary = {}
+	var blds: Array = _buildings_list(m)
+	for i in range(blds.size()):
+		bld_of[(blds[i] as Node).get_instance_id()] = i
+	var site_of: Dictionary = {}
+	var sites: Array = _sites_list(m)
+	for i in range(sites.size()):
+		site_of[(sites[i] as Node).get_instance_id()] = i
+	var stances: Array = []
+	var stance_ix: Dictionary = {}
+	var col_type := PackedInt32Array(); col_type.resize(n)
+	var col_fac := PackedInt32Array(); col_fac.resize(n)
+	var col_sid := PackedInt32Array(); col_sid.resize(n)
+	var col_hp := PackedFloat32Array(); col_hp.resize(n)
+	var col_state := PackedInt32Array(); col_state.resize(n)
+	var col_tgt := PackedInt32Array(); col_tgt.resize(n); col_tgt.fill(-1)
+	var col_flags := PackedInt32Array(); col_flags.resize(n)
+	var col_stance := PackedInt32Array(); col_stance.resize(n)
+	var col_job := PackedInt32Array(); col_job.resize(n)
+	var col_jref := PackedInt32Array(); col_jref.resize(n); col_jref.fill(-1)
+	var v_pos := PackedVector3Array(); v_pos.resize(n)
+	var v_mt := PackedVector3Array(); v_mt.resize(n)
+	var v_post := PackedVector3Array(); v_post.resize(n)
+	var v_jpos := PackedVector3Array(); v_jpos.resize(n)
+	var col_carry := PackedFloat32Array(); col_carry.resize(n * 2)
+	var col_bq := PackedInt32Array()
+	var last_t: String = ""
+	var last_ti: int = -1
+	var last_st: String = ""
+	var last_si: int = -1
+	for i in range(n):
+		var unit: Unit = units[i]
+		var t: String = unit.stat_id
+		if t != last_t:
+			var tv: Variant = type_ix.get(t)
+			if tv == null:
+				tv = types.size()
+				type_ix[t] = tv
+				types.append(t)
+			last_t = t
+			last_ti = tv
+		col_type[i] = last_ti
+		col_fac[i] = unit.faction
+		col_sid[i] = unit.squad_id
+		v_pos[i] = unit.position if unit._local_xform else unit.global_position
+		col_hp[i] = unit.current_health
+		col_state[i] = unit.state
+		var at: Variant = unit.attack_target
+		if at != null and is_instance_valid(at):
+			var iid: int = (at as Node).get_instance_id()
+			var rv: Variant = row_of.get(iid)
+			if rv != null:
+				col_tgt[i] = rv
+			else:
+				var bv: Variant = bld_of.get(iid)
+				if bv != null:
+					col_tgt[i] = -(int(bv) + 2)
+		var fl: int = 0
+		var lt: Variant = unit._lock_target
+		if lt != null and is_instance_valid(lt):
+			fl |= 1
+		if unit.sprinting:
+			fl |= 2
+		if unit.retreating:
+			fl |= 4
+		col_flags[i] = fl
+		v_mt[i] = unit.move_target
+		v_post[i] = unit.post_pos
+		var st: String = unit.stance
+		if st != last_st:
+			var sv: Variant = stance_ix.get(st)
+			if sv == null:
+				sv = stances.size()
+				stance_ix[st] = sv
+				stances.append(st)
+			last_st = st
+			last_si = sv
+		col_stance[i] = last_si
+		if not (unit is Worker):
+			col_bq.append(0)
+			continue
+		var w := unit as Worker
+		var job: int = 0
+		var jp: Vector3 = Vector3.ZERO
+		var jref: int = -1
+		var bt: Variant = w.build_target
+		var fp: Variant = w._farm_pen
+		var gt: Variant = w.gather_target
+		if bt != null and is_instance_valid(bt) and site_of.has((bt as Node).get_instance_id()):
+			job = 2
+			jref = int(site_of[(bt as Node).get_instance_id()])
+			jp = (bt as Node3D).global_position
+		elif fp != null and is_instance_valid(fp):
+			job = 3
+			jp = (fp as Node3D).global_position
+		elif gt != null and is_instance_valid(gt):
+			job = 1
+			jp = (gt as Node3D).global_position
+			jref = int(w._gather_res_type)
+		elif int(w._gather_res_type) >= 0:
+			job = 1
+			jp = w._gather_origin if w._gather_origin.is_finite() else unit.global_position
+			jref = int(w._gather_res_type)
+		col_job[i] = job
+		v_jpos[i] = jp
+		col_jref[i] = jref
+		col_carry[i * 2] = float(w.carrying_amount)
+		col_carry[i * 2 + 1] = float(int(w.carrying_type))
+		var bq_n: int = 0
+		var bq_at: int = col_bq.size()
+		col_bq.append(0)
+		for q in w._build_queue:
+			if q != null and is_instance_valid(q) and site_of.has((q as Node).get_instance_id()):
+				col_bq.append(int(site_of[(q as Node).get_instance_id()]))
+				bq_n += 1
+		col_bq[bq_at] = bq_n
+	return {"types": types, "type": col_type, "faction": col_fac,
+		"squad": col_sid, "pos": v_pos.to_byte_array().to_float32_array(), "hp": col_hp, "host": col_host,
+		"state": col_state, "tgt": col_tgt, "flags": col_flags, "mt": v_mt.to_byte_array().to_float32_array(),
+		"post": v_post.to_byte_array().to_float32_array(), "stances": stances, "stance": col_stance,
+		"job": col_job, "jpos": v_jpos.to_byte_array().to_float32_array(), "jref": col_jref, "carry": col_carry,
+		"bq": col_bq}
+
 static func _capture_units(main: Node) -> Dictionary:
 	var types: Array = []          # словарь типов: индекс → строка
 	var type_ix: Dictionary = {}   # обратный: строка → индекс
@@ -424,6 +614,8 @@ static func _capture_units(main: Node) -> Dictionary:
 	if main == null:
 		return {"types": types, "type": col_type, "faction": col_fac,
 			"squad": col_sid, "pos": col_pos, "hp": col_hp, "host": col_host}
+	if _OptSave.save_fast_units:
+		return _capture_units_fast(main)
 	var rows: Array = []
 	for u in _live_units(main):
 		rows.append([u, -1])
@@ -455,6 +647,9 @@ static func _capture_units(main: Node) -> Dictionary:
 	var col_jpos := PackedFloat32Array()  # точка работы (жила, загон)
 	var col_jref := PackedInt32Array()    # номер недостроя / тип ресурса добычи
 	var col_carry := PackedFloat32Array() # груз: количество, тип
+	# Очередь строек рабочего (Shift и отстройка руин, ТЗ 15.11.2026, п. 5):
+	# плоско — на каждую строку число N и следом N номеров недостроев
+	var col_bq := PackedInt32Array()
 	for r in rows:
 		var unit := r[0] as Unit
 		var t: String = String(unit.stat_id)
@@ -528,11 +723,19 @@ static func _capture_units(main: Node) -> Dictionary:
 		col_jpos.append(jp.x); col_jpos.append(jp.y); col_jpos.append(jp.z)
 		col_jref.append(jref)
 		col_carry.append(cam); col_carry.append(float(cty))
+		var bq_ix := PackedInt32Array()
+		if w != null:
+			for q in w._build_queue:
+				if q != null and is_instance_valid(q) and site_of.has((q as Node).get_instance_id()):
+					bq_ix.append(int(site_of[(q as Node).get_instance_id()]))
+		col_bq.append(bq_ix.size())
+		col_bq.append_array(bq_ix)
 	return {"types": types, "type": col_type, "faction": col_fac,
 		"squad": col_sid, "pos": col_pos, "hp": col_hp, "host": col_host,
 		"state": col_state, "tgt": col_tgt, "flags": col_flags, "mt": col_mt,
 		"post": col_post, "stances": stances, "stance": col_stance,
-		"job": col_job, "jpos": col_jpos, "jref": col_jref, "carry": col_carry}
+		"job": col_job, "jpos": col_jpos, "jref": col_jref, "carry": col_carry,
+		"bq": col_bq}
 
 ## ── НЕДОСТРОИ (ТЗ 02.11.2026) ──────────────────────────────────────────────
 ## Площадка — не здание (building_id пуст), поэтому в _buildings_list её нет;
@@ -554,7 +757,8 @@ static func _capture_sites(main: Node) -> Array:
 		out.append({"id": String(b.get("target_id")), "name": String(b.get("target_name")),
 			"faction": int(b.faction), "pos": b.global_position,
 			"time": float(b.get("build_time")), "progress": float(b.get("progress")),
-			"size": b.get("build_size"), "hp": float(b.current_health)})
+			"size": b.get("build_size"), "hp": float(b.current_health),
+			"rebuild": b.has_meta("rebuild_site")})
 	return out
 
 static func _restore_sites(main: Node, src: Array) -> Array:
@@ -573,6 +777,8 @@ static func _restore_sites(main: Node, src: Array) -> Array:
 		site.global_position = d["pos"] as Vector3
 		site.set("progress", float(d.get("progress", 0.0)))
 		site.current_health = minf(float(d.get("hp", site.max_health)), site.max_health)
+		if bool(d.get("rebuild", false)):
+			site.set_meta("rebuild_site", true)
 		made.append(site)
 	return made
 
@@ -596,23 +802,29 @@ static func _capture_res_nodes(main: Node) -> Dictionary:
 		var rn := n as ResourceNode
 		if rn.is_queued_for_deletion():
 			continue
-		var m: Variant = rn._mine
-		if m != null and is_instance_valid(m):
-			# ВЫЛЕТ .exe 02.11.2026 21:33 (дамп: get_instance_id на null в
-			# ptrcall из статической capture): MineCluster — RefCounted, а не
-			# Node, и `(m as Node)` давал null. В редакторе это ошибка «null
-			# instance», в релизе проверка вырезана — чтение [0+0x50], 0xc0000005
-			# на первом автосейве после того, как кто-то копнул золото
-			var mid: int = (m as Object).get_instance_id()
-			if not seen_mine.has(mid) and float(m.stock) < float(m.max_stock) - 0.01:
-				seen_mine[mid] = true
-				mines.append({"c": m.center, "stock": float(m.stock)})
+		# Кучи руды пишутся ниже по реестру карты (ТЗ 16.11.2026): выбранная
+		# ПОД НОЛЬ куча освобождает свои куски, и через `touched` её было не
+		# прочесть — после загрузки она вставала целой; восстановленная из
+		# сейва куча в `touched` не попадала вовсе и терялась вторым сейвом
+		if rn._mine != null:
 			continue
 		if rn.remaining < rn._max_remaining - 0.01:
 			var p: Vector3 = rn.global_position
 			pos.append(p.x); pos.append(p.z)
 			left.append(maxf(rn.remaining, 0.0))
-	return {"pos": pos, "left": left, "mines": mines}
+	var clusters: Variant = main.get("res_clusters")
+	if clusters is Dictionary:
+		for cid in (clusters as Dictionary):
+			var m: Variant = ((clusters as Dictionary)[cid] as Dictionary).get("mine")
+			# MineCluster — RefCounted, не Node (вылет .exe 02.11.2026)
+			if m == null or not is_instance_valid(m):
+				continue
+			if seen_mine.has(int(cid)):
+				continue
+			seen_mine[int(cid)] = true
+			if float(m.stock) < float(m.max_stock) - 0.01:
+				mines.append({"c": m.center, "stock": maxf(float(m.stock), 0.0)})
+	return {"pos": pos, "left": left, "mines": mines, "gone": ResourceNode.gone.duplicate()}
 
 ## Узлы ресурсов свежей карты: при загрузке все ещё целы и в группе
 static func _all_res_nodes(main: Node) -> Array:
@@ -626,18 +838,15 @@ static func _restore_res_nodes(main: Node, src: Dictionary) -> void:
 	var pos: PackedFloat32Array = src.get("pos", PackedFloat32Array())
 	var left: PackedFloat32Array = src.get("left", PackedFloat32Array())
 	var mines: Array = src.get("mines", [])
-	if pos.is_empty() and mines.is_empty():
+	var gone: PackedFloat32Array = src.get("gone", PackedFloat32Array())
+	if pos.is_empty() and mines.is_empty() and gone.is_empty():
 		return
 	var by_cell: Dictionary = {}
 	var mine_list: Array = []
 	var mine_seen: Dictionary = {}
 	for n in _all_res_nodes(main):
 		var rn := n as ResourceNode
-		var m: Variant = rn._mine
-		if m != null and is_instance_valid(m):
-			if not mine_seen.has(m.get_instance_id()):
-				mine_seen[m.get_instance_id()] = true
-				mine_list.append(m)
+		if rn._mine != null:
 			continue
 		var gp: Vector3 = rn.global_position
 		by_cell[Vector2i(roundi(gp.x * 4.0), roundi(gp.z * 4.0))] = rn
@@ -649,6 +858,20 @@ static func _restore_res_nodes(main: Node, src: Dictionary) -> void:
 		var take: float = (rn2 as ResourceNode).remaining - float(left[i])
 		if take > 0.0:
 			(rn2 as ResourceNode).extract(take)
+	var clusters: Variant = main.get("res_clusters")
+	if clusters is Dictionary:
+		for cid in (clusters as Dictionary):
+			var m: Variant = ((clusters as Dictionary)[cid] as Dictionary).get("mine")
+			if m != null and is_instance_valid(m) and not mine_seen.has(int(cid)):
+				mine_seen[int(cid)] = true
+				mine_list.append(m)
+	# Одиночные узлы, выработанные под ноль: снять с карты тем же extract
+	for gi in range(gone.size() / 2):
+		var gk := Vector2i(roundi(gone[gi * 2] * 4.0), roundi(gone[gi * 2 + 1] * 4.0))
+		var grn: Variant = by_cell.get(gk)
+		if grn != null and is_instance_valid(grn):
+			by_cell.erase(gk)
+			(grn as ResourceNode).extract((grn as ResourceNode).remaining + 1.0)
 	for md in mines:
 		var c: Vector3 = (md as Dictionary)["c"]
 		for m2 in mine_list:
@@ -701,6 +924,7 @@ static func encode_state(state: Dictionary) -> PackedByteArray:
 ## и обрыв записи (вылет, выключение питания) иначе оставил бы вместо прежней
 ## партии полфайла. Возвращает "" при успехе, иначе текст ошибки для интерфейса
 static func write_bytes(path: String, bytes: PackedByteArray) -> String:
+	_label_cache.erase(path)
 	var tmp: String = path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
@@ -763,6 +987,16 @@ static func slot_label(slot: int) -> String:
 	var who: String = "Автосохранение" if slot <= AUTOSAVE_SLOT else "Слот %d" % slot
 	if not has_save(slot):
 		return "%s — пусто" % who
+	var path: String = slot_path(slot)
+	var mt: int = FileAccess.get_modified_time(path)
+	var c: Variant = _label_cache.get(path)
+	if c != null and int((c as Array)[0]) == mt:
+		return String((c as Array)[1])
+	var lbl: String = _slot_label_read(slot, who)
+	_label_cache[path] = [mt, lbl]
+	return lbl
+
+static func _slot_label_read(slot: int, who: String) -> String:
 	var st := load_state(slot)
 	# Подпись — короткая: полный текст ошибки раздвигал кнопку и всё окно
 	# (скриншот 24.10, блок 6). Полный текст игрок увидит при попытке загрузки
@@ -771,6 +1005,10 @@ static func slot_label(slot: int) -> String:
 			else "файл повреждён"]
 	var meta: Dictionary = st.get("meta", {})
 	var nm: String = String(meta.get("name", ""))
+	# ТЗ 21.11.2026 (п. 10): ручное сохранение — имя и время записи
+	if slot > AUTOSAVE_SLOT:
+		return "%s — %s" % [nm if nm != "" else "Сохранение",
+			String(meta.get("saved_at", "?")).left(16)]
 	if nm != "":
 		return "%s — %s, %s" % [who, nm, _Diff.label(String(meta.get("difficulty", _Diff.DEFAULT)))]
 	return "%s — %s, %s" % [who, String(meta.get("saved_at", "?")),
@@ -836,6 +1074,9 @@ static func apply(main: Node, state: Dictionary) -> void:
 	var sites: Array = _restore_sites(main, state.get("sites", []))
 	_restore_units(main, state.get("units", {}), sid_map, blds, sites)
 	GameManager.relic_mgr().restore(state.get("relics", {}), sid_map)
+	# Тела павших — туда, где лежали (старый файл без ключа — поле чистое)
+	if main.has_method("world_root"):
+		GameManager.corpses.restore(state.get("corpses"), main.world_root())
 	# Вожак орды принимает восстановленные отряды: охрана рудников и площадка
 	# сбора (ТЗ 11.10.2026 — отряды из слепка вожаку не известны)
 	var gai = main.get("goblin_ai")
@@ -847,6 +1088,10 @@ static func apply(main: Node, state: Dictionary) -> void:
 	if main.has_method("set_game_clock"):
 		main.set_game_clock(float(meta.get("clock", 0.0)))
 	_restore_phases(main, meta)
+	# Табло времени: у HUD свой счётчик, после загрузки он шёл с 00:00
+	var hud_n = main.get("hud")
+	if hud_n != null and is_instance_valid(hud_n):
+		hud_n.set("_match_seconds", float(meta.get("match_clock", meta.get("clock", 0.0))))
 	# После _wipe_live_world: тот убивает живого босса смертью и ставил бы
 	# признак сам — здесь он берётся из файла
 	GameManager.pig_boss_fallen = bool(meta.get("pig_boss_fallen", false))
@@ -856,6 +1101,10 @@ static func apply(main: Node, state: Dictionary) -> void:
 	# ТЗ 05.11.2026: ступеней стало три (0-2) — файл со старой ступенью 3 зажимается
 	GameManager.build_unlock = {Constants.FACTION_PLAYER:
 		mini(int(meta.get("build_unlock", GameManager.BUILD_UNLOCK_ALL)), GameManager.BUILD_UNLOCK_ALL)}
+	# История численности армий (ключа нет у старых файлов — история с нуля)
+	var ah: Node = _ArmyHistS.of_main(main)
+	if ah != null:
+		ah.call("restore", state.get("army_history"))
 	if main.enemy_ai != null and is_instance_valid(main.enemy_ai):
 		main.enemy_ai.reinforced = bool(meta.get("ai_reinforced", false))
 		# Часы ИИ едут за часами партии — иначе подкрепление и час штурма
@@ -902,9 +1151,10 @@ static func _wipe_live_world(main: Node) -> void:
 			(s as Node).get_parent().remove_child(s)
 			(s as Node).queue_free()
 	GameManager.reset_squads()
-	# Тела прошлой партии на новой карте — мусор: они лежали бы там, где никто
-	# не погибал. Заодно снимается и всё, что к ним подшито (стрелы в телах)
-	GameManager.corpses.clear()
+	# Тела стартовой расстановки, снесённой выше, — мусор: они лежали бы там,
+	# где никто не погибал. wipe(), а не clear(): clear() лишь забывал бакеты, и
+	# их MultiMesh-узлы оставались рисовать эти тела в мире до конца партии
+	GameManager.corpses.wipe()
 
 ## ЖИВЫЕ БОЙЦЫ ВСЕХ ФРАКЦИЙ, ОДНИМ СПИСКОМ.
 ## Идём по группам узлов, а не по внутреннему реестру ядра армии: реестр —
@@ -1042,7 +1292,10 @@ static func _make_building(id: String) -> Building:
 		var h: Building = load("res://scripts/House.gd").new()
 		h.variant_id = id
 		return h
-	return null
+	# Всё, что строит рабочий и чего нет в списке выше (ТЗ 16.11.2026: овцеферма
+	# `sheep_pen` в файл писалась, а фабрика её не знала — загон пропадал, фермеры
+	# оставались стоять). Общая фабрика стройплощадки — один источник на будущее
+	return load("res://scripts/ConstructionSite.gd").make_building(id)
 
 ## Бойцы разбираются из колонок. Порядок восстановления внутри отряда тот же,
 ## в каком они лежали при снятии слепка, — а значит и знаменосец достанется
@@ -1104,6 +1357,16 @@ static func _restore_units(main: Node, src: Dictionary, sid_map: Dictionary,
 		if host == null or not is_instance_valid(host):
 			continue
 		host.garrison_now(int(pair[1]))
+	# Артель рудника — обратно внутрь (без места или чужой рудник — остаётся у стены)
+	for i in range(n):
+		if i >= col_host.size() or col_host[i] < 0 or col_host[i] >= blds.size() or made[i] == null:
+			continue
+		var mine := blds[col_host[i]] as Mine
+		var wu := made[i] as Worker
+		if mine == null or wu == null or not is_instance_valid(mine):
+			continue
+		if int(wu.faction) == int(mine.faction) and mine.has_room() and not mine.needs_repair():
+			mine._absorb(wu)
 	_restore_orders(src, made, col_host, blds, sites)
 
 ## ── ПРИКАЗЫ, ЦЕЛИ И РАБОТА — ОБРАТНО (ТЗ 02.11.2026) ────────────────────────
@@ -1129,6 +1392,17 @@ static func _restore_orders(src: Dictionary, made: Array, col_host: PackedInt32A
 	var col_jpos: PackedFloat32Array = src.get("jpos", PackedFloat32Array())
 	var col_jref: PackedInt32Array = src.get("jref", PackedInt32Array())
 	var col_carry: PackedFloat32Array = src.get("carry", PackedFloat32Array())
+	# Очередь строек: плоский столбец «N, номера…» — смещение строки по префиксу
+	var col_bq: PackedInt32Array = src.get("bq", PackedInt32Array())
+	var bq_at := PackedInt32Array()
+	bq_at.resize(made.size())
+	bq_at.fill(-1)
+	var bq_k: int = 0
+	for bi in range(made.size()):
+		if bq_k >= col_bq.size():
+			break
+		bq_at[bi] = bq_k
+		bq_k += 1 + maxi(col_bq[bq_k], 0)
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	# Жилы — по клетке точки (мир пересеян тем же зерном, точки совпадают)
 	var res_cell: Dictionary = {}
@@ -1175,6 +1449,12 @@ static func _restore_orders(src: Dictionary, made: Array, col_host: PackedInt32A
 					var si: int = col_jref[i]
 					if si >= 0 and si < sites.size() and is_instance_valid(sites[si]):
 						w.command_build(sites[si])
+						var bk: int = bq_at[i] if i < bq_at.size() else -1
+						if bk >= 0 and bk < col_bq.size():
+							for qk in range(col_bq[bk]):
+								var qi: int = col_bq[bk + 1 + qk] if bk + 1 + qk < col_bq.size() else -1
+								if qi >= 0 and qi < sites.size() and is_instance_valid(sites[qi]):
+									w.command_build(sites[qi], true)
 						continue
 				3:
 					var best: Node3D = null

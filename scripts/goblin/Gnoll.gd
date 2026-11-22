@@ -742,6 +742,11 @@ func _tick_patrol(delta: float) -> void:
 			if off.length() < 0.5:
 				off = Vector3(cos(_patrol_ang), 0.0, sin(_patrol_ang))
 			p = tree + off.normalized() * 1.6
+	if _OptG.gnoll_patrol_passable:
+		var q: Vector2 = GameManager.nearest_passable(p.x, p.z)
+		if q.is_finite():
+			p.x = q.x
+			p.z = q.y
 	if _OptG.cmd_meter: _OptG.cmd_src = "gnoll_patrol"
 	if pack.is_empty():
 		command_move(GameManager.land_target(p))

@@ -104,7 +104,7 @@ func sortie_period(l: Node) -> float:
 
 func _tick_sorties(now: float) -> void:
 	for l in GameManager.troll_lairs:
-		if l == null or not is_instance_valid(l) or (l as Building).is_dead():
+		if l == null or not is_instance_valid(l) or (l as Building).is_dead() or not (l as Node).is_inside_tree():
 			continue
 		var per: float = sortie_period(l)
 		if per <= 0.0:

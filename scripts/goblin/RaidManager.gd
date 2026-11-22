@@ -92,7 +92,12 @@ static func _late_entries(out: Array, pair: bool, gap: float) -> void:
 		return
 	var n := 0
 	var tr: float = _Spawn.LATE_RAID_FROM_SEC
-	while tr <= _Spawn.LATE_RAID_UNTIL_SEC:
+	# ТЗ 20.11.2026 (ручка horde_pacing): рейды по часам — только до часа; после
+	# часа третий поток (770-1080 бойцов каждые 4 мин) ложился поверх волн
+	# вожака (каждые 3 мин) и штурмов (каждые 15 мин) — одна слипшаяся масса
+	var until: float = _Spawn.raid_until()
+	var pace_cut: bool = until < _Spawn.LATE_RAID_UNTIL_SEC
+	while tr <= until and not (pace_cut and tr >= until):
 		var clear := true
 		for ta in assault_t:
 			# Штурм идёт парой сроков: вторая половина — через gap

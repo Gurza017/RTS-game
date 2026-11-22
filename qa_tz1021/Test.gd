@@ -106,6 +106,27 @@ func _run() -> void:
 # ─────────────────────────────────────────────────────────────────────────────
 # A. СТРОЙ КОПЕЙЩИКОВ: ФАКТ, А НЕ ПЛАН
 # ─────────────────────────────────────────────────────────────────────────────
+var _last_slot_rows: int = -1
+var _last_depth: float = 0.0
+## Шеренги по РАЗМЕТКЕ отряда (slots), а не по телам: сколько разных глубин
+func _slot_rows(sid: int, a: Vector3, b: Vector3) -> int:
+	var sq: Variant = GameManager.squads.get(sid)
+	if sq == null or not (sq as Dictionary).has("slots"):
+		return -1
+	var dir := (b - a).normalized()
+	var facing := Vector3(dir.z, 0.0, -dir.x)
+	var dep: Array = []
+	var sl = (sq as Dictionary)["slots"]
+	for k in (sl.values() if sl is Dictionary else sl):
+		if k is Vector3:
+			dep.append(((k as Vector3) - a).dot(-facing))
+	dep.sort()
+	var rows := 1 if not dep.is_empty() else 0
+	for i in range(1, dep.size()):
+		if float(dep[i]) - float(dep[i - 1]) > 0.15:
+			rows += 1
+	return rows
+
 func _measure(men: Array, a: Vector3, b: Vector3) -> Vector3:
 	var dir := (b - a).normalized()
 	var facing := Vector3(dir.z, 0.0, -dir.x)
@@ -151,6 +172,9 @@ func _drag_case(at: Vector3, squads: int, deep: bool, line: float) -> Vector3:
 			break
 	await pframes(60)
 	var res := _measure(men, a, b)
+	_last_slot_rows = _slot_rows((men[0] as Unit).squad_id, a, b)
+	_last_depth = res.y
+	print("    [замер] ширина %.2f, глубина %.2f, рядов по телам %d, по разметке %d" % [res.x, res.y, int(res.z), _last_slot_rows])
 	var ready := GameManager.spear_wall_ready((men[0] as Unit).squad_id)
 	sm.clear_selection()
 	sm.formation_mode = sm.FORM_WIDE
@@ -167,11 +191,16 @@ func _a_spear_drag() -> void:
 			and not ("DEEP_ROWS" in main.selection_manager))
 	var r1: Vector3 = await _drag_case(Vector3(-80, 0, -10), 1, false, 30.0)
 	print("  1 отряд [1], линия 30 м: ширина %.1f м, шеренг %d, фаланга=%s" % [r1.x, int(r1.y), r1.z > 0.5])
-	verdict("A1 1 отряд, [1]: фронт во всю протяжку (≥ 90 %), не три шеренги",
-		r1.z > 0.5 and r1.x >= 27.0 and r1.y < 3.0, "ширина %.1f, шеренг %d" % [r1.x, int(r1.y)])
+	# РАЗВОРОТ (ТЗ 18.11.2026, «кирпич»): 60 бойцов на линии в 51 место встают не
+	# 51 + 9, а ровным прямоугольником 30 × 2 штатным интервалом — протяжка
+	# задаёт ПОТОЛОК ширины. Без ручки formation_brick — прежние 90 % линии
+	var brick: bool = main.selection_manager._OptSys.formation_brick
+	var w_min: float = 15.0 if brick else 27.0
+	verdict("A1 1 отряд, [1]: фронт по протяжке (кирпич 30 × 2 либо ≥ 90 % линии), не три шеренги",
+		r1.z > 0.5 and r1.x >= w_min and r1.x <= 30.5 and r1.y < 3.0, "ширина %.1f, шеренг %d" % [r1.x, int(r1.y)])
 	var r2: Vector3 = await _drag_case(Vector3(-80, 0, 30), 1, true, 30.0)
 	print("  1 отряд [2], линия 30 м: ширина %.1f м, шеренг %d" % [r2.x, int(r2.y)])
-	verdict("A2 1 отряд, [2]: тоже во всю протяжку", r2.x >= 27.0 and r2.y < 3.0,
+	verdict("A2 1 отряд, [2]: тоже по протяжке", r2.x >= w_min and r2.x <= 30.5 and r2.y < 3.0,
 		"ширина %.1f, шеренг %d" % [r2.x, int(r2.y)])
 	var r3: Vector3 = await _drag_case(Vector3(-30, 0, -10), 3, false, 30.0)
 	print("  3 отряда [1], линия 30 м: ширина %.1f м, шеренг %d" % [r3.x, int(r3.y)])
@@ -179,9 +208,15 @@ func _a_spear_drag() -> void:
 		"ширина %.1f, шеренг %d" % [r3.x, int(r3.y)])
 	var r4: Vector3 = await _drag_case(Vector3(-30, 0, 30), 1, false, 6.0)
 	print("  1 отряд [1], линия 6 м: ширина %.1f м, шеренг %d" % [r4.x, int(r4.y)])
+	# ШЕРЕНГИ — ПО РАЗМЕТКЕ ОТРЯДА, А НЕ ПО ТЕЛАМ (18.11.2026). Порог 0.3 м по
+	# глубине тел склеивал соседние шеренги сомкнутой фаланги (шаг ряда 0.64 м,
+	# тела качает разведение): 6 шеренг разметки читались как 4, вердикт
+	# краснел на исправном коде и с кирпичом, и без. Тела подтверждают глубиной
+	var rows4: int = _last_slot_rows if _last_slot_rows > 0 else int(r4.y)
 	var want_rows: int = int(ceil(60.0 / float(maxi(1, int(floor(6.0 / main.selection_manager.UNIT_SPACING))))))
 	verdict("A4 короткая протяжка — глубину задаёт игрок (шеренг ≈ 60 / мест в ряду)",
-		absi(int(r4.y) - want_rows) <= 1 and r4.x <= 7.0, "шеренг %d, ждали %d" % [int(r4.y), want_rows])
+		absi(rows4 - want_rows) <= 1 and r4.x <= 7.0 and _last_depth >= float(want_rows - 2) * 0.5,
+		"шеренг по разметке %d (по телам %d), ждали %d, глубина строя %.1f м" % [rows4, int(r4.y), want_rows, _last_depth])
 
 # ─────────────────────────────────────────────────────────────────────────────
 # B. «ДОШЁЛ, УПЁРСЯ В СОСЕДА»
@@ -266,10 +301,14 @@ func _c_cliff_ahead() -> void:
 	u.move_target = at + Vector3(20, 0, 0)
 	var into: bool = u._may_unstick()
 	_Opt.unstick_cliff_ahead = false
+	# Контроль «прежнего поведения» — без более поздней ручки 03.11
+	var lc_was: bool = _Opt.unstick_line_clear
+	_Opt.unstick_line_clear = false
 	u.velocity = Vector3(-2.0, 0, 0)
 	u.move_target = at + Vector3(-20, 0, 0)
 	var away_old: bool = u._may_unstick()
 	_Opt.unstick_cliff_ahead = true
+	_Opt.unstick_line_clear = lc_was
 	verdict("C1 стена за спиной — не застревание", not away)
 	verdict("C2 стена по ходу — застревание у стены (cliff)", into and u._unstick_why == "cliff")
 	verdict("C3 без ручки стена за спиной вызволяла (прежнее поведение)", away_old)

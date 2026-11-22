@@ -6,9 +6,11 @@ extends Node
 ##     нарезка речи «Attack!»/«Shields up!», рыки босса, замах мечей громче
 ##     и не громче попадания, «Door Close» на приказ по зданию
 ## B — окна реплик отряда по слотам не глушат друг друга
-## C — рык схватки и голос пуша: только люди нужных родов, ручки выключают
-## D — столкновение «стенка на стенку»: контакт → сгусток пыли и окно
-##     «Attack!» у мечников; ручки clash_fx/speech_voice выключают
+## C — рык схватки и голос пуша: только рыцари/двуручники (письмо 15.11.2026,
+##     roar_knights_only), реже в 2-3 раза (roar_rare); ручки выключают
+## D — столкновение «стенка на стенку»: контакт → сгусток пыли; «Attack!» —
+##     только на приказ ПКМ (15.11.2026, speech_attack_order), не на контакте;
+##     ручки clash_fx/speech_voice выключают
 ## E — «Shields up!» при «Защите» мечников, не у копейщиков
 ## F — Свинобосс: рыки boss_grunt, чаще на 20 %
 ## G — подтверждение приказа рабочим — «Door Close»
@@ -211,31 +213,60 @@ func _c_hooks() -> void:
 	var wr := _unit("warrior", R, at + Vector3(2, 0, 0))
 	var ar := _unit("archer", F, at + Vector3(4, 0, 0))
 	var gs := _unit("goblin_spearman", GOB, at + Vector3(6, 0, 0))
+	var sw := _unit("swordsman", F, at + Vector3(8, 0, 0))
 	await pframes(2)
-	verdict("C1 рык схватки — копейщик и мечник людей, не лучник и не гоблин",
-		sp._melee_voice_ok() and wr._melee_voice_ok() and not ar._melee_voice_ok() and not gs._melee_voice_ok())
+	# РАЗВОРОТ (письмо 15.11.2026, п. 1): рычание — только рыцари (warrior) и
+	# двуручники (swordsman); копейщик молчит. Без ручки roar_knights_only —
+	# прежнее правило 13.11 (копейщик рычит)
+	var knights: bool = wr._melee_voice_ok() and sw._melee_voice_ok()
+	var spear_on: bool = sp._melee_voice_ok()
+	_Opt.roar_knights_only = false
+	var spear_off: bool = sp._melee_voice_ok()
+	_Opt.roar_knights_only = true
+	verdict("C1 рык схватки — рыцарь и двуручник людей; копейщик, лучник, гоблин молчат (без ручки копейщик рычит)",
+		knights and not spear_on and spear_off and not ar._melee_voice_ok() and not gs._melee_voice_ok(),
+		"рыцари %s, копейщик %s/без ручки %s" % [str(knights), str(spear_on), str(spear_off)])
 	AudioManager._squad_voice_last.clear()
 	_Opt.melee_angry_voice = false
 	var c0: int = AudioManager.squad_voice_calls
-	sp._grunt_attack()
+	wr._grunt_attack()
 	var off_calls: int = AudioManager.squad_voice_calls - c0
 	_Opt.melee_angry_voice = true
 	c0 = AudioManager.squad_voice_calls
-	sp._grunt_attack()
+	wr._grunt_attack()
 	var on_calls: int = AudioManager.squad_voice_calls - c0
-	verdict("C2 удар копейщика открывает окно рыка, ручка melee_angry_voice выключает",
-		on_calls == 1 and off_calls == 0 and _win(sp._voice_key(), AudioManager.SLOT_MELEE_ANGRY),
-		"с ручкой %d, без %d" % [on_calls, off_calls])
+	c0 = AudioManager.squad_voice_calls
+	sp._grunt_attack()
+	var sp_calls: int = AudioManager.squad_voice_calls - c0
+	verdict("C2 удар рыцаря открывает окно рыка, копейщика — нет, ручка melee_angry_voice выключает",
+		on_calls == 1 and off_calls == 0 and sp_calls == 0 and _win(wr._voice_key(), AudioManager.SLOT_MELEE_ANGRY),
+		"рыцарь с ручкой %d, без %d, копейщик %d" % [on_calls, off_calls, sp_calls])
 	AudioManager._squad_voice_last.clear()
-	gs._push_voice(sp)          # гоблин толкает копейщика — кричит человек
+	gs._push_voice(sp)          # гоблин толкает копейщика — молчат оба
 	var k_sp: bool = _win(sp._voice_key(), AudioManager.SLOT_PUSH)
 	var k_gs: bool = _win(gs._voice_key(), AudioManager.SLOT_PUSH)
 	AudioManager._squad_voice_last.clear()
-	wr._push_voice(gs)          # мечник толкает гоблина — кричит мечник
+	gs._push_voice(wr)          # гоблин толкает рыцаря — кричит рыцарь
+	var k_wr_in: bool = _win(wr._voice_key(), AudioManager.SLOT_PUSH)
+	AudioManager._squad_voice_last.clear()
+	wr._push_voice(gs)          # рыцарь толкает гоблина — кричит рыцарь
 	var k_wr: bool = _win(wr._voice_key(), AudioManager.SLOT_PUSH)
-	verdict("C3 пуш кричит человек — толкающий или толкаемый, гоблин молчит",
-		k_sp and not k_gs and k_wr, "копейщик %s, гоблин %s, мечник %s" % [str(k_sp), str(k_gs), str(k_wr)])
-	for u in [sp, wr, ar, gs]:
+	AudioManager._squad_voice_last.clear()
+	sw._push_voice(gs)
+	var k_sw: bool = _win(sw._voice_key(), AudioManager.SLOT_PUSH)
+	verdict("C3 пуш кричит только рыцарь/двуручник — толкающий или толкаемый; копейщик и гоблин молчат",
+		not k_sp and not k_gs and k_wr and k_wr_in and k_sw,
+		"копейщик %s, гоблин %s, рыцарь %s/%s, двуручник %s" % [str(k_sp), str(k_gs), str(k_wr), str(k_wr_in), str(k_sw)])
+	# Реже в 2-3 раза (письмо 15.11.2026): жребий × ROAR_RARE_KEEP
+	var on_c: float = AudioManager.roar_chance(1.0)
+	_Opt.roar_rare = false
+	var off_c: float = AudioManager.roar_chance(1.0)
+	_Opt.roar_rare = true
+	verdict("C4 рычание в 2-3 раза реже: доля жребия в [1/3, 1/2], без ручки roar_rare — прежняя",
+		on_c >= 1.0 / 3.0 - 1e-6 and on_c <= 0.5 + 1e-6 and is_equal_approx(off_c, 1.0)
+		and is_equal_approx(AudioManager.roar_chance(AudioManager.PUSH_HIT_CHANCE), AudioManager.PUSH_HIT_CHANCE * on_c),
+		"доля %.2f, без ручки %.2f" % [on_c, off_c])
+	for u in [sp, wr, ar, gs, sw]:
 		(u as Unit).take_damage(1.0e12)
 	await pframes(2)
 
@@ -275,7 +306,34 @@ func _d_clash() -> void:
 		bursts >= 1 or not bool(load("res://scripts/game_settings.gd").dust_fx()),
 		"сгустков %d, пыль включена %s" % [bursts, str(load("res://scripts/game_settings.gd").dust_fx())])
 	var spk: bool = _win(int(pair[0]), AudioManager.SLOT_SPEECH) or _win(int(pair[1]), AudioManager.SLOT_SPEECH)
-	verdict("D3 у мечников открыто окно «Attack!»", spk)
+	# РАЗВОРОТ (письмо 15.11.2026, п. 2): «Attack!» — только на приказ атаки
+	# игрока ПКМ (AudioManager.speech_attack_order из cav_attack_order, его
+	# зовёт SelectionManager), в миг столкновения речь молчит
+	verdict("D3 при speech_attack_order столкновение «Attack!» не открывает", spk != _Opt.speech_attack_order,
+		"окно речи %s, ручка %s" % [str(spk), str(_Opt.speech_attack_order)])
+	AudioManager._squad_voice_last.clear()
+	var sp_sq: int = _squad("spearman", F, at + Vector3(12, 0, 0), 6)
+	var sw_sq: int = _squad("swordsman", F, at + Vector3(-12, 0, 0), 6)
+	await pframes(2)
+	AudioManager.cav_attack_order([int(pair[1]), sp_sq, int(pair[0])])
+	var o_red: bool = _win(int(pair[1]), AudioManager.SLOT_SPEECH)
+	var o_sp: bool = _win(sp_sq, AudioManager.SLOT_SPEECH)
+	var o_wr: bool = _win(int(pair[0]), AudioManager.SLOT_SPEECH)
+	AudioManager._squad_voice_last.clear()
+	AudioManager.cav_attack_order([sw_sq, int(pair[0])])
+	var o_sw: bool = _win(sw_sq, AudioManager.SLOT_SPEECH)
+	var o_one: bool = not _win(int(pair[0]), AudioManager.SLOT_SPEECH)
+	var lim: Dictionary = AudioManager.SFX_LIMITS["speech_attack_order"]
+	var pr: Array = lim["pitch"]
+	verdict("D3б приказ ПКМ: «Attack!» у рыцарей/двуручников игрока, один клич на приказ; копейщики и красные молчат",
+		o_wr and o_sw and o_one and not o_red and not o_sp,
+		"рыцари %s, двуручники %s, один %s, красные %s, копейщики %s" % [str(o_wr), str(o_sw), str(o_one), str(o_red), str(o_sp)])
+	verdict("D3в «Attack!» на приказ резче и громче: pitch ≥ 1.15, на 3-5 дБ громче речи столкновения, срез тишины",
+		float(pr[0]) >= 1.15 and float(pr[1]) <= 1.25
+		and _db("speech_attack_order") - _db("speech_attack") >= 3.0 and _db("speech_attack_order") - _db("speech_attack") <= 5.0
+		and float(lim.get("from", 0.0)) > 0.0 and float(lim.get("from", 0.0)) < 0.07 and _bank_ok("speech_attack_order"),
+		"pitch %s, %.1f дБ против %.1f" % [str(pr), _db("speech_attack_order"), _db("speech_attack")])
+	_kill([sp_sq, sw_sq])
 	# Повторного столкновения в той же рубке нет (CLASH_REARM_MS)
 	var on1: int = GameManager.clash_onsets
 	await pframes(120)

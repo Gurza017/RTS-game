@@ -263,13 +263,14 @@ func _build_fence_mesh() -> void:
 	arr[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	mat.alpha_scissor_threshold = 0.5
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Ограда светлеет под курсором и моргает по клику (ТЗ 18.11.2026): тот же
+	# рисунок, но шейдером с подмесом белого `flash` — у StandardMaterial3D
+	# осветлить рисунок к белому нечем
+	var mat := ShaderMaterial.new()
+	mat.shader = _fence_shader()
+	mat.set_shader_parameter("tex", tex)
+	mat.set_shader_parameter("flash", 0.0)
+	_fence_mat = mat
 	mesh.surface_set_material(0, mat)
 	var mi := MeshInstance3D.new()
 	mi.name = "PenFence"
@@ -297,6 +298,9 @@ func _reshape_fence() -> void:
 		var m: ArrayMesh = _fence_mi.mesh as ArrayMesh
 		if m != null and m.get_surface_count() > 0:
 			m.surface_set_material(0, mat)
+			# Вспышку пишем в тот материал, что остался на ограде
+			if mat is ShaderMaterial:
+				_fence_mat = mat as ShaderMaterial
 
 # ─────────────────────────────────────────────────────────────────────────────
 # СТАДО
@@ -358,11 +362,58 @@ func graze_center() -> Vector3:
 func graze_radius() -> float:
 	return maxf(build_size.x, build_size.z) * 0.5 * ROAM_FACTOR
 
+## ── ОГРАДА: ПОДСВЕТКА И МОРГАНИЕ (ТЗ 18.11.2026, шестое письмо) ───────────
+## У загона нет спрайта постройки (_sprite_mat пуст), и Building.flash_accept /
+## set_hover_glow до ограды не доходили: светлели только овцы, а саму ферму
+## обводил белый овал (снят). Теперь `flash` пишется в материал ограды
+const PEN_GLOW := 0.22
+var _fence_mat: ShaderMaterial = null
+static var _fence_sh: Shader = null
+static func _fence_shader() -> Shader:
+	if _fence_sh == null:
+		_fence_sh = Shader.new()
+		_fence_sh.code = "shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform sampler2D tex : source_color, filter_nearest;
+uniform float flash = 0.0;
+void fragment() {
+	vec4 c = texture(tex, UV);
+	if (c.a < 0.5) { discard; }
+	ALBEDO = mix(c.rgb, vec3(1.0), clamp(flash, 0.0, 1.0));
+}
+"
+	return _fence_sh
+
+func _set_accept_flash(v: float) -> void:
+	super._set_accept_flash(v)
+	if _fence_mat != null:
+		_fence_mat.set_shader_parameter("flash", v)
+
+func accept_flash_level() -> float:
+	if _fence_mat == null:
+		return super.accept_flash_level()
+	var v: Variant = _fence_mat.get_shader_parameter("flash")
+	return float(v) if v != null else 0.0
+
+func flash_accept() -> void:
+	accept_flashes += 1
+	if _fence_mat == null or not is_inside_tree():
+		return
+	if _accept_tween != null and _accept_tween.is_valid():
+		_accept_tween.kill()
+	# Моргнули — вернулись к подсветке курсора, если он всё ещё над фермой
+	var rest: float = PEN_GLOW if hover_glow else 0.0
+	_accept_tween = create_tween()
+	_accept_tween.tween_method(_set_accept_flash, rest, ACCEPT_FLASH_PEAK, ACCEPT_FLASH_SEC * 0.3)
+	_accept_tween.tween_method(_set_accept_flash, ACCEPT_FLASH_PEAK, rest, ACCEPT_FLASH_SEC * 0.7)
+
 ## Сколько ЖИВЫХ овец в загоне (туши место не держат — ТЗ 24.09.2026)
 ## Подсветка под курсором (письмо 12.11.2026): светлеет ограда (Building)
 ## И её овцы — тем же мягким осветлением
 func set_hover_glow(on: bool) -> void:
 	super.set_hover_glow(on)
+	if not (_accept_tween != null and _accept_tween.is_valid()):
+		_set_accept_flash(PEN_GLOW if on else 0.0)
 	for s in get_tree().get_nodes_in_group("sheep"):
 		if s != null and is_instance_valid(s) and s.get("pen") == self and s.has_method("set_hover_glow"):
 			s.call("set_hover_glow", on)
@@ -443,7 +494,18 @@ var sheep_respawned: int = 0
 func _needs_tick() -> bool:
 	return true
 
+## Часы подсистемы для телеметрии партии (perf_config.sys_meter, аудит 17.11.2026):
+## выключено — одна проверка bool; тело такта — _process_body
+const _OptSys := preload("res://scripts/perf_config.gd")
 func _process(delta: float) -> void:
+	if not _OptSys.sys_meter:
+		_process_body(delta)
+		return
+	var _sys_t: int = Time.get_ticks_usec()
+	_process_body(delta)
+	_OptSys.sys_add("sheep_pen", Time.get_ticks_usec() - _sys_t)
+
+func _process_body(delta: float) -> void:
 	super._process(delta)
 	_tick_restock(delta)
 

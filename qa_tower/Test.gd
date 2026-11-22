@@ -1,4 +1,5 @@
 extends Node
+const _Opt := preload("res://scripts/perf_config.gd")
 
 ## ═══════════════════════════════════════════════════════════════════════════
 ## СТЕНД: БАШНЯ, СТРЕЛКОВАЯ, ДОМА, ЛИМИТ НАСЕЛЕНИЯ, АУДИО-ОКНО (09.09.2026)
@@ -339,9 +340,19 @@ func _check_tower(keep: Castle) -> void:
 	# ТЗ 20.10.2026: обзор и гарнизон — второй строкой шапки панели
 	var txt: String = String(main.hud._castle_caption.text) if main.hud._castle_caption != null else ""
 	var cap_ok: bool = main.hud._castle_boost
-	verdict("B9 панель башни: обзор и отряд внутри",
-		txt.find("Обзор") >= 0 and txt.to_lower().find("лучник") >= 0 and cap_ok,
-		"текст «%s»" % txt.replace("\n", " | "))
+	# РАЗВОРОТ ТЗ 15.11.2026 (п. 3, ручка tower_panel_compact): в шапке только
+	# HP, обзор и гарнизон — в карточке портрета (HUD._tower_card)
+	if _Opt.tower_panel_compact:
+		var card: Dictionary = main.hud._tower_card(tower)
+		var flat: String = str(card.get("stats", [])) + str(card.get("info", []))
+		verdict("B9 панель башни: в шапке только HP, обзор и отряд внутри — в карточке портрета",
+			txt.find("HP") >= 0 and txt.find("Обзор") < 0 and flat.find("Обзор") >= 0
+				and flat.to_lower().find("лучник") >= 0 and cap_ok,
+			"шапка «%s», карточка %s" % [txt.replace("\n", " | "), flat.substr(0, 160)])
+	else:
+		verdict("B9 панель башни: обзор и отряд внутри",
+			txt.find("Обзор") >= 0 and txt.to_lower().find("лучник") >= 0 and cap_ok,
+			"текст «%s»" % txt.replace("\n", " | "))
 	sm.selected_units.clear()
 	sm._sel_rebuild()
 	main.hud.show_selection([])

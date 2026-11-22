@@ -87,6 +87,8 @@ uniform float depth_push = 0.0;
 varying float v_base_vz;
 
 varying float anim_on;
+// Зеркало рисунка: отрицательная ось X экземпляра (VegetationRenderer.write, mirror)
+varying float v_flip;
 
 void vertex() {
 	// Тянем ОТ НИЖНЕЙ КРОМКИ КВАДА: низ растения лежит на грунте, растяжение
@@ -96,6 +98,7 @@ void vertex() {
 	// СВОЕЙ оси. Для MultiMesh MODEL_MATRIX уже содержит трансформ экземпляра,
 	// поэтому origin — это позиция конкретного растения, а не всего бакета
 	vec3 origin = MODEL_MATRIX[3].xyz;
+	v_flip = MODEL_MATRIX[0].x < 0.0 ? 1.0 : 0.0;
 	// Видно ли это растение прямо сейчас — по маске тумана, из вершинного
 	// шейдера через textureLod (обычный texture() в vertex требует производных,
 	// которых там нет)
@@ -143,7 +146,8 @@ void fragment() {
 			fidx = floor(COLOR.r * frame_count);
 		}
 	}
-	vec2 uv = vec2((UV.x + fidx) / max(frame_count, 1.0), UV.y);
+	float ux = v_flip > 0.5 ? 1.0 - UV.x : UV.x;
+	vec2 uv = vec2((ux + fidx) / max(frame_count, 1.0), UV.y);
 	vec4 col = texture(albedo_tex, uv) * modulate;
 	// ПОДСВЕТКА — ПОДМЕС ОТТЕНКА, А НЕ ЗАЛИВКА. Дерево обязано остаться собой:
 	// сплошная заливка превратила бы его в зелёное пятно и скрыла и крону, и

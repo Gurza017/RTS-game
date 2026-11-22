@@ -561,6 +561,14 @@ public partial class ArmyCore : RefCounted
     private float RiverX(float z) => _riverMeander * Mathf.Sin(z * _riverK)
         + _riverMeander2 * Mathf.Sin(z * _riverK2);
     private bool InFord(float z) => Mathf.Abs(z - _fordZ) < _fordHalf;
+    // ── КРОМКИ БРОДА — ВОДА (ТЗ 22.11.2026, п. Б1, ручка ford_drown_edge) ──
+    // Проходимая полоса брода уже нарисованной мели: крайние метры по Z
+    // шейдер рисует глубокой водой, и бойцы стояли «на воде». Теперь там
+    // вода по правилу русла (откос + зеркало): ходить нельзя, столкнутый
+    // тонет. Высота грунта не меняется (мель), меняется только проходимость
+    private float _fordWalk = -1.0f;
+    public void SetFordWalk(float walkHalf) { _fordWalk = walkHalf; }
+    private bool InFordWalk(float z) => Mathf.Abs(z - _fordZ) < (_fordWalk >= 0.0f ? _fordWalk : _fordHalf);
 
     private float RiverDepth(float x, float z)
     {
@@ -600,7 +608,14 @@ public partial class ArmyCore : RefCounted
     private bool RiverWater(float x, float z)
     {
         if (!_riverOn || Mathf.Abs(z) > _riverHalfZ) return false;
-        if (InFord(z)) return false;
+        if (InFordWalk(z)) return false;
+        if (InFord(z))
+        {
+            float d = Mathf.Abs(x - RiverX(z));
+            float edge = _riverHalfW + _riverBank;
+            if (d >= edge) return false;
+            return _riverDepth * Mathf.Clamp((edge - d) / _riverBank, 0.0f, 1.0f) > _wetDepth;
+        }
         return RiverDepth(x, z) > _wetDepth;
     }
 
@@ -690,6 +705,16 @@ public partial class ArmyCore : RefCounted
     private float[] _mdX = Array.Empty<float>();
     private float[] _mdZ = Array.Empty<float>();
     public int MassDriftRows = 0;
+    // ── УЗЛЫ СВАЛКИ (ТЗ 14.11.2026, push_nodes) ─────────────────────────────
+    // _mdTX/_mdTZ — ЦЕЛЕВАЯ скорость сноса строки (ставит PushAssign раз в такт
+    // узлов), _mdX/_mdZ к ней плавно подтягиваются каждый кадр (PushSmooth):
+    // смена инициативы без рывка. _pushC — строка в контакте (чужое тело или
+    // цель на длине оружия + запас), пишет PushContacts
+    private float[] _mdTX = Array.Empty<float>();
+    private float[] _mdTZ = Array.Empty<float>();
+    private byte[] _pushC = Array.Empty<byte>();
+    public bool PushSmooth = false;
+    public float PushTau = 0.35f;
     private float[] _sepNX = Array.Empty<float>();
     private float[] _sepNZ = Array.Empty<float>();
     private byte[] _sepGo = Array.Empty<byte>();
@@ -806,12 +831,27 @@ public partial class ArmyCore : RefCounted
     /// отталкивает. Свойство цели (Unit.cav_target_weight), своя колонка:
     /// стрелковый вес (_tgtW) про другое и читается другим родом войск
     private float[] _tgtWc = Array.Empty<float>();
+    /// КЛАСС ЦЕЛИ ДЛЯ ТАБЛИЦЫ ПРИОРИТЕТОВ (ТЗ 20.11.2026, четвёртое письмо,
+    /// п. 3): номер рода по ai_start_army_limit.PRIO_CLASSES (0 — «прочие»).
+    /// Режим выбора 3 делит счёт на _prioTab[класс_смотрящего * PrioK + класс_цели]
+    private byte[] _pcls = Array.Empty<byte>();
+    public const int PrioK = 16;
+    private float[] _prioTab = Ones(PrioK * PrioK);
+    private static float[] Ones(int n) { var a = new float[n]; for (int k = 0; k < n; k++) a[k] = 1.0f; return a; }
     private float[] _sepT = Array.Empty<float>();
     // ЛИЧНЫЙ РАДИУС РАСТАЛКИВАНИЯ. Ноль — «как у всех», то есть minDist из
     // аргумента BatchSeparation; ненулевое значение перекрывает его для этой
     // строки. Заведён ради гоблинов: их спрайт крупнее людского в 1.7 раза, и
     // единая на всю армию дистанция либо склеивала орду, либо раздвигала людей
     private float[] _sepR = Array.Empty<float>();
+    // ДИСТАНЦИЯ МЕЖДУ ТУШАМИ (ТЗ 20.11.2026, четвёртое письмо, п. 6): пара
+    // строк, у ОБЕИХ из которых _gapR > 0, разводится не ближе меньшего из
+    // двух чисел; против прочих соседей (и чужих) строка держит свою _sepR
+    private float[] _gapR = Array.Empty<float>();
+    // ЯКОРЬ (ТЗ 13.11.2026, второе письмо): осадное орудие стоит намертво —
+    // расталкивание и снос массой его строку не двигают, соседи обтекают её
+    // как препятствие (их собственный разбор наложения считает её телом)
+    private byte[] _anch = Array.Empty<byte>();
     // ЛИЧНЫЙ ОБЗОР строки, м (0 — от дальности по vision_radius). Заведён ради
     // катапульты (ТЗ 09.11.2026): дальность 34 м давала ей обзор разведчика
     private float[] _visR = Array.Empty<float>();
@@ -823,6 +863,18 @@ public partial class ArmyCore : RefCounted
     private float[] _bodyR = Array.Empty<float>();
     private readonly System.Collections.Generic.List<int> _giants = new System.Collections.Generic.List<int>();
     private float _bodyMax = 0.0f;
+    // ── БЫСТРЫЙ ОТСЕВ ГИГАНТОВ В ПАКЕТНОМ ШАГЕ (20.11.2026, ручка giant_cull) ──
+    // GiantBlock шёл по ВСЕМ гигантам на каждый скан чужих тел (два скана на
+    // упёршегося): при сотне туш в свалке это заметная доля стадии «чужие тела».
+    // На время прохода BatchMoveRows точки гигантов снимаются плотным массивом,
+    // и туша дальше blockR + _bodyMax + GiantCullSlack от точки шага
+    // отсеивается одним сравнением, не трогая колонок. Запас — на сдвиг самого
+    // гиганта внутри прохода (его шаг — сантиметры). Порядок обхода и суммы
+    // нормалей прежние — результат тот же бит в бит
+    public bool GiantCull = true;
+    private const float GiantCullSlack = 1.5f;
+    private float[] _giSX = Array.Empty<float>(), _giSZ = Array.Empty<float>();
+    private bool _giSnap = false;
     // ── ФУНДАМЕНТЫ ПОСТРОЕК (ТЗ 19.09.2026 «коллизии зданий») ─────────────
     // Постройка — ряд кругов (x, z, r) в той же редкой сетке ObstCell, что и
     // стволы. Шаг ЛЮБОЙ стороны в круг не проходит и скользит вдоль него;
@@ -1167,6 +1219,44 @@ public partial class ArmyCore : RefCounted
     // порядок по дистанции до цели строгий, круговой блокировки нет.
     // 0 — выключено (ручка perf_config.ally_flow)
     private float _allyFlowTight = 0.0f;
+    // ── БИЛЕТ ПРОХОДА СВОИХ (ТЗ 15.11.2026, «тыл не выходит на фронт») ──────
+    // Пол сближения масштабируется габаритом идущего (_sepR): у всадника
+    // (×1.45) он 0.6-0.7 м при просвете строя 0.75 — стоящая линия своих была
+    // для конницы глухой стеной (стенд qa_ally_pass: 30 из 30 в упоре 25 с;
+    // пехота с полом 0.42 проходит за 4.5 с). Идущий к ДАЛЁКОЙ цели (дальше
+    // длины оружия + _allyPassDepth) к бойцу ЧУЖОГО союзного отряда, который
+    // сам не рубится, держит узкий пол _allyPassLim — проходит между рядами.
+    // Дерущийся свой (цель на длине оружия) — прежняя стена: клинч не
+    // продавливается; у своей цели — прежние пол и очередь. 0 — выключено
+    private float _allyPassLim = 0.0f, _allyPassDepth = 3.0f;
+    public int BmAllyPass = 0;
+    public void SetAllyPass(float lim, float depth) { _allyPassLim = lim; _allyPassDepth = depth; }
+
+    // ── АВАНГАРД СКВОЗЬ ДЕРУЩИХСЯ СВОИХ (ТЗ 17.11.2026, письмо 13, п. 4) ──
+    // Класс строки: 1 — идёт в авангард (мечник, двуручник, всадник), 2 —
+    // уступает (копейщик, стрелок). Идущий класса 1 с целью дальше длины
+    // оружия + _vanDepth держит к бойцу класса 2 ЧУЖОГО союзного отряда узкий
+    // пол _allyPassLim, даже если тот рубится, и в очередь за ним не встаёт
+    private byte[] _van = Array.Empty<byte>();
+    private float _vanDepth = -1.0f;
+    public int BmVanPass = 0;
+    public void SetVanPass(float depth) { _vanDepth = depth; }
+    public void SetVanClass(int row, int cls)
+    {
+        if (row < 0 || row >= _capacity) return;
+        _van[row] = (byte)cls;
+    }
+
+    /// Свой j в клинче: атакует и цель на длине оружия (с запасом очереди)
+    private bool AllyFights(int j)
+    {
+        if (_st[j] != _allyFloorState) return false;
+        int t = _tgt[j];
+        if (t < 0 || t >= _capacity) return false;
+        float dx = _px[t] - _px[j], dz = _pz[t] - _pz[j];
+        float lim = _atkRange[j] + _queueReachPad;
+        return dx * dx + dz * dz <= lim * lim;
+    }
     private byte[] _flowHeld = Array.Empty<byte>();
     public int BmAllyFlow = 0;
     public void SetAllyFlow(float tight) { _allyFlowTight = tight; }
@@ -1214,6 +1304,7 @@ public partial class ArmyCore : RefCounted
                         {
                             float dot = ox * dx + oz * dz;
                             if (dot > 0.0f && dot * dot >= cosMin * cosMin * d2
+                                && !(_vanDepth >= 0.0f && _van[row] == 1 && _van[j] == 2 && _sq[j] != _sq[row])
                                 && (_allyFlowTight <= 0.0f || AllyIsWall(j, myTgtD2))) return true;
                         }
                     }
@@ -1604,6 +1695,7 @@ public partial class ArmyCore : RefCounted
         Array.Resize(ref _wetLast, cap); Array.Resize(ref _sepP, cap);
         Array.Resize(ref _wadeWant, cap); Array.Resize(ref _wadeX, cap); Array.Resize(ref _wadeZ, cap);
         Array.Resize(ref _mdX, cap); Array.Resize(ref _mdZ, cap);
+        Array.Resize(ref _mdTX, cap); Array.Resize(ref _mdTZ, cap); Array.Resize(ref _pushC, cap);
         Array.Resize(ref _sepAccX, cap); Array.Resize(ref _sepAccZ, cap);
         Array.Resize(ref _cliffSide, cap);
         Array.Resize(ref _cliffFree, cap);
@@ -1637,6 +1729,7 @@ public partial class ArmyCore : RefCounted
         Array.Resize(ref _vqMs, cap); Array.Resize(ref _vqWake, cap);
         Array.Resize(ref _vqMv2, cap);
         Array.Resize(ref _vFlash, cap); Array.Resize(ref _vPeak, cap);
+        Array.Resize(ref _vGold, cap);
         Array.Resize(ref _flingLeft, cap);
         LkResize(cap);
         Array.Resize(ref _ringB, cap); Array.Resize(ref _shB, cap);
@@ -1648,9 +1741,10 @@ public partial class ArmyCore : RefCounted
         int oldW = _tgtW.Length;
         Array.Resize(ref _tgtW, cap);
         Array.Resize(ref _tgtWc, cap);
+        Array.Resize(ref _pcls, cap);
         for (int w = oldW; w < cap; w++) { _tgtW[w] = 1.0f; _tgtWc[w] = 1.0f; }
         Array.Resize(ref _speed, cap);
-        Array.Resize(ref _sepT, cap); Array.Resize(ref _sepR, cap); Array.Resize(ref _visR, cap);
+        Array.Resize(ref _sepT, cap); Array.Resize(ref _sepR, cap); Array.Resize(ref _gapR, cap); Array.Resize(ref _van, cap); Array.Resize(ref _anch, cap); Array.Resize(ref _visR, cap);
         Array.Resize(ref _bodyR, cap);
         Array.Resize(ref _slX, cap); Array.Resize(ref _slZ, cap);
         Array.Resize(ref _stpX, cap); Array.Resize(ref _stpZ, cap);
@@ -1697,18 +1791,24 @@ public partial class ArmyCore : RefCounted
         _atkCd[i] = 0; _aggroT[i] = 0; _atkReach[i] = 0;
         _rbB[i] = -1; _bobPhase[i] = 0;
         _vFlash[i] = 0; _vPeak[i] = 0; _vqWake[i] = 0; _flingLeft[i] = 0;
+        _vGold[i] = 0;
         LkClear(i);
-        _atkDmg[i] = 0; _atkRange[i] = 0; _speed[i] = 0; _tgtW[i] = 1.0f; _tgtWc[i] = 1.0f;
+        _atkDmg[i] = 0; _atkRange[i] = 0; _speed[i] = 0; _tgtW[i] = 1.0f; _tgtWc[i] = 1.0f; _pcls[i] = 0;
         // Фаза разбора наложения разводится по номеру строки: иначе весь отряд,
         // вышедший из барака одним заказом, разбирается в один и тот же кадр
         _sepT[i] = (i & 7) * 0.008f;
         _sepR[i] = 0.0f;
+        _gapR[i] = 0.0f;
+        if (i < _lkFlipHold.Length) { _lkFlipHold[i] = 0; _lkFlipSince[i] = 0; _lkFlipOk[i] = 0; }
+        _van[i] = 0;
+        _anch[i] = 0;
         _visR[i] = 0.0f;
         _stpX[i] = 0; _stpZ[i] = 0;
         // Снос Mass-Push ПРИНАДЛЕЖИТ СТРОКЕ (письмо 12.11.2026, «плывущие
         // модели»): освобождённая на сносе строка отдавала скорость новому
         // хозяину — новобранец/воскрешённый стоял и плыл до 0.45 м/с вечно
         _mdX[i] = 0.0f; _mdZ[i] = 0.0f;
+        _mdTX[i] = 0.0f; _mdTZ[i] = 0.0f; _pushC[i] = 0;
         _thX[i] = 1e9f; _thZ[i] = 1e9f; _thY[i] = 0;
         _st[i] = 0; _fac[i] = -1; _sq[i] = 0; _flags[i] = 0; _attackers[i] = 0;
         _sqNext[i] = -1; _sqPrev[i] = -1; _rank[i] = 0; _atkHalf[i] = 0;
@@ -1735,6 +1835,7 @@ public partial class ArmyCore : RefCounted
         _sq[i] = 0; _rank[i] = 0; _atkHalf[i] = 0;
         _sepAccX[i] = 0.0f; _sepAccZ[i] = 0.0f;
         _mdX[i] = 0.0f; _mdZ[i] = 0.0f;
+        _mdTX[i] = 0.0f; _mdTZ[i] = 0.0f; _pushC[i] = 0;
         if (_bodyR[i] > 0.0f) SetBodyRadius(i, 0.0f);
         _attackers[i] = 0;
         _tgt[i] = -1;
@@ -1862,6 +1963,15 @@ public partial class ArmyCore : RefCounted
     { _atkDmg[i] = dmg; _atkRange[i] = rng; _speed[i] = spd; }
     public void SetTargetWeight(int i, float w) { if (i >= 0 && i < _capacity) _tgtW[i] = w > 0.01f ? w : 1.0f; }
     public void SetCavWeight(int i, float w) { if (i >= 0 && i < _capacity) _tgtWc[i] = w > 0.01f ? w : 1.0f; }
+    /// Класс строки для таблицы приоритетов (режим выбора цели 3)
+    public void SetPrioClass(int i, int c) { if (i >= 0 && i < _capacity) _pcls[i] = (byte)(c < 0 || c >= PrioK ? 0 : c); }
+    /// Таблица весов PrioK×PrioK (строка — класс смотрящего, столбец — класс
+    /// цели); ноль и меньше читаются как 1. Ставится раз за партию
+    public void SetPrioTable(float[] tab)
+    {
+        for (int k = 0; k < PrioK * PrioK; k++)
+            _prioTab[k] = (tab != null && k < tab.Length && tab[k] > 0.01f) ? tab[k] : 1.0f;
+    }
     public void SetSlot(int i, float ox, float oz) { if (i >= 0) { _slX[i] = ox; _slZ[i] = oz; } }
     public void SetAttackers(int i, int n) { if (i >= 0 && i < _capacity) _attackers[i] = n; }
     /// Строка цели атаки. Пишется по событию из Unit.set_attack_target
@@ -2487,7 +2597,8 @@ public partial class ArmyCore : RefCounted
         return BestEnemyPrio(row, radius, crowdPenalty, usePrio ? 1 : 0);
     }
 
-    /// prio: 0 — ближайший, 1 — вес стрелка (_tgtW), 2 — вес конницы (_tgtWc)
+    /// prio: 0 — ближайший, 1 — вес стрелка (_tgtW), 2 — вес конницы (_tgtWc),
+    /// 3 — таблица приоритетов по классам (_prioTab, красный ИИ, ТЗ 20.11.2026)
     public GodotObject BestEnemyPrio(int row, float radius, float crowdPenalty, int prio)
     {
         if (row < 0) return null;
@@ -2532,6 +2643,7 @@ public partial class ArmyCore : RefCounted
                         float score = Mathf.Sqrt(d2) + _attackers[j] * crowdPenalty;
                         if (prio == 1) score /= _tgtW[j];
                         else if (prio == 2) score /= _tgtWc[j];
+                        else if (prio == 3) score /= _prioTab[_pcls[row] * PrioK + _pcls[j]];
                         if (score < bestScore) { bestScore = score; best = u; }
                         j = _next[j];
                     }
@@ -2937,6 +3049,39 @@ public partial class ArmyCore : RefCounted
     // (Unit._move_blocked): вода → ствол → чужой строй → зажим карты → рельеф →
     // запись. Отличие ровно одно: ни одна из стадий больше не выходит за
     // границу языка. Вода — исключение и оговорено ниже.
+    // ── ВЫБОР ЦЕЛИ ОТРЯДА ПО ЧУЖОМУ ОТРЯДУ (20.11.2026, ручка sas_core) ──────
+    // Внутренний цикл GameManager.squad_attack_squad: на каждого своего — все
+    // чужие (дистанция + штраф за толпу). В GDScript это 55 × 55 чтений
+    // свойства и 1-2 мс на вызов; штаб орды и командир [A] зовут его пачками
+    // (пики 17-21 мс в кадре). Чужие подаются массивами РАЗ НА ВЫЗОВ, выбор
+    // на бойца — один переход. Арифметика та же: дистанция во float (как
+    // Vector3.distance_to), оценка в double, первый лучший выигрывает ничью
+    private Vector3[] _pfPos = Array.Empty<Vector3>();
+    private byte[] _pfPanic = Array.Empty<byte>();
+    private int[] _pfAtt = Array.Empty<int>();
+    public void PickFoeBegin(Vector3[] pos, byte[] panic, int[] att)
+    { _pfPos = pos; _pfPanic = panic; _pfAtt = att; }
+    public void PickFoeAtt(int[] att) { _pfAtt = att; }
+    /// x — номер лучшего чужого (−1 — нет), y — сколько отсеяно пределом farLim
+    public Vector2 PickFoe(Vector3 up, double farLim, double panicR, bool ranged,
+        double urng, double crowd)
+    {
+        int n = Math.Min(_pfPos.Length, Math.Min(_pfPanic.Length, _pfAtt.Length));
+        int best = -1, damped = 0;
+        double bs = double.PositiveInfinity;
+        for (int k = 0; k < n; k++)
+        {
+            float dx = _pfPos[k].X - up.X, dy = _pfPos[k].Y - up.Y, dz = _pfPos[k].Z - up.Z;
+            double fd = (double)MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (panicR >= 0.0 && _pfPanic[k] != 0 && fd > panicR) continue;
+            if (fd > farLim) { damped++; continue; }
+            double sc = fd + (double)_pfAtt[k] * crowd;
+            if (ranged && fd > urng) sc += 1000.0;
+            if (sc < bs) { bs = sc; best = k; }
+        }
+        return new Vector2(best, damped);
+    }
+
     public int BatchMove(float limX, float limZ, bool boundsOn, bool waterOn,
         float blockR, float trunkClear, float reliefAmp, GodotObject gm)
     {
@@ -2955,6 +3100,19 @@ public partial class ArmyCore : RefCounted
         float blockSq = blockR * blockR;
         const float thStep = 0.0625f;   // (0.25 м)² — как Unit.TERRAIN_RECHECK_SQ
         BmPending = 0; BmTrunkCalls = 0; BmEnemyScans = 0; BmBlocked = 0;
+        _giSnap = false;
+        if (GiantCull && _giants.Count >= 8)
+        {
+            int gn = _giants.Count;
+            if (_giSX.Length < gn) { _giSX = new float[gn + 32]; _giSZ = new float[gn + 32]; }
+            for (int g = 0; g < gn; g++)
+            {
+                int gj = _giants[g];
+                if (gj >= 0 && gj < _capacity) { _giSX[g] = _px[gj]; _giSZ[g] = _pz[gj]; }
+                else { _giSX[g] = float.MaxValue; _giSZ[g] = float.MaxValue; }
+            }
+            _giSnap = true;
+        }
         int count = rows != null ? rows.Length : _liveCount;
         for (int k = 0; k < count; k++)
         {
@@ -3191,7 +3349,11 @@ public partial class ArmyCore : RefCounted
                         // контакте расползался (qa_mega_battle B7-2: 1.14 →
                         // 1.40 м). Цена — вход в автомат на каждом упоре,
                         // как и было у GDScript-ветки
-                        if ((fl & (FRearPress | FAutopilot)) != 0) PressWake(i);
+                        if ((fl & (FRearPress | FAutopilot)) != 0)
+                        {
+                            if ((fl & FAutopilot) != 0 && _gateMode[i] == GateMarch) MarchWhy[5]++;
+                            PressWake(i);
+                        }
                         float bl = Mathf.Sqrt(bx * bx + bz * bz);
                         float bnx = bx / bl, bnz = bz / bl;
                         float full = Mathf.Sqrt(sx * sx + sz * sz);
@@ -3416,6 +3578,7 @@ public partial class ArmyCore : RefCounted
             _sepAccX[i] = 0.0f; _sepAccZ[i] = 0.0f;
             moved++;
         }
+        _giSnap = false;
         return moved;
     }
 
@@ -3454,6 +3617,18 @@ public partial class ArmyCore : RefCounted
         if (cz1 >= _gh) cz1 = _gh - 1;
         int mySq = _sq[row];
         float ownSq = own * own, crossSq = cross * cross;
+        float passSq = 0.0f;
+        if (_allyPassLim > 0.0f && myTgtD2 > 0.0f)
+        {
+            float far = _atkRange[row] + _allyPassDepth;
+            if (myTgtD2 > far * far) passSq = _allyPassLim * _allyPassLim;
+        }
+        float vanSq = 0.0f;
+        if (_vanDepth >= 0.0f && _allyPassLim > 0.0f && _van[row] == 1 && myTgtD2 > 0.0f)
+        {
+            float nearT = _atkRange[row] + _vanDepth;
+            if (myTgtD2 > nearT * nearT) vanSq = _allyPassLim * _allyPassLim;
+        }
         for (int cz = cz0; cz <= cz1; cz++)
         {
             int b = cz * _gw;
@@ -3470,6 +3645,14 @@ public partial class ArmyCore : RefCounted
                     float dz = nz - _pz[j];
                     float d2 = dx * dx + dz * dz;
                     if (d2 >= lim) { j = _next[j]; continue; }
+                    // Билет прохода своих (см. SetAllyPass)
+                    if (passSq > 0.0f && crossSquad && passSq < lim && !AllyFights(j))
+                    {
+                        if (d2 >= passSq) { BmAllyPass++; j = _next[j]; continue; }
+                    }
+                    // Авангард сквозь копейщиков и стрелков, в том числе дерущихся (см. SetVanPass)
+                    if (vanSq > 0.0f && crossSquad && vanSq < lim && _van[j] == 2 && d2 >= vanSq)
+                    { BmVanPass++; j = _next[j]; continue; }
                     // Свой сам подходит к цели — узкий пол (см. SetAllyFlow)
                     if (tight > 0.0f && !crossSquad && d2 >= tight * tight && !AllyIsWall(j, myTgtD2))
                     { BmAllyFlow++; j = _next[j]; continue; }
@@ -3642,6 +3825,14 @@ public partial class ArmyCore : RefCounted
     /// Личный радиус расталкивания строки. Ноль возвращает её к общей
     /// дистанции. Ставится один раз при рождении бойца, в покадровый путь не
     /// входит — границу GDScript-C# этот вызов пересекает не чаще спавна
+    /// Якорь строки: true — расталкивание и снос массой её не двигают
+    public void SetAnchored(int row, bool on)
+    {
+        if (row < 0 || row >= _capacity) return;
+        _anch[row] = (byte)(on ? 1 : 0);
+        if (on) { _mdX[row] = 0.0f; _mdZ[row] = 0.0f; _mdTX[row] = 0.0f; _mdTZ[row] = 0.0f; }
+    }
+
     public void SetSepRadius(int row, float r)
     {
         if (row < 0 || row >= _capacity) return;
@@ -3653,6 +3844,13 @@ public partial class ArmyCore : RefCounted
     {
         if (row < 0 || row >= _capacity) return;
         _visR[row] = r > 0.0f ? r : 0.0f;
+    }
+
+    /// Дистанция «туша к туше» (0 — нет): см. _gapR. Один вызов на рождение
+    public void SetGiantGap(int row, float r)
+    {
+        if (row < 0 || row >= _capacity) return;
+        _gapR[row] = r > 0.0f ? r : 0.0f;
     }
 
     public float GetSepRadius(int row)
@@ -3678,8 +3876,17 @@ public partial class ArmyCore : RefCounted
     private void GiantBlock(int row, float nx, float nz, float blockR, int mySlot, int dead,
         ref float bx, ref float bz, bool awayOk)
     {
+        bool snap = _giSnap && _giants.Count <= _giSX.Length;
+        float cullR = blockR + _bodyMax + GiantCullSlack;
         for (int k = 0; k < _giants.Count; k++)
         {
+            if (snap)
+            {
+                float qx = nx - _giSX[k];
+                if (qx > cullR || qx < -cullR) continue;
+                float qz = nz - _giSZ[k];
+                if (qz > cullR || qz < -cullR) continue;
+            }
             int j = _giants[k];
             if (j == row || j >= _capacity || _st[j] == dead) continue;
             if ((_flags[j] & FPosValid) == 0 || FacSlot(_fac[j]) == mySlot) continue;
@@ -3837,6 +4044,8 @@ public partial class ArmyCore : RefCounted
             // Скан по БОЛЬШЕЙ из норм: сосед из чужого отряда обязан попасть в
             // просмотр, даже если по своей норме он уже достаточно далеко
             float scanR = crossMin;
+            float myGap = _gapR[i];
+            if (myGap > scanR) scanR = myGap;
             int cx0 = (int)((x - scanR - _gx0) * _ginv);
             int cz0 = (int)((z - scanR - _gz0) * _ginv);
             int cx1 = (int)((x + scanR - _gx0) * _ginv);
@@ -3909,6 +4118,16 @@ public partial class ArmyCore : RefCounted
                             lim = oR;
                             float gNear = Mathf.Max(oR - deadzone, 0.0f);
                             limNearSq = gNear * gNear;
+                        }
+                        if (myGap > 0.0f && _gapR[j] > 0.0f)
+                        {
+                            float g = myGap < _gapR[j] ? myGap : _gapR[j];
+                            if (g > lim)
+                            {
+                                lim = g;
+                                float tNear = Mathf.Max(g - deadzone, 0.0f);
+                                limNearSq = tNear * tNear;
+                            }
                         }
                         float dx = x - _px[j];
                         float dz = z - _pz[j];
@@ -4052,6 +4271,7 @@ public partial class ArmyCore : RefCounted
             int i = _liveRows[li];
             if (_sepGo[i] == 0) continue;
             _sepGo[i] = 0;
+            if (_anch[i] != 0) continue;   // якорь: соседей разводит их собственный разбор
             float nx2 = _sepNX[i], nz2 = _sepNZ[i];
             var u = _unitOf[i];
             if (u == null || !GodotObject.IsInstanceValid(u)) continue;
@@ -4127,11 +4347,22 @@ public partial class ArmyCore : RefCounted
     {
         int n = 0;
         int dead = DeadState;
+        bool sm = PushSmooth;
+        float a = sm ? 1.0f - MathF.Exp(-delta / Math.Max(PushTau, 0.01f)) : 0.0f;
         for (int k = 0; k < _liveCount; k++)
         {
             int i = _liveRows[k];
             float vx = _mdX[i], vz = _mdZ[i];
+            if (sm)
+            {
+                float tx = _mdTX[i], tz = _mdTZ[i];
+                if (tx == 0.0f && tz == 0.0f && vx == 0.0f && vz == 0.0f) continue;
+                vx += (tx - vx) * a; vz += (tz - vz) * a;
+                if (tx == 0.0f && tz == 0.0f && vx * vx + vz * vz < 0.0004f) { vx = 0.0f; vz = 0.0f; }
+                _mdX[i] = vx; _mdZ[i] = vz;
+            }
             if (vx == 0.0f && vz == 0.0f) continue;
+            if (_anch[i] != 0) { _mdX[i] = 0.0f; _mdZ[i] = 0.0f; _mdTX[i] = 0.0f; _mdTZ[i] = 0.0f; continue; }
             int fl = _flags[i];
             if ((fl & (FPosValid | FDormant)) != FPosValid || _st[i] == dead)
             {
@@ -4149,6 +4380,139 @@ public partial class ArmyCore : RefCounted
     }
     /// Дельта кадра для сноса: ноль — проход не идёт (ставит GameManager раз в кадр)
     public float MassDriftDelta = 0.0f;
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // УЗЛЫ СВАЛКИ (ТЗ 14.11.2026, третье письмо, ручка push_nodes)
+    // ═══════════════════════════════════════════════════════════════════════
+    // Связи «отряд ↔ отряд» по телам на длине руки — БЕЗ скана сетки: у строки
+    // уже есть тело, в которое упёрся шаг (_contactRow, пишет ScanBlock), и
+    // строка цели (_tgt); обе проверяются на живость, сторону и дистанцию
+    // (тело/цель не дальше max(оружие, 1 м) + pad). Ответ — плоские записи по
+    // 5 float: (свой отряд, чужой отряд, число строк в контакте, Σx, Σz своих
+    // контактных строк). Раз в такт узлов (0.5 с), O(живых)
+    private readonly System.Collections.Generic.Dictionary<long, int> _pcIdx = new();
+    private readonly System.Collections.Generic.List<float> _pcOut = new();
+    private readonly System.Collections.Generic.List<int> _paOut = new();
+    public int PushContactRows = 0;
+
+    private bool PushFoeOk(int r, int i, float lim2)
+    {
+        if (r < 0 || r >= _capacity) return false;
+        int fl = _flags[r];
+        if ((fl & FPosValid) == 0 || (fl & FGhost) != 0 || _st[r] == DeadState) return false;
+        if (_fac[r] == _fac[i] || _fac[r] < 0) return false;
+        float dx = _px[r] - _px[i], dz = _pz[r] - _pz[i];
+        return dx * dx + dz * dz <= lim2;
+    }
+
+    public float[] PushContacts(float pad, float meleeMax)
+    {
+        _pcIdx.Clear(); _pcOut.Clear();
+        int dead = DeadState;
+        int nc = 0;
+        for (int k = 0; k < _liveCount; k++)
+        {
+            int i = _liveRows[k];
+            _pushC[i] = 0;
+            int s = _sq[i];
+            if (s <= 0) continue;
+            int fl = _flags[i];
+            if ((fl & (FPosValid | FDormant | FGarrisoned)) != FPosValid || (fl & FGhost) != 0 || _st[i] == dead) continue;
+            float ar = _atkRange[i];
+            if (ar > meleeMax) continue;
+            float lim = Math.Max(ar, 1.0f) + pad;
+            float lim2 = lim * lim;
+            int j = -1;
+            int c = _contactRow[i];
+            if (PushFoeOk(c, i, lim2)) j = c;
+            else
+            {
+                int t = _tgt[i];
+                if (PushFoeOk(t, i, lim2)) j = t;
+            }
+            if (j < 0) continue;
+            int sj = _sq[j];
+            if (sj <= 0) continue;
+            _pushC[i] = 1;
+            nc++;
+            long key = ((long)s << 32) | (uint)sj;
+            if (!_pcIdx.TryGetValue(key, out int idx))
+            {
+                idx = _pcOut.Count;
+                _pcIdx[key] = idx;
+                _pcOut.Add(s); _pcOut.Add(sj); _pcOut.Add(0.0f); _pcOut.Add(0.0f); _pcOut.Add(0.0f);
+            }
+            _pcOut[idx + 2] += 1.0f;
+            _pcOut[idx + 3] += _px[i];
+            _pcOut[idx + 4] += _pz[i];
+        }
+        PushContactRows = nc;
+        return _pcOut.ToArray();
+    }
+
+    /// Строка в контакте по последнему PushContacts (стендам)
+    public bool PushContact(int i) => i >= 0 && i < _capacity && _pushC[i] != 0;
+
+    /// Раздать целевые скорости сноса строкам отрядов. prm — по 6 float на
+    /// отряд: (vx, vz) полная скорость, (ax, az) единичная ось К ЧУЖИМ, d —
+    /// сжимаемая глубина (м), mode: 0 — снять, 1 — проигрывает и СЖИМАЕТСЯ
+    /// (контактные строки едут полностью, за ними доля 1 − x/d, тыл стоит),
+    /// 2 — проигрывает и сжат до предела (едет блок глубиной d + 1 м), 3 —
+    /// побеждает и наступает (передний блок d + 1 м). x — глубина строки от
+    /// линии контакта отряда вдоль оси. Ответ — строки в контакте у
+    /// проигрывающих (им GDScript ставит удержание шага навстречу)
+    public int[] PushAssign(int[] sids, float[] prm)
+    {
+        _paOut.Clear();
+        int dead = DeadState;
+        for (int q = 0; q < sids.Length; q++)
+        {
+            int s = sids[q];
+            int o = q * 6;
+            if (o + 5 >= prm.Length) break;
+            float vx = prm[o], vz = prm[o + 1], ax = prm[o + 2], az = prm[o + 3], d = prm[o + 4];
+            int mode = (int)prm[o + 5];
+            if (!_sqHead.TryGetValue(s, out int h)) continue;
+            if (mode == 0 || (vx == 0.0f && vz == 0.0f))
+            {
+                for (int i = h; i >= 0; i = _sqNext[i]) { _mdTX[i] = 0.0f; _mdTZ[i] = 0.0f; }
+                continue;
+            }
+            float sf = float.MinValue, sfa = float.MinValue;
+            for (int i = h; i >= 0; i = _sqNext[i])
+            {
+                if ((_flags[i] & FPosValid) == 0 || _st[i] == dead) continue;
+                float a = _px[i] * ax + _pz[i] * az;
+                if (a > sfa) sfa = a;
+                if (_pushC[i] != 0 && a > sf) sf = a;
+            }
+            if (sf == float.MinValue) sf = sfa;
+            float dd = Math.Max(d, 0.3f);
+            for (int i = h; i >= 0; i = _sqNext[i])
+            {
+                float f = 0.0f;
+                if ((_flags[i] & FPosValid) != 0 && _st[i] != dead && _anch[i] == 0)
+                {
+                    float x = sf - (_px[i] * ax + _pz[i] * az);
+                    if (mode == 1)
+                        // Контактная строка едет целиком, только если она в зоне
+                        // сжатия у фронта: строка, упёршаяся в другого врага в
+                        // глубине вдоль оси (отряд в двух контактах — лоб и фланг),
+                        // — тыл по этой оси, её держит строй
+                        f = (_pushC[i] != 0 && x <= dd) ? 1.0f : Math.Clamp(1.0f - x / dd, 0.0f, 1.0f);
+                    else
+                        f = x <= dd + 1.0f ? 1.0f : 0.0f;
+                    if (mode <= 2 && _pushC[i] != 0) _paOut.Add(i);
+                }
+                _mdTX[i] = vx * f; _mdTZ[i] = vz * f;
+            }
+        }
+        return _paOut.ToArray();
+    }
+
+    /// Целевая и текущая скорость сноса строки (стендам)
+    public Vector2 PushTarget(int i) => (i >= 0 && i < _capacity) ? new Vector2(_mdTX[i], _mdTZ[i]) : Vector2.Zero;
+    public Vector2 PushVel(int i) => (i >= 0 && i < _capacity) ? new Vector2(_mdX[i], _mdZ[i]) : Vector2.Zero;
 
     // ═══════════════════════════════════════════════════════════════════════
     // ШАГ ОТРЯДА МАТРИЦЕЙ
@@ -5010,6 +5374,10 @@ public partial class ArmyCore : RefCounted
 
     // Причины пробуждения автопилота (замер): цель, срок, дистанция, чужой рядом
     public int[] ApWhy = new int[6];
+    // Причины пробуждения ИМЕННО аренды марша (этап 3, 17.11.2026): 0 срок, 1 у точки,
+    // 2 чужой рядом, 3 брод, 4 застрял, 5 упор в чужое тело (пакетный шаг)
+    public int[] MarchWhy = new int[6];
+    public int[] MarchWhyTake() { var r = (int[])MarchWhy.Clone(); Array.Clear(MarchWhy); return r; }
     public int[] ApWhyTake() { var r = (int[])ApWhy.Clone(); Array.Clear(ApWhy); return r; }
 
     public void AutopilotClear(int i)
@@ -5058,7 +5426,7 @@ public partial class ArmyCore : RefCounted
             // на прошедшее время (Unit._rear_wake(elapsed))
             _gateEl[i] += delta;
             _gateT[i] -= delta;
-            if (_gateT[i] <= 0.0f) { ApWhy[1]++; PressWake(i); continue; }
+            if (_gateT[i] <= 0.0f) { if (_gateMode[i] == GateMarch) MarchWhy[0]++; ApWhy[1]++; PressWake(i); continue; }
             float x = _px[i], z = _pz[i];
             // ── ОЖИДАНИЕ НА МЕСТЕ ПО ТОЧКЕ (ТЗ 25.10.2026, п. 5) ─────────────
             // Вторая линия осады взводит «стоять» на собственной точке со
@@ -5080,6 +5448,7 @@ public partial class ArmyCore : RefCounted
             if (d2 <= stop * stop)
             {
                 // Дистанция удара/выстрела достигнута — решает полный автомат
+                if (_gateMode[i] == GateMarch) MarchWhy[1]++; 
                 ApWhy[2]++;
                 PressWake(i);
                 _vx[i] = 0; _vz[i] = 0;
@@ -5104,8 +5473,9 @@ public partial class ArmyCore : RefCounted
             // Стража перехвата: чужое тело в длине руки — будит немедленно.
             // Идущему маршем — в радиусе перехвата марша (Unit._arm_march)
             else if (scanMod > 1 && ((i + tick) % scanMod) == 0
+                && (_gateMode[i] != GateMarch || _mScR[i] > 0.0f)
                 && EnemyNear(x, z, _fac[i], _gateMode[i] == GateMarch ? _mScR[i] : scanR))
-            { ApWhy[3]++; PressWake(i); continue; }
+            { if (_gateMode[i] == GateMarch) MarchWhy[2]++; ApWhy[3]++; PressWake(i); continue; }
             float d = Mathf.Sqrt(d2);
             // Детектор застревания марша — копия Unit._tick_stuck: за
             // STUCK_CHECK_SEC не стал ближе на STUCK_PROGRESS — будим, решает
@@ -5117,13 +5487,13 @@ public partial class ArmyCore : RefCounted
                 if (_mFd[i] != 0
                     && ((x - _mFdX[i]) * _mFdDx[i] + (z - _mFdZ[i]) * _mFdDz[i] >= _mFdS[i]
                         || (_mFdAw[i] > 0.0f && Mathf.Abs(x - _mFdAx[i]) < _mFdAw[i])))
-                { MarchFordWakes++; ApWhy[2]++; PressWake(i); continue; }
+                { MarchWhy[3]++; MarchFordWakes++; ApWhy[2]++; PressWake(i); continue; }
                 _mChk[i] += delta;
                 if (_mChk[i] >= _mStuckSec)
                 {
                     _mChk[i] = 0.0f;
                     if (d > _mRef[i] - _mStuckProg)
-                    { _mStall[i] = 1; ApWhy[5]++; PressWake(i); _vx[i] = 0; _vz[i] = 0; continue; }
+                    { MarchWhy[4]++; _mStall[i] = 1; ApWhy[5]++; PressWake(i); _vx[i] = 0; _vz[i] = 0; continue; }
                     _mRef[i] = d;
                 }
             }
@@ -6177,6 +6547,39 @@ public partial class ArmyCore : RefCounted
 
     public bool VisIsQuiet(int i) => i >= 0 && i < _capacity && (_flags[i] & FVisQuiet) != 0;
 
+    // ── ЗОЛОТОЕ СВЕЧЕНИЕ ПОВЫШЕНИЯ РАНГА (ТЗ 16.11.2026) ─────────────────
+    // Отдельный таймер строки, а не вспышка удара: держится секунды и не
+    // сбивается попаданиями. В канал вспышки (float 14) пишется 2 + сила —
+    // шейдер mm_unit_sprite по значению > 1.5 красит золотом вместо цвета
+    // вспышки ленты. Огибающая: мягкий вход GoldRise, свет до GoldHold,
+    // плавное затухание GoldFade
+    private float[] _vGold = Array.Empty<float>();
+    public float GoldHold = 2.0f, GoldFade = 0.6f, GoldRise = 0.25f, GoldPeak = 0.72f;
+    public const float GoldBase = 2.0f;
+
+    public void VisGold(int i)
+    {
+        if (i < 0 || i >= _capacity) return;
+        _vGold[i] = GoldHold + GoldFade;
+    }
+
+    public void SetGoldGlow(float hold, float fade, float rise, float peak)
+    {
+        GoldHold = hold; GoldFade = Math.Max(fade, 0.01f); GoldRise = Math.Max(rise, 0.01f); GoldPeak = peak;
+    }
+
+    public float VisGoldLeft(int i) => (i >= 0 && i < _capacity) ? _vGold[i] : 0.0f;
+
+    private float GoldLevel(float left)
+    {
+        float a = Math.Min((GoldHold + GoldFade - left) / GoldRise, 1.0f);
+        float b = Math.Min(left / GoldFade, 1.0f);
+        if (a < 0.0f) a = 0.0f;
+        a = a * a * (3.0f - 2.0f * a);
+        b = b * b * (3.0f - 2.0f * b);
+        return GoldBase + GoldPeak * a * b;
+    }
+
     /// Вспышка попадания: пишет ядро (BatchVisual), а не боец — визуальный
     /// тик у тихой строки не идёт, а вспышка обязана погаснуть и без него
     public void VisHit(int i, float peak, float sec)
@@ -6190,6 +6593,7 @@ public partial class ArmyCore : RefCounted
         var r = _rb[b];
         int o = _rbI[i] * RbStride;
         float hfrac = _hpMax[i] > 0.0f ? Mathf.Clamp(_hp[i] / _hpMax[i], 0.0f, 1.0f) : 1.0f;
+        if (_vGold[i] > 0.0f) peak = r.Buf[o + 14];      // золото не сбивается ударом
         r.Buf[o + 14] = peak; r.Buf[o + 15] = hfrac; r.Dirty = true;
     }
 
@@ -6248,6 +6652,16 @@ public partial class ArmyCore : RefCounted
     /// читает его atan-ом; такой строке ядро зеркало не ставит (_lkNoMirror)
     private float[] _lkTurn = Array.Empty<float>();
     private byte[] _lkNoMirror = Array.Empty<byte>();
+    /// УДЕРЖАНИЕ ЗЕРКАЛА ИДУЩЕГО (ТЗ 20.11.2026, четвёртое письмо, п. 6, туши):
+    /// смена знака — только если новая сторона держится _lkFlipHold мс подряд
+    /// (0 — сразу, как у всех); _lkFlipSince — с какого мс копится
+    /// (0 — сразу, как у всех); _lkFlipSince — с какого мс копится; _lkFlipOk —
+    /// когда идущий последний раз шёл в сторону своего зеркала: удержание
+    /// действует только в пределах LookFlipRecentMs от него (первый разворот
+    /// со стоянки — сразу)
+    private int[] _lkFlipHold = Array.Empty<int>(), _lkFlipSince = Array.Empty<int>(), _lkFlipOk = Array.Empty<int>();
+    public int LookFlipRecentMs = 1500;
+    public int LookFlipHeld;
     private int[] _lkGrowReq = new int[16];
     private int _lkGrowN;
     private bool[] _rbGrowFlag = Array.Empty<bool>();
@@ -6292,6 +6706,7 @@ public partial class ArmyCore : RefCounted
         Array.Resize(ref _lkWalkMin2, cap); Array.Resize(ref _lkAnimOff, cap);
         Array.Resize(ref _vFlashSec, cap); Array.Resize(ref _lkMirror, cap);
         Array.Resize(ref _lkTurn, cap); Array.Resize(ref _lkNoMirror, cap);
+        Array.Resize(ref _lkFlipHold, cap); Array.Resize(ref _lkFlipSince, cap); Array.Resize(ref _lkFlipOk, cap);
         Array.Resize(ref _lkJx, cap); Array.Resize(ref _lkJz, cap); Array.Resize(ref _lkJGross, cap);
         Array.Resize(ref _lkJMs, cap); Array.Resize(ref _lkJit, cap);
         for (int i = old; i < cap; i++) { _lkTable[i] = -1; _lkForce[i] = -1; _lkPending[i] = -1; }
@@ -6301,7 +6716,7 @@ public partial class ArmyCore : RefCounted
     {
         _lkTable[i] = -1; _lkForce[i] = -1; _lkPending[i] = -1;
         _lkLock[i] = 0; _lkWalkUntil[i] = 0; _lkMs[i] = 0; _lkMirror[i] = 0; _lkCur[i] = -1;
-        _lkTurn[i] = 0f; _lkNoMirror[i] = 0;
+        _lkTurn[i] = 0f; _lkNoMirror[i] = 0; _lkFlipSince[i] = 0; _lkFlipOk[i] = 0;
         _lkJMs[i] = 0; _lkJGross[i] = 0f; _lkJit[i] = 0;
     }
 
@@ -6407,6 +6822,14 @@ public partial class ArmyCore : RefCounted
         _lkJMs[i] = 0; _lkJGross[i] = 0f; _lkJit[i] = 0;
     }
 
+    /// Удержание зеркала идущего, мс (0 — без удержания). Один вызов на рождение
+    public void SetLookFlipHold(int i, int ms)
+    {
+        if (i < 0 || i >= _capacity) return;
+        _lkFlipHold[i] = ms > 0 ? ms : 0;
+        _lkFlipSince[i] = 0; _lkFlipOk[i] = 0;
+    }
+
     public void RowLookUnbind(int i)
     {
         if (i >= 0 && i < _capacity) LkClear(i);
@@ -6499,6 +6922,7 @@ public partial class ArmyCore : RefCounted
             float hf = _hpMax[i] > 0.0f ? Mathf.Clamp(_hp[i] / _hpMax[i], 0.0f, 1.0f) : 1.0f;
             float vf = _vFlash[i], fs = _vFlashSec[i];
             float lvl = (vf > 0.0f && fs > 0.0f) ? _vPeak[i] * Math.Min(vf / fs, 1.0f) : 0.0f;
+            if (_vGold[i] > 0.0f) lvl = GoldLevel(_vGold[i]);
             RbWriteFull(b, idx, dx, dy + baseY, dz, 0, _lkMirror[i] != 0, lvl, hf);
             RowBind(i, b, idx, baseY, dx, dy, dz, true);
             LookMigrations++;
@@ -6577,6 +7001,16 @@ public partial class ArmyCore : RefCounted
                 bool nm = m;
                 if (m && side > LookFlipDeadzone) nm = false;
                 else if (!m && side < -LookFlipDeadzone) nm = true;
+                int hold = _lkFlipHold[i];
+                if (hold > 0)
+                {
+                    if (nm == m) { _lkFlipSince[i] = 0; _lkFlipOk[i] = nowMs; }
+                    else if (_lkFlipOk[i] == 0 || nowMs - _lkFlipOk[i] > LookFlipRecentMs) _lkFlipSince[i] = 0;
+                    else if (_lkFlipSince[i] == 0) { _lkFlipSince[i] = nowMs; nm = m; LookFlipHeld++; }
+                    else if (nowMs - _lkFlipSince[i] < hold) { nm = m; LookFlipHeld++; }
+                    else _lkFlipSince[i] = 0;
+                    if (nm != m) _lkFlipOk[i] = nowMs;
+                }
                 if (nm != m)
                 {
                     _lkMirror[i] = (byte)(nm ? 1 : 0);
@@ -7008,6 +7442,14 @@ public partial class ArmyCore : RefCounted
                 if (vf < 0.0f) vf = 0.0f;
                 _vFlash[i] = vf;
                 lvl = _vPeak[i] * Math.Min(vf / flashSec, 1.0f);
+            }
+            float vg = _vGold[i];
+            if (vg > 0.0f)
+            {
+                vg -= delta;
+                if (vg < 0.0f) vg = 0.0f;
+                _vGold[i] = vg;
+                if (vg > 0.0f) lvl = GoldLevel(vg);
             }
             if (Math.Abs(buf[o + 14] - lvl) >= 0.004f)
             {

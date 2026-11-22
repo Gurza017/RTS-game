@@ -189,6 +189,8 @@ func _run() -> void:
 	await pframes(2)
 	var dest: Vector3 = c + Vector3(48, 0, 0)
 	sm.order_at_world(dest, true)
+	# Очередь раздачи клика (order_batch) — до конца: точка [A] известна после неё
+	sm.order_queue_flush()
 	var dests: Dictionary = {}
 	for sid in mine:
 		dests[sid] = sc.attack_move_dest(sid)

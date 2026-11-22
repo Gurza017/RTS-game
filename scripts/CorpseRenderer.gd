@@ -47,6 +47,7 @@ const _ArrowC := preload("res://scripts/Arrow.gd")
 const _Vis := preload("res://scripts/units/UnitVisuals.gd")
 const _ShTab := preload("res://scripts/units/shadow_table.gd")
 const _UCfgC := preload("res://scripts/unit_stats_config.gd")
+const _SSPc := preload("res://scripts/SpriteSheetParser.gd")
 
 const GROW_STEP := 512
 
@@ -239,6 +240,12 @@ class Bucket:
 	## Род тела для палитры кучи: goblin / big / blue / red (см. CORPSE_PALETTES)
 	var kind: String = ""
 	var faction: int = -1
+	## Из чего собран бакет — сохранению тел (CorpseRenderer.capture)
+	var sheet: Texture2D = null
+	var frames: int = 1
+	var px: float = 0.01
+	var wet: float = 0.0
+	var fidx: int = 0
 
 	## ВСЕ ЗАПИСИ В БУФЕР — ТОЛЬКО ЗДЕСЬ. Packed-массивы в GDScript копируются
 	## при записи снаружи владельца (та же оговорка и с тем же обоснованием
@@ -654,6 +661,9 @@ func _paint_bucket(b) -> void:
 func troll_modulate() -> Color:
 	var cv: Variant = _palette().get("troll")
 	var c: Color = cv if cv != null else _GobCfgCR.TROLL_DEATH_TINT
+	# Туша приглушена (ТЗ 14.11.2026, п. 6, ручка big_corpse_dim): не загораживает бой
+	var dk: float = clampf(_Opt.big_corpse_dim, 0.0, 2.0)
+	c = Color(c.r * dk, c.g * dk, c.b * dk, c.a)
 	# Сочность (F9) — по множителю: насыщенность и яркость, как у бакетов
 	var v: float = float(_Opt.corpse_vivid)
 	if v == 0.0:
@@ -847,6 +857,9 @@ func _get_or_make_bucket(key: String, sheet: Texture2D, frames: int,
 		return _buckets[key]
 	var b := Bucket.new()
 	b.tone_k = _tone_k(sheet, frames)
+	b.sheet = sheet
+	b.frames = frames
+	b.px = pixel_size
 	var sz := sheet.get_size()
 	var fw: float = sz.x / float(maxi(frames, 1))
 
@@ -908,6 +921,9 @@ func _get_or_make_bucket(key: String, sheet: Texture2D, frames: int,
 ## броня): по средней яркости ленты, один раз на бакет — тёмное, притенённое
 ## наравне со светлым, уходило бы в кляксу
 const PILE_TOP_TINT := 0.92
+## Тон обломка катапульты (живая — 1.0)
+const WRECK_TINT := 0.42
+var wrecks: int = 0   # стендам
 const PILE_STEP := 0.07
 const PILE_FLOOR_TINT := 0.70
 const PILE_CELL := 0.9
@@ -931,6 +947,11 @@ func _pile_occupied(p: Vector3) -> bool:
 	return false
 
 func _pile_push(c) -> void:
+	# Клетки, куда больше никто не падал, держали снятые тела вечно (та же
+	# утечка, что у _raisable): раз в PILE_GC_EVERY тел — общий отсев
+	_pile_pushes += 1
+	if _Opt.raisable_gc and _pile_pushes % PILE_GC_EVERY == 0:
+		_piles_gc()
 	var k: int = _pile_key(c.pos)
 	var arr: Variant = _piles.get(k)
 	if arr == null:
@@ -1013,6 +1034,8 @@ func spawn(unit: Unit, world_root: Node3D, ground_y: float, live: bool = false) 
 		_set_faction_tint(b, int(unit.faction), kind_of(unit))
 	if wet > 0.0 and not b.wet_ready:
 		_setup_wet(b, sheet, frames, wet, int(sf[1]))
+		b.wet = wet
+		b.fidx = int(sf[1])
 	if b.free.is_empty():
 		b.grow(GROW_STEP)
 
@@ -1060,7 +1083,15 @@ func spawn(unit: Unit, world_root: Node3D, ground_y: float, live: bool = false) 
 	# обязаны дать одно поле
 	c.scl = 1.0 + (fposmod(float(id) * 0.31830988618, 1.0) - 0.5) * 2.0 * SIZE_JITTER
 	c.frame = int(sf[1])
-	if not live:
+	# ── СЛОМАННАЯ КАТАПУЛЬТА ЗАМЕТНО ТЕМНЕЕ (ТЗ 19.11.2026, п. 8) ──────────
+	# Листа гибели у катапульты нет: обломок рисуется кадром покоя и на поле
+	# не отличался от живой. Тон — WRECK_TINT, в кучу тел не входит (куча
+	# поднимала бы тон до PILE_FLOOR_TINT)
+	var wreck: bool = not live and _Opt.catapult_broken_dim and String(unit.stat_id) == "catapult"
+	if wreck:
+		c.tint = WRECK_TINT
+		wrecks += 1
+	if not live and not wreck:
 		_pile_push(c)
 	b.write(c.index, at, yaw, int(sf[1]), mirror, 1.0, c.tint, c.scl)
 
@@ -1468,6 +1499,34 @@ func _raisable_add(c) -> void:
 		_raisable[f] = [c]
 	else:
 		(arr as Array).append(c)
+		# ── УТЕЧКА БЕЗ МОНАХА (ТЗ 15.11.2026, аудит .exe: объекты 24.9 → 95 тыс.)
+		# Список чистился ТОЛЬКО чтением (_raisable_list), а читает его один
+		# монах; «Играть без монаха» включено по умолчанию — каждое павшее тело
+		# человека (объект Corpse) жило в списке до конца партии. Теперь чистка
+		# амортизирована: список вырос вдвое против прошлой чистки — отсеять
+		if _Opt.raisable_gc and (arr as Array).size() >= int(_raisable_cap.get(f, RAISABLE_GC_MIN)):
+			var n: int = _raisable_list(f).size()
+			_raisable_cap[f] = maxi(RAISABLE_GC_MIN, n * 2)
+			raisable_gcs += 1
+
+const PILE_GC_EVERY := 2048
+var _pile_pushes: int = 0
+
+func _piles_gc() -> void:
+	for k in _piles.keys():
+		var lst: Array = _piles[k]
+		var i: int = lst.size() - 1
+		while i >= 0:
+			var o := lst[i] as Corpse
+			if o == null or o.index < 0:
+				lst.remove_at(i)
+			i -= 1
+		if lst.is_empty():
+			_piles.erase(k)
+
+const RAISABLE_GC_MIN := 512
+var _raisable_cap: Dictionary = {}   # faction → размер, при котором чистить снова
+var raisable_gcs: int = 0            # стендам
 
 ## Живые (не снятые, не гаснущие) тела фракции; список чистится по ходу
 func _raisable_list(fac: int) -> Array:
@@ -1662,7 +1721,168 @@ func wipe() -> void:
 		_shadows.mmi.queue_free()
 	clear()
 
+## ═══════════════════════════════════════════════════════════════════════════
+## ТЕЛА В СОХРАНЕНИИ (ТЗ 16.11.2026: «после загрузки все трупы обнуляются»)
+## ═══════════════════════════════════════════════════════════════════════════
+## Колонками, как бойцы: бакет (лист по пути ресурса, кадров, масштаб, доля
+## воды, сторона, род палитры) — таблицей, тело — номером бакета, точкой и
+## своей укладкой (угол, размер, тон, возраст, тень). Гаснущие и снятые не
+## пишутся; предметы с рисованной текстурой без пути (упавшее знамя) — тоже.
+## Стрелы в телах не сохраняются
+func capture() -> Dictionary:
+	_compact()
+	var bks: Array = []
+	var bidx: Dictionary = {}
+	var types: Array = []
+	var tidx: Dictionary = {}
+	var col_b := PackedInt32Array()
+	var col_pos := PackedFloat32Array()
+	var col_lay := PackedFloat32Array()
+	var col_meta := PackedInt32Array()
+	var n: int = 0
+	for o in _list:
+		var c: Corpse = o
+		if c.index < 0 or c.fade_left >= 0.0:
+			continue
+		var b: Bucket = c.bucket
+		if b == null or b.sheet == null:
+			continue
+		var bid: int = b.get_instance_id()
+		var bi: Variant = bidx.get(bid)
+		if bi == null:
+			# Лист бойца — ImageTexture из кэша SpriteSheetParser: resource_path
+			# у него пуст, путь исходника лежит метой src_path
+			var path: String = b.sheet.resource_path
+			if path == "" and b.sheet.has_meta("src_path"):
+				path = String(b.sheet.get_meta("src_path"))
+			if path == "":
+				bidx[bid] = -1
+				continue
+			bi = bks.size()
+			bidx[bid] = bi
+			bks.append({"sheet": path, "frames": b.frames, "px": b.px, "wet": b.wet,
+				"fidx": b.fidx, "faction": b.faction, "kind": b.kind})
+		if int(bi) < 0:
+			continue
+		var ti: Variant = tidx.get(c.unit_id)
+		if ti == null:
+			ti = types.size()
+			tidx[c.unit_id] = ti
+			types.append(c.unit_id)
+		col_b.append(int(bi))
+		col_pos.append(c.pos.x); col_pos.append(c.pos.y); col_pos.append(c.pos.z)
+		col_lay.append(c.yaw); col_lay.append(c.scl); col_lay.append(c.tint)
+		col_lay.append(_clock - c.born); col_lay.append(c.shadow_size); col_lay.append(c.lift)
+		col_meta.append(c.frame)
+		col_meta.append((1 if c.mirror else 0) | (2 if c.raisable else 0))
+		col_meta.append(c.faction)
+		col_meta.append(int(ti))
+		n += 1
+	return {"n": n, "buckets": bks, "types": types, "b": col_b, "pos": col_pos,
+		"lay": col_lay, "meta": col_meta}
+
+## Обратное к capture: тела ложатся в те же точки тем же видом. Возвращает,
+## сколько легло
+func restore(src: Variant, world_root: Node3D) -> int:
+	if not (src is Dictionary) or world_root == null:
+		return 0
+	var d: Dictionary = src
+	var bks: Array = d.get("buckets", [])
+	var types: Array = d.get("types", [])
+	var col_b: PackedInt32Array = d.get("b", PackedInt32Array())
+	var col_pos: PackedFloat32Array = d.get("pos", PackedFloat32Array())
+	var col_lay: PackedFloat32Array = d.get("lay", PackedFloat32Array())
+	var col_meta: PackedInt32Array = d.get("meta", PackedInt32Array())
+	var made: Array = []
+	for row in bks:
+		var r: Dictionary = row
+		var path: String = String(r.get("sheet", ""))
+		# Тот же кэш, из которого лист берут живые бойцы: один объект — один
+		# бакет с телами, которые лягут после загрузки
+		var sheet: Texture2D = null
+		if path != "":
+			sheet = _SSPc._load_texture(path)
+			if sheet == null and ResourceLoader.exists(path):
+				sheet = load(path) as Texture2D
+		if sheet == null:
+			made.append(null)
+			continue
+		var frames: int = int(r.get("frames", 1))
+		var px: float = float(r.get("px", 0.01))
+		var wet: float = float(r.get("wet", 0.0))
+		var key: String = _bucket_key(sheet, frames, px)
+		if wet > 0.0:
+			key += "|wet%.2f" % wet
+		var b := _get_or_make_bucket(key, sheet, frames, px, world_root)
+		if not b.tint_set and int(r.get("faction", -1)) >= 0:
+			_set_faction_tint(b, int(r.get("faction", -1)), String(r.get("kind", "")))
+		if wet > 0.0 and not b.wet_ready:
+			_setup_wet(b, sheet, frames, wet, int(r.get("fidx", 0)))
+			b.wet = wet
+			b.fidx = int(r.get("fidx", 0))
+		made.append(b)
+	var sl := _get_or_make_shadows(world_root)
+	var n: int = mini(col_b.size(), MAX_CORPSES)
+	var done: int = 0
+	for i in range(n):
+		if col_b[i] < 0 or col_b[i] >= made.size() or made[col_b[i]] == null:
+			continue
+		var b2: Bucket = made[col_b[i]]
+		if b2.free.is_empty():
+			b2.grow(GROW_STEP)
+		var c := Corpse.new()
+		c.bucket = b2
+		c.index = b2.free.pop_back()
+		c.pos = Vector3(col_pos[i * 3], col_pos[i * 3 + 1], col_pos[i * 3 + 2])
+		c.yaw = col_lay[i * 6]
+		c.scl = col_lay[i * 6 + 1]
+		c.tint = col_lay[i * 6 + 2]
+		c.born = _clock - col_lay[i * 6 + 3]
+		c.shadow_size = col_lay[i * 6 + 4]
+		c.lift = col_lay[i * 6 + 5]
+		c.frame = col_meta[i * 4]
+		c.mirror = (col_meta[i * 4 + 1] & 1) != 0
+		c.faction = col_meta[i * 4 + 2]
+		var ti: int = col_meta[i * 4 + 3]
+		c.unit_id = String(types[ti]) if ti >= 0 and ti < types.size() else ""
+		# Отряд павшего после загрузки другой (номера отрядов розданы заново)
+		c.squad_id = 0
+		c.raisable = (col_meta[i * 4 + 1] & 2) != 0
+		b2.write(c.index, c.pos, c.yaw, c.frame, c.mirror, 1.0, c.tint, c.scl)
+		if c.shadow_size > 0.0:
+			if sl.free.is_empty():
+				sl.grow(GROW_STEP)
+			c.shadow_index = sl.free.pop_back()
+			sl.set_yaw(c.shadow_index, c.yaw)
+			c.shadow_off = _shadow_place(world_root, b2, b2.sheet, b2.frames, c.frame,
+				c.yaw, c.mirror, c.scl, c.shadow_size)
+			sl.write(c.shadow_index, Vector3(c.pos.x, c.pos.y - c.lift + SHADOW_DROP, c.pos.z) + c.shadow_off,
+				c.shadow_size)
+		# Куча: клетка помнит тело (тон уже сохранён — соседей не перекрашиваем)
+		var pk: int = _pile_key(c.pos)
+		var arr: Variant = _piles.get(pk)
+		if arr == null:
+			_piles[pk] = [c]
+		else:
+			(arr as Array).append(c)
+		_list.append(c)
+		if c.raisable:
+			_raisable_add(c)
+		done += 1
+	_layer = done % LAYER_WRAP
+	return done
+
 func clear() -> void:
+	# Тела, на которые ещё ссылается живой боец (сбитый с ног — Unit._down_prop),
+	# помечаются снятыми: иначе remove_now/move_now писали бы их СТАРЫЙ номер
+	# слота в НОВЫЙ слой теней и клали его в свободный список — выход за буфер
+	# на каждом следующем теле (зонд qa_load_good/Leak, 16.11.2026: 60 ошибок
+	# после снятия тел при лежащих бойцах; в .exe — запись мимо массива)
+	for o in _list:
+		var oc := o as Corpse
+		if oc != null:
+			oc.index = -1
+			oc.shadow_index = -1
 	_piles.clear()
 	_list.clear()
 	_fading.clear()

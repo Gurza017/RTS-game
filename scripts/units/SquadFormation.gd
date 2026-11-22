@@ -51,6 +51,8 @@ const HOLD_NEAR_SQ := 0.70 * 0.70
 ## начиная с передовой) достаётся ближайшему ещё не занятому бойцу. Поэтому
 ## в опустевшую дыру первой шеренги шагает тот, кто стоял прямо за ней, а не
 ## случайный человек с другого фланга.
+const REFORM_MOVES_NOW := 14
+
 static func close_ranks(members: Array, slots: Array,
 		course: Vector3, slow: bool) -> int:
 	if members.is_empty() or slots.is_empty():
@@ -221,6 +223,12 @@ static func close_ranks(members: Array, slots: Array,
 		# ЕДИНСТВЕННОЕ исключение, и оно обязательно: без него потери и проход
 		# союзников сквозь строй оставляли бы в нём вечные дыры, а заказ на
 		# смыкание стоит рядом с заказом на замок позиции
+		# Ходы смыкания сверх REFORM_MOVES_NOW — очередью по тактам (ТЗ 19.11.2026,
+		# ручка reform_move_slice): 59 приказов с маршрутом одним тактом — 17-30 мс
+		if _OptSF.reform_move_slice and moved >= REFORM_MOVES_NOW:
+			GameManager.reform_move_q.append([u, slot, slow, course])
+			moved += 1
+			continue
 		u.allow_reform_move()
 		u.command_move(slot, slow, course)
 		moved += 1
@@ -267,6 +275,36 @@ static func close_ranks(members: Array, slots: Array,
 ## три места, где считается хвост: приказ (SelectionManager._compute_line_slots),
 ## разметка по умолчанию (GameManager._default_block_slots) и смыкание
 const TAIL_STRETCH_MISSING := 3
+
+## ── КИРПИЧ (ТЗ 18.11.2026, п. 2) ───────────────────────────────────────────
+## Ширина шеренги для n бойцов при потолке cap («сколько влезло»): отряд
+## встаёт цельным прямоугольником. Рядов столько же, сколько давал потолок, но
+## бойцы поделены по ним поровну; число не делится — ближайшая ширина, на
+## которую делится (вверх до потолка, вниз не уже 0.6 ровной): 30 при потолке
+## 8 — не 8,8,8,6, а 6×5; простое число — ровные ряды и один короткий хвост
+## по центру. Ручка perf_config.formation_brick
+const BRICK_NARROW_MIN := 0.6
+static func brick_cols(n: int, cap: int) -> int:
+	if cap < 1:
+		cap = 1
+	if not _OptSF.formation_brick or n <= 2 or cap <= 1:
+		return mini(cap, maxi(n, 1))
+	cap = mini(cap, n)
+	var rows: int = int(ceil(float(n) / float(cap)))
+	var pr: int = int(ceil(float(n) / float(rows)))
+	if n % pr == 0:
+		return pr
+	for c in range(pr + 1, cap + 1):
+		if n % c == 0:
+			return c
+	var lo: int = maxi(2, int(ceil(float(pr) * BRICK_NARROW_MIN)))
+	var c2: int = pr - 1
+	while c2 >= lo:
+		if n % c2 == 0:
+			return c2
+		c2 -= 1
+	return pr
+
 static func tail_spread(per_row: int, in_row: int) -> float:
 	if not _OptSF.formation_stretch_tail or in_row < 2 or in_row >= per_row:
 		return 1.0

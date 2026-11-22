@@ -287,6 +287,7 @@ const _Diff := preload("res://scripts/game_difficulty_config.gd")
 ## Сохранение и загрузка партии (см. start_game — применение слепка)
 const _SaveLoad := preload("res://scripts/SaveLoadManager.gd")
 const _Opt       := preload("res://scripts/perf_config.gd")
+const _UnitCfgPW := preload("res://scripts/unit_stats_config.gd")
 const _BlackBoxM := preload("res://scripts/BlackBox.gd")
 const _GSM := preload("res://scripts/game_settings.gd")
 ## ── DEV SANDBOX (ТЗ 02.11.2026) ──────────────────────────────────────────────
@@ -448,6 +449,9 @@ func _ready() -> void:
 	# учёт живёт в автозагрузке и без сброса пережил бы сцену со ссылками на
 	# освобождённые узлы
 	GameManager.corpses.clear()
+	# Реестры выработки прошлой карты (сейв читает их при снятии слепка)
+	ResourceNode.touched.clear()
+	ResourceNode.gone = PackedFloat32Array()
 	# Пределы карты снимаются ОДИН РАЗ и дальше живут числами в GameManager:
 	# зажим границ стоит на самом горячем пути (шаг каждого бойца)
 	GameManager.refresh_map_bounds()
@@ -674,6 +678,30 @@ func start_game() -> void:
 	_spawn_goblin_mine()
 	_reveal_gold_mines()
 	_spawn_lair_piles()
+	# Листы, которые иначе читались бы с диска посреди боя (ТЗ 19.11.2026):
+	# новые рода обеих людских сторон, ядро катапульты, кадры туши тролля.
+	# В headless картинки нет — стендам прогрев не нужен
+	if _Opt.art_prewarm and DisplayServer.get_name() != "headless":
+		_Loading.stage("Подготовка войск…", 0.95)
+		var _pw0: int = Time.get_ticks_usec()  # замер загрузки по стене (лог), не срок
+		load("res://scripts/units/NewUnitArt.gd").prewarm([
+			GameManager.color_of(Constants.FACTION_PLAYER), GameManager.color_of(Constants.FACTION_ENEMY)])
+		load("res://scripts/units/CatapultStone.gd").prewarm()
+		var _trs = load("res://scripts/goblin/Troll.gd")
+		_trs.corpse_cut(false)
+		_trs.corpse_cut(true)
+		# Пулы значков над отрядами: 40 узлов с подписями заводились в миг
+		# первого повышения ранга — 48 мс одним кадром (die_credit по сторожу)
+		GameManager.float_markers()
+		GameManager.state_markers()
+		# Знамёна всех ступеней обеих людских сторон и вымпелы орды рисуются
+		# попиксельно при первом появлении ступени — тоже под экраном загрузки
+		var _ba = load("res://scripts/BannerArt.gd")
+		for _lv in range(1, _UnitCfgPW.LEGEND_TIER + 1):
+			_ba.texture_for(_lv, 0)
+			_ba.texture_for(_lv, _ba.side_of(Constants.FACTION_ENEMY))
+			_ba.goblin_tongue_texture(_lv)
+		print("[прогрев листов] %d мс" % ((Time.get_ticks_usec() - _pw0) / 1000))
 	# ── ЗАГРУЗКА ПАРТИИ: ПОСЛЕДНИМ ДЕЛОМ ────────────────────────────────────
 	# Слепок применяется, когда карта уже готова и стартовая расстановка уже
 	# сделана: apply() сносит живое (замки, рабочих, орду) и ставит сохранённое.
@@ -1623,6 +1651,38 @@ func _update_pen_glow(mouse: Vector2) -> void:
 	_glow_pen = pen
 	if pen != null:
 		pen.set_hover_glow(true)
+	_pen_ring(pen)
+
+## БЕЛАЯ ОБВОДКА ОВЦЕФЕРМЫ ПОД КУРСОРОМ (ТЗ 14.11.2026, п. 8, ручка
+## pen_click_ack): тот же шейдер, что у кольца дерева, — овал по ограде
+var _pen_hl: MeshInstance3D = null
+
+func _pen_ring(pen: Building) -> void:
+	if pen == null or not is_instance_valid(pen) or not _Opt.pen_click_ack or not _Opt.pen_hover_ring:
+		if _pen_hl != null and is_instance_valid(_pen_hl):
+			_pen_hl.visible = false
+		return
+	if _pen_hl == null or not is_instance_valid(_pen_hl):
+		var quad := QuadMesh.new()
+		quad.size = Vector2(1.0, 1.0)
+		var m := ShaderMaterial.new()
+		m.shader = _RES_HL_SHADER
+		m.set_shader_parameter("tint", HOVER_RES_COLOR)
+		quad.material = m
+		_pen_hl = MeshInstance3D.new()
+		_pen_hl.name = "PenHoverHighlight"
+		_pen_hl.mesh = quad
+		_pen_hl.rotation.x = -PI * 0.5
+		_pen_hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(_world if _world != null else self).add_child(_pen_hl)
+	var half := Vector2(pen.build_size.x * 0.5 + 0.6, pen.build_size.z * 0.5 + 0.6)
+	var mat := (_pen_hl.mesh as QuadMesh).material as ShaderMaterial
+	mat.set_shader_parameter("half_size", half)
+	mat.set_shader_parameter("ring_width", HOVER_RING_W)
+	var c: Vector3 = pen.global_position
+	_pen_hl.global_position = Vector3(c.x, get_terrain_height(c.x, c.z) + HOVER_LIFT, c.z)
+	_pen_hl.scale = Vector3(half.x * 2.0, half.y * 2.0, 1.0)
+	_pen_hl.visible = true
 
 func _update_hover_cursor(delta: float) -> void:
 	_cursor_timer -= delta
@@ -1673,7 +1733,9 @@ func _update_hover_cursor(delta: float) -> void:
 			var ranged: bool = selection_manager.selection_ranged_only()
 			kind = _arrow_kind_for(mouse, true) if ranged else _CursorArt.SWORD
 		elif kind == _CursorArt.NONE and selection_manager.selection_towers_only() \
-				and selection_manager.selection_has_fire_forts():
+				and (_Opt.tower_aim_cursor or selection_manager.selection_has_fire_forts()):
+			# ТЗ 15.11.2026, п. 4: выбрана башня — прицел СРАЗУ и всюду; цвет
+			# оперения — досягаемость (пустая башня не достаёт никуда — красное)
 			# Выделены одни башни со стрелками: ПКМ по земле — огонь по врагу
 			# у точки (SelectionManager.TOWER_POINT_PICK_R), курсор — стрела
 			# всюду, не только над чужим (ТЗ 25.10.2026, третье письмо, п. 1)
@@ -1768,6 +1830,8 @@ func _update_enemy_hover(mouse: Vector2, on_resource: bool) -> bool:
 	if _Opt.relic_hover and GameManager.relic_mgr().armed:
 		var rt = selection_manager._pick_at(mouse, Constants.LAYER_UNITS)["target"]
 		var mates: Array = []
+		if _Opt.relic_hover_wide:
+			rt = selection_manager._relic_member(selection_manager.relic_squad_at(mouse))
 		if rt != null and is_instance_valid(rt) and rt is Unit:
 			var ru := rt as Unit
 			if not ru.is_dead() and ru.faction == Constants.FACTION_PLAYER and ru.squad_id > 0 \
@@ -1853,6 +1917,9 @@ var _hl_mat: ShaderMaterial = null
 ## при уходе курсора — иначе подсветка осталась бы на нём навсегда
 var _hl_tree: ResourceNode = null
 
+## Наименьшая вытянутость овала кучи руды (ore_oval_rot): «как у золота»
+const HOVER_ORE_ASPECT := 1.35
+
 func _ensure_highlight_node() -> void:
 	if _hl_node != null and is_instance_valid(_hl_node):
 		return
@@ -1888,6 +1955,7 @@ func _update_hover_highlight(rn: ResourceNode) -> void:
 	_ensure_highlight_node()
 	var center: Vector3
 	var half: Vector2
+	var yaw: float = 0.0
 	## Подъём НАД грунтом сверх обычного HOVER_LIFT (у дерева — до комля)
 	var lift: float = 0.0
 	if rn.resource_type == Constants.RESOURCE_WOOD:
@@ -1914,6 +1982,12 @@ func _update_hover_highlight(rn: ResourceNode) -> void:
 			center = rn.global_position
 			var rr: float = rn.slot_radius()
 			half = Vector2(rr, rr)
+		elif _Opt.ore_oval_rot and info.has("oval_half"):
+			center = info["oval_c"]
+			var oh: Vector2 = info["oval_half"]
+			half = oh + Vector2(CLUSTER_RIM, CLUSTER_RIM)
+			# Ось квада X после поворота на yaw ложится на ось раскладки
+			yaw = -float(info["oval_rot"])
 		else:
 			center = info["center"]
 			var h: Vector2 = info["half"]
@@ -1927,6 +2001,7 @@ func _update_hover_highlight(rn: ResourceNode) -> void:
 	# Масштаб по локальным осям квада: после поворота на -90° локальный X — это
 	# мировой X, а локальный Y — мировой Z
 	_hl_node.scale = Vector3(half.x * 2.0, half.y * 2.0, 1.0)
+	_hl_node.rotation = Vector3(-PI * 0.5, yaw, 0.0)
 	_hl_node.visible = true
 
 func _process(delta: float) -> void:
@@ -1967,6 +2042,8 @@ func _process_timed(delta: float) -> void:
 		# «волн усиления из воздуха» больше нет — армия только через найм
 		_match_clock += gdt
 		_victory_timer += gdt
+		if not _remnants.is_empty():
+			_remnant_tick(gdt)
 		if (_phase == Phase.PLAYING or _phase == Phase.VICTORY) 				and _victory_timer >= VICTORY_CHECK_INTERVAL:
 			_victory_timer = 0.0
 			_check_victory()
@@ -2116,6 +2193,8 @@ func _check_victory() -> void:
 				break
 	# Победа объявляется ОДИН раз; дальше проверяется только поражение
 	# (недобитая орда ещё может снести базу игрока)
+	if _Opt.remnant_autoburn and _ai_castle_placed:
+		_remnant_check(Constants.FACTION_ENEMY)
 	if not _victory_won and _ai_beaten():
 		_victory_won = true
 		_phase = Phase.VICTORY
@@ -2194,6 +2273,61 @@ func _victory_buildings(group: String) -> int:
 		if counts_for_victory(b):
 			n += 1
 	return n
+
+## ── ОСТАТКИ РАЗБИТОЙ СТОРОНЫ ГОРЯТ САМИ (ТЗ 20.11.2026, третье письмо, п. 3) ──
+## Жалоба: войск и целых построек у красного нет, а партия ждёт, пока игрок
+## найдёт на карте склад или недострой. Правило: крепость у стороны БЫЛА, боевых
+## юнитов нет, из построек остались только склады и недострои — остатки
+## выгорают сами (урон долями запаса за REMNANT_BURN_SEC: дым и огонь идут
+## обычными ступенями GroundFX, затем обычный снос), рабочие гибнут; дальше
+## сторона разбита прежним правилом (_red_beaten). Дома, башни, бараки, рынок —
+## целые постройки, их по-прежнему надо снести
+const REMNANT_BURN_SEC := 6.0
+const REMNANT_STAGGER_SEC := 1.5
+var _remnants: Array = []            # [постройка, задержка до огня, с]
+var remnants_doomed: int = 0
+
+static func is_remnant(b: Node) -> bool:
+	return b.is_in_group("construction_sites") or String(b.get("building_id")) == "storehouse"
+
+func _remnant_check(fac: int) -> void:
+	for n in get_tree().get_nodes_in_group(Constants.unit_group(fac)):
+		if is_instance_valid(n) and n is Unit and not (n as Unit).is_dead() and not (n is Worker):
+			return
+	var rest: Array = []
+	for b in get_tree().get_nodes_in_group(Constants.building_group(fac)):
+		if not counts_for_victory(b):
+			continue
+		if not is_remnant(b):
+			return
+		rest.append(b)
+	for b2 in rest:
+		var known := false
+		for e in _remnants:
+			if is_same((e as Array)[0], b2):
+				known = true
+				break
+		if not known:
+			_remnants.append([b2, REMNANT_STAGGER_SEC * float(_remnants.size())])
+			remnants_doomed += 1
+	# Рабочие без крепости и войска не отстроятся — гибнут вместе с остатками
+	for w in get_tree().get_nodes_in_group(Constants.unit_group(fac)):
+		if is_instance_valid(w) and w is Worker and not (w as Unit).is_dead():
+			(w as Unit).take_damage(1.0e12)
+
+func _remnant_tick(dt: float) -> void:
+	var i: int = _remnants.size() - 1
+	while i >= 0:
+		var e: Array = _remnants[i]
+		var b: Variant = e[0]
+		if b == null or not is_instance_valid(b) or (b as Building).is_dead():
+			_remnants.remove_at(i)
+		else:
+			e[1] = float(e[1]) - dt
+			if float(e[1]) <= 0.0:
+				var bb := b as Building
+				bb.take_damage(maxf(maxf(bb.max_health, bb.current_health), 100.0) * dt / REMNANT_BURN_SEC)
+		i -= 1
 
 ## Красный разбит: постройки у него были, ни одной не осталось, живых нет
 var red_defeat_shown: bool = false
@@ -2956,6 +3090,24 @@ func _spawn_resource_cluster(center: Vector3, res_type: int, ignore_reserved: bo
 		cmax.x = maxf(cmax.x, pv.x); cmax.y = maxf(cmax.y, pv.y)
 	var mid_pt: Vector2 = (cmin + cmax) * 0.5
 	var half: Vector2 = (cmax - cmin) * 0.5
+	# ── ОВАЛ ПО ОСИ КУЧИ (ТЗ 21.11.2026, п. 4, ручка ore_oval_rot) ──────────
+	# Раскладка повёрнута на случайный угол, и габарит по осям мира у кучи,
+	# лёгшей наискось, выходил квадратом — подсветка становилась кругом
+	# («в половине случаев»). Габарит берётся в осях самой раскладки
+	var lmin := Vector2(INF, INF)
+	var lmax := Vector2(-INF, -INF)
+	for p in placed_pts:
+		var dv: Vector2 = (p as Vector2) - Vector2(center.x, center.z)
+		var lv := Vector2(dv.x * ca + dv.y * sa, -dv.x * sa + dv.y * ca)
+		lmin.x = minf(lmin.x, lv.x); lmin.y = minf(lmin.y, lv.y)
+		lmax.x = maxf(lmax.x, lv.x); lmax.y = maxf(lmax.y, lv.y)
+	var lmid: Vector2 = (lmin + lmax) * 0.5
+	var ohalf: Vector2 = (lmax - lmin) * 0.5
+	if ohalf.x >= ohalf.y:
+		ohalf.x = maxf(ohalf.x, ohalf.y * HOVER_ORE_ASPECT)
+	else:
+		ohalf.y = maxf(ohalf.y, ohalf.x * HOVER_ORE_ASPECT)
+	var oc := Vector2(center.x + lmid.x * ca - lmid.y * sa, center.z + lmid.x * sa + lmid.y * ca)
 	var mid3 := Vector3(mid_pt.x, get_terrain_height(mid_pt.x, mid_pt.y), mid_pt.y)
 	# ── ГРЯДА ОБСАЖИВАЕТСЯ КУСТАМИ (заказ владельца) ────────────────────────
 	# Здесь, а не в _spawn_bushes: только тут известны фактические габариты
@@ -2989,6 +3141,10 @@ func _spawn_resource_cluster(center: Vector3, res_type: int, ignore_reserved: bo
 		# Сам объект кучи. Реестр остаётся словарём (его геометрию читают
 		# подсветка и поиск «в своей куче»), а логика добычи живёт здесь
 		"mine": mine,
+		# Овал подсветки в осях раскладки (ore_oval_rot)
+		"oval_c": Vector3(oc.x, get_terrain_height(oc.x, oc.y), oc.y),
+		"oval_half": ohalf,
+		"oval_rot": rot,
 	}
 
 ## ═════════════════════════════════════════════════════════════════════════════
@@ -3035,6 +3191,317 @@ func _spawn_goblin_village() -> void:
 		hut.global_position = Vector3(px, get_terrain_height(px, pz), pz)
 	if goblin_ai != null:
 		goblin_ai.setup(self, center, chief)
+	_decorate_goblin_camp(center)
+
+## ═════════════════════════════════════════════════════════════════════════════
+## ДЕКОР ЛАГЕРЯ ОРДЫ (ТЗ 13.11.2026, ночь)
+## ═════════════════════════════════════════════════════════════════════════════
+## Кусты внутри лагеря (между хижинами, мимо ворот главной хаты), тыквенные
+## поля грядами и густые заросли левее и перед лагерем, «капище» — черепа на
+## кольях кольцом вокруг кучи костей — в свободном углу, черепа на кольях у
+## входа. ТОЛЬКО КАРТИНКА: общий VegetationRenderer (бакет на текстуру —
+## один вызов отрисовки на вид), ни стволов, ни навигации.
+## ЖРЕБИЙ — СВОЙ ГЕНЕРАТОР ОТ ЗЕРНА КАРТЫ: общий поток randf() сеет лес и
+## руду, и лишний вызов в нём сдвинул бы карту у старых сохранений (по той же
+## причине фаза ветра передаётся в plant() явно — иначе он тянет randf())
+const CAMP_DECO_SALT := 0x6C6F6262
+const CAMP_PUMPKIN_FIELDS := [Vector2(-44.0, 10.0), Vector2(-38.0, 30.0), Vector2(-16.0, 42.0)]
+## Стендам: [центр поля, посажено] по каждому тыквенному полю
+var camp_field_plants: Array = []
+const CAMP_PUMPKIN_FIELDS_WIDE := [Vector2(-58.0, 6.0), Vector2(-30.0, 38.0), Vector2(18.0, 50.0)]
+const CAMP_THICKETS := [Vector2(-52.0, 24.0), Vector2(-28.0, 46.0), Vector2(-46.0, -4.0), Vector2(4.0, 48.0)]
+const CAMP_SHRINE := Vector2(24.0, 22.0)    # «капище» — правый передний угол лагеря
+const _SKULL_SPIKES := ["res://assets/factions/orc/Troll/Root Troll/Skull Spike_01.png",
+	"res://assets/factions/orc/Troll/Root Troll/Skull Spike_02.png"]
+const _TROLL_BONES := ["res://assets/factions/orc/Troll/Root Troll/Bones_01.png",
+	"res://assets/factions/orc/Troll/Root Troll/Bones_02.png",
+	"res://assets/factions/orc/Troll/Root Troll/Bones_03.png"]
+var camp_deco_placed: int = 0        # стендам: сколько штук посажено
+
+func _camp_tex_list(paths: Array) -> Array:
+	var out: Array = []
+	for p in paths:
+		if ResourceLoader.exists(String(p)):
+			var t := load(String(p)) as Texture2D
+			if t != null:
+				out.append(t)
+	return out
+
+## Свободна ли точка под декор лагеря: в карте, сухо, без ствола рядом, не на
+## пятне хижины, не в воротах главной хаты и не в чужой зоне (своя — можно)
+func _camp_spot_ok(x: float, z: float, center: Vector3, huts: Array) -> bool:
+	if not _fits_in_map(x, z) or veg_river_blocked(x, z):
+		return false
+	if GameManager.trunk_near(x, z, 1.4):
+		return false
+	for h in huts:
+		var hv: Vector3 = h
+		if Vector2(x - hv.x, z - hv.z).length() < hv.y:
+			return false
+	# Ворота главной хаты (рождаются войска, к +Z) — коридор свободен
+	if absf(x - center.x) < 5.5 and z > center.z and z < center.z + 22.0:
+		return false
+	for e in _reserved:
+		var d: Dictionary = e
+		var c: Vector3 = d["c"]
+		if Vector2(c.x - center.x, c.z - center.z).length() < 1.0:
+			continue                         # зона самой деревни
+		if Vector2(x - c.x, z - c.z).length() < float(d["r"]) + 1.0:
+			return false
+	return true
+
+func _camp_plant(rng: RandomNumberGenerator, tex: Texture2D, x: float, z: float, h: float,
+		mirror: bool = false) -> void:
+	if tex == null:
+		return
+	GameManager.veg.plant(tex, Vector3(x, 0.0, z), h, _world, rng.randf(), rng.randf(), mirror)
+	camp_deco_placed += 1
+
+func _camp_bush_h(rng: RandomNumberGenerator, tex: Texture2D, lo: float, hi: float) -> float:
+	return rng.randf_range(lo, hi) / maxf(_BBUtil.frame_aspect(tex), 0.01)
+
+## ── ДИКОЕ ТЫКВЕННОЕ ПОЛЕ (ТЗ 14.11.2026, второе письмо, п. 4) ──────────────
+## Гряды читались квадратами. Поле — 2-4 перекрывающиеся КУРТИНЫ-овала со
+## своим поворотом; густота падает к краю куртины и гуляет «пятнами» (сумма
+## синусов со случайными фазами — мягкий шум без лишних узлов), точки разведены
+## отбором Пуассона (тыква от тыквы ≥ 0.8 м, ботва ≥ 0.55), в середине крупнее
+## и спелее, по краю — ботва и мелочь, поодаль — одиночки и пара кустов.
+## Билборд не поворачивается, поэтому разнообразие даёт зеркало рисунка
+## (VegetationRenderer.plant, mirror) и разброс высоты. Жребий — rng лагеря
+func _camp_pumpkin_wild(rng: RandomNumberGenerator, fc: Vector2, center: Vector3, huts: Array,
+		pumpkins: Array, leaves: Array, bushes: Array) -> void:
+	var ph := Vector4(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)
+	var placed: Array = []                       # Vector3(x, z, радиус чистоты)
+	var blobs: Array = []                        # [центр, ось, полуоси]
+	var nb: int = rng.randi_range(2, 4)
+	for _i in range(nb):
+		var ba: float = rng.randf() * TAU
+		var wide: float = 1.7 if _Opt.pumpkin_fields_wide else 1.0   # куртины поля врозь и шире
+		var bo: float = rng.randf_range(0.0, 4.5) * wide
+		var bc: Vector2 = fc + Vector2(cos(ba), sin(ba)) * bo
+		var rot: float = rng.randf() * PI
+		var grow: float = 1.25 if _Opt.pumpkin_fields_wide else 1.0
+		blobs.append([bc, Vector2(cos(rot), sin(rot)),
+			Vector2(rng.randf_range(3.0, 5.5) * grow, rng.randf_range(2.2, 4.0) * grow)])
+	for bl in blobs:
+		var bc: Vector2 = bl[0]
+		var bax: Vector2 = bl[1]
+		var bay := Vector2(-bax.y, bax.x)
+		var semi: Vector2 = bl[2]
+		var darts: int = int(semi.x * semi.y * (3.4 if _Opt.pumpkin_fields_wide else 4.5))
+		for _d in range(darts):
+			# Точка в эллипсе, равномерно по площади
+			var a: float = rng.randf() * TAU
+			var rr: float = sqrt(rng.randf())
+			var p: Vector2 = bc + bax * (cos(a) * rr * semi.x) + bay * (sin(a) * rr * semi.y)
+			var noise: float = 0.5 + 0.28 * sin(p.x * 0.85 + ph.x) * sin(p.y * 0.75 + ph.y) + 0.22 * sin((p.x - p.y) * 0.5 + ph.z)
+			var keep: float = pow(1.0 - rr * rr, 0.6) * (0.35 + noise)
+			if rng.randf() > keep:
+				continue
+			var core: bool = rr < 0.6
+			var is_pump: bool = rng.randf() < (0.72 if core else 0.45) or leaves.is_empty()
+			var gap: float = 0.8 if is_pump else 0.55
+			var ok := true
+			for q in placed:
+				var qv: Vector3 = q
+				if Vector2(p.x - qv.x, p.y - qv.y).length() < maxf(gap, qv.z):
+					ok = false
+					break
+			if not ok or not _camp_spot_ok(p.x, p.y, center, huts):
+				continue
+			placed.append(Vector3(p.x, p.y, gap))
+			var mir: bool = rng.randf() < 0.5
+			if is_pump:
+				var big: bool = pumpkins.size() > 1 and rng.randf() < (0.5 if core else 0.2)
+				var ph_h: float = rng.randf_range(1.0, 1.45) * (1.25 if big else 1.0)
+				_camp_plant(rng, pumpkins[1 if big else 0], p.x, p.y, ph_h, mir)
+			else:
+				_camp_plant(rng, leaves[rng.randi() % leaves.size()], p.x, p.y,
+					rng.randf_range(1.0, 1.6), mir)
+	# Одиночки, откатившиеся от куртин, и пара кустов по краю — без строя
+	for _k in range(rng.randi_range(4, 8)):
+		var bl2: Array = blobs[rng.randi() % blobs.size()]
+		var bc2: Vector2 = bl2[0]
+		var semi2: Vector2 = bl2[2]
+		var a2: float = rng.randf() * TAU
+		var p2: Vector2 = bc2 + Vector2(cos(a2), sin(a2)) * semi2.x * rng.randf_range(1.05, 1.6)
+		if _camp_spot_ok(p2.x, p2.y, center, huts):
+			var tx: Texture2D = pumpkins[0] if rng.randf() < 0.6 or leaves.is_empty() else leaves[rng.randi() % leaves.size()]
+			_camp_plant(rng, tx, p2.x, p2.y, rng.randf_range(0.95, 1.35), rng.randf() < 0.5)
+	if not bushes.is_empty():
+		for _e in range(rng.randi_range(2, 4)):
+			var bl3: Array = blobs[rng.randi() % blobs.size()]
+			var bc3: Vector2 = bl3[0]
+			var semi3: Vector2 = bl3[2]
+			var a3: float = rng.randf() * TAU
+			var p3: Vector2 = bc3 + Vector2(cos(a3), sin(a3)) * (semi3.x + rng.randf_range(1.0, 2.5))
+			if _camp_spot_ok(p3.x, p3.y, center, huts):
+				var te: Texture2D = bushes[rng.randi() % bushes.size()]
+				_camp_plant(rng, te, p3.x, p3.y, _camp_bush_h(rng, te, 1.8, 2.8), rng.randf() < 0.5)
+
+func _decorate_goblin_camp(center: Vector3) -> void:
+	if GameManager.veg == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(world_seed) ^ CAMP_DECO_SALT
+	# Пятна хижин: x/z — центр, y — радиус чистоты
+	var huts: Array = [Vector3(center.x, 8.5, center.z)]
+	var n: int = _Spawn.CAMP_HUTS
+	for i in range(n):
+		var t: float = (float(i) / float(maxi(n - 1, 1)) - 0.5) * deg_to_rad(_Spawn.CAMP_ARC_DEG)
+		huts.append(Vector3(center.x + sin(t) * _Spawn.CAMP_ARC_R, 4.6,
+			center.z - cos(t) * _Spawn.CAMP_ARC_R))
+	var bushes: Array = _bush_textures()
+	var small_bush: Array = []
+	for k in [7, 8, 9, 10, 11]:
+		var tb: Texture2D = _deco_tex(k)
+		if tb != null:
+			small_bush.append(tb)
+	var pumpkins: Array = []
+	for k in [12, 13]:
+		var tp: Texture2D = _deco_tex(k)
+		if tp != null:
+			pumpkins.append(tp)
+	var leaves: Array = []
+	for k in [10, 11]:
+		var tl: Texture2D = _deco_tex(k)
+		if tl != null:
+			leaves.append(tl)
+	var spikes: Array = _camp_tex_list(_SKULL_SPIKES)
+	var bones: Array = _camp_tex_list(_TROLL_BONES)
+	for k in [14, 15]:
+		var tbn: Texture2D = _deco_tex(k)
+		if tbn != null:
+			bones.append(tbn)
+	var sign_skull: Texture2D = _deco_tex(16)
+	# ── 1. КУСТЫ ВНУТРИ ЛАГЕРЯ: группки по 2-4 между хижинами ─────────────
+	if not bushes.is_empty():
+		var groups := 0
+		var tries := 0
+		while groups < 24 and tries < 600:
+			tries += 1
+			var a: float = rng.randf() * TAU
+			var r: float = 6.0 + rng.randf() * 26.0
+			var gx: float = center.x + cos(a) * r
+			var gz: float = center.z + sin(a) * r
+			if not _camp_spot_ok(gx, gz, center, huts):
+				continue
+			groups += 1
+			for _j in range(rng.randi_range(3, 5)):
+				var bx: float = gx + rng.randf_range(-2.2, 2.2)
+				var bz: float = gz + rng.randf_range(-1.6, 1.6)
+				if not _camp_spot_ok(bx, bz, center, huts):
+					continue
+				if rng.randf() < 0.35 and not small_bush.is_empty():
+					_camp_plant(rng, small_bush[rng.randi() % small_bush.size()], bx, bz,
+						rng.randf_range(0.9, 1.3))
+				else:
+					var tex: Texture2D = bushes[rng.randi() % bushes.size()]
+					_camp_plant(rng, tex, bx, bz, _camp_bush_h(rng, tex, 2.0, 3.2))
+	# ── 2. ТЫКВЕННЫЕ ПОЛЯ: «дикое поле» куртинами (ТЗ 14.11) или грядами ──
+	if not pumpkins.is_empty() and _Opt.pumpkin_wild_field:
+		camp_field_plants.clear()
+		for f in (CAMP_PUMPKIN_FIELDS_WIDE if _Opt.pumpkin_fields_wide else CAMP_PUMPKIN_FIELDS):
+			var fw: Vector2 = f
+			var n_before: int = camp_deco_placed
+			_camp_pumpkin_wild(rng, Vector2(center.x + fw.x, center.z + fw.y), center, huts,
+				pumpkins, leaves, bushes)
+			camp_field_plants.append([Vector2(center.x + fw.x, center.z + fw.y), camp_deco_placed - n_before])
+	elif not pumpkins.is_empty():
+		for f in CAMP_PUMPKIN_FIELDS:
+			var fo: Vector2 = f
+			var fc := Vector2(center.x + fo.x, center.z + fo.y)
+			var ang: float = rng.randf_range(-0.5, 0.5)
+			var ax := Vector2(cos(ang), sin(ang))
+			var ay := Vector2(-ax.y, ax.x)
+			var len_x: float = rng.randf_range(8.0, 12.0)
+			var rows: int = rng.randi_range(4, 6)
+			for row in range(rows):
+				var oy: float = (float(row) - float(rows - 1) * 0.5) * 1.6
+				var cx: float = -len_x * 0.5
+				while cx < len_x * 0.5:
+					var jx: float = cx + rng.randf_range(-0.25, 0.25)
+					var jy: float = oy + rng.randf_range(-0.2, 0.2)
+					var pp: Vector2 = fc + ax * jx + ay * jy
+					cx += rng.randf_range(1.1, 1.6)
+					if rng.randf() < 0.12:
+						continue                 # прореха в грядке
+					if not _camp_spot_ok(pp.x, pp.y, center, huts):
+						continue
+					if rng.randf() < 0.68:
+						var big: bool = rng.randf() < 0.4 and pumpkins.size() > 1
+						var ph: float = rng.randf_range(1.25, 1.6) * (1.15 if big else 1.0)
+						_camp_plant(rng, pumpkins[1 if big else 0], pp.x, pp.y, ph)
+					elif not leaves.is_empty():
+						_camp_plant(rng, leaves[rng.randi() % leaves.size()], pp.x, pp.y,
+							rng.randf_range(1.2, 1.5))
+			if not bushes.is_empty():
+				for _e in range(rng.randi_range(4, 7)):
+					var side: float = 1.0 if rng.randf() < 0.5 else -1.0
+					var ex0: float = rng.randf_range(-len_x * 0.55, len_x * 0.55)
+					var ep: Vector2 = fc + ax * ex0 + ay * side * (float(rows) * 0.68 + 1.2)
+					if _camp_spot_ok(ep.x, ep.y, center, huts):
+						var te: Texture2D = bushes[rng.randi() % bushes.size()]
+						_camp_plant(rng, te, ep.x, ep.y, _camp_bush_h(rng, te, 2.0, 3.0))
+	# ── 3. ГУСТЫЕ ЗАРОСЛИ: плотные овалы кустов ───────────────────────────
+	if not bushes.is_empty():
+		for th in CAMP_THICKETS:
+			var to: Vector2 = th
+			var tc := Vector2(center.x + to.x, center.z + to.y)
+			var rx: float = rng.randf_range(4.0, 6.5)
+			var rz: float = rx * rng.randf_range(0.55, 0.9)
+			for _k in range(rng.randi_range(14, 22)):
+				var a2: float = rng.randf() * TAU
+				var r2: float = sqrt(rng.randf())
+				var bp := Vector2(tc.x + cos(a2) * r2 * rx, tc.y + sin(a2) * r2 * rz)
+				if not _camp_spot_ok(bp.x, bp.y, center, huts):
+					continue
+				if rng.randf() < 0.25 and not small_bush.is_empty():
+					_camp_plant(rng, small_bush[rng.randi() % small_bush.size()], bp.x, bp.y,
+						rng.randf_range(1.0, 1.4))
+				else:
+					var tt: Texture2D = bushes[rng.randi() % bushes.size()]
+					_camp_plant(rng, tt, bp.x, bp.y, _camp_bush_h(rng, tt, 2.4, 3.6))
+	# ── 4. КАПИЩЕ: черепа на кольях кольцом, в середине кости и черепа ────
+	var sc := Vector2(center.x + CAMP_SHRINE.x, center.z + CAMP_SHRINE.y)
+	if not spikes.is_empty():
+		var n_sp: int = 7
+		var a0: float = rng.randf() * TAU
+		for i in range(n_sp):
+			var a3: float = a0 + TAU * (float(i) + rng.randf_range(-0.2, 0.2)) / float(n_sp)
+			var rr: float = rng.randf_range(4.2, 5.2)
+			var sp := Vector2(sc.x + cos(a3) * rr, sc.y + sin(a3) * rr)
+			if _camp_spot_ok(sp.x, sp.y, center, huts):
+				_camp_plant(rng, spikes[rng.randi() % spikes.size()], sp.x, sp.y,
+					rng.randf_range(3.0, 3.6))
+	if not bones.is_empty():
+		for _b in range(20):
+			var a4: float = rng.randf() * TAU
+			var r4: float = sqrt(rng.randf()) * 3.0
+			var bp2 := Vector2(sc.x + cos(a4) * r4, sc.y + sin(a4) * r4)
+			if _camp_spot_ok(bp2.x, bp2.y, center, huts):
+				_camp_plant(rng, bones[rng.randi() % bones.size()], bp2.x, bp2.y,
+					rng.randf_range(1.1, 1.5))
+		# Кости россыпью по всему лагерю — объедки
+		for _b2 in range(22):
+			var a5: float = rng.randf() * TAU
+			var r5: float = 5.0 + rng.randf() * 30.0
+			var bx2: float = center.x + cos(a5) * r5
+			var bz2: float = center.z + sin(a5) * r5
+			if _camp_spot_ok(bx2, bz2, center, huts):
+				_camp_plant(rng, bones[rng.randi() % bones.size()], bx2, bz2,
+					rng.randf_range(0.9, 1.2))
+	if sign_skull != null and _camp_spot_ok(sc.x, sc.y, center, huts):
+		_camp_plant(rng, sign_skull, sc.x, sc.y, 3.0)
+	# ── 5. ВХОД: пары черепов на кольях вдоль коридора от главной хаты ────
+	if not spikes.is_empty():
+		for k2 in range(3):
+			for sd in [-1.0, 1.0]:
+				var ex: float = center.x + float(sd) * (6.5 + rng.randf_range(-0.3, 0.3))
+				var ez: float = center.z + 11.0 + float(k2) * 5.0
+				if _camp_spot_ok(ex, ez, center, huts):
+					_camp_plant(rng, spikes[rng.randi() % spikes.size()], ex, ez,
+						rng.randf_range(3.0, 3.4))
 
 ## ВЫПУСТИТЬ ОТРЯД ОРДЫ ТОЛПОЙ ВОКРУГ ТОЧКИ. Один путь на стартовую орду и на
 ## «месть гоблинов» (GoblinAI): раскладка по диску (goblin_config.horde_offset),
@@ -3351,8 +3818,18 @@ func spawn_boss_squad(base: Vector3) -> int:
 	if entry.is_finite():
 		GameManager.squads[sid]["entry"] = entry
 	_horde_one(boss_scene, sid, 0, n, base, entry)
-	for k in range(1, n):
+	# ── СВИТА — ОЧЕРЕДЬЮ, А НЕ ОДНИМ КАДРОМ (ТЗ 20.11.2026, ручка
+	# boss_spawn_slice): 30 всадников за кадр давали рывки 40-134 мс
+	# (go_production, +63…71 узел; партия 19.11 — четыре раза). Четверо — сразу,
+	# остальные — общей очередью рождения орды (_physics_process, бюджет
+	# horde_spawn_ms); бонусы ранга опоздавшим даёт _horde_late_join
+	var now_n: int = n
+	if _Opt.boss_spawn_slice and _Opt.horde_spawn_stagger and n > 5:
+		now_n = 5
+	for k in range(1, now_n):
 		_horde_one(rider_scene, sid, k, n, base, entry)
+	if now_n < n:
+		_horde_q.append({"sid": sid, "uid": "goblin_rider", "k": now_n, "n": n, "base": base, "entry": entry})
 	grant_squad_veterancy(sid, _GobCfg.BOSS_ESCORT_VET, _GobCfg.BOSS_ESCORT_PICKS,
 		["bonus_attack", "bonus_armor", "bonus_health"])
 	GameManager.refresh_squad_banner(sid)
@@ -3393,7 +3870,7 @@ func _horde_one(scene: PackedScene, sid: int, k: int, n: int, base: Vector3,
 		# золотого угла + детерминированный сдвиг), см.
 		# goblin_config.horde_offset. Прежняя раскладка по колонкам давала
 		# ту самую «фалангу людской пехоты», которой у орды быть не должно
-		var ho: Vector2 = _GobCfg.horde_offset(k, n, sid)
+		var ho: Vector2 = _GobCfg.horde_offset_for(k, n, sid, String((GameManager.squads.get(sid, {}) as Dictionary).get("type", "")))
 		var ux: float = base.x + ho.x
 		var uz: float = base.z + ho.y
 		var goal := Vector3(ux, get_terrain_height(ux, uz), uz)
@@ -5099,13 +5576,22 @@ const ORC_BIOME := true
 const ORC_DARK := Color(0.33, 0.17, 0.10)
 const ORC_MID := Color(0.62, 0.36, 0.20)
 const ORC_LIGHT := Color(0.84, 0.58, 0.33)
-## Скалы берега: левый (люди) — серо-бирюзовый камень тайлсета, правый — рыжий
+## Скалы берега: левый (люди) — серо-бирюзовый камень тайлсета, правый —
+## СТРОГО СЕРЫЙ и малоконтрастный (ТЗ 13.11.2026, ночь: «без оранжевого,
+## почти не заметен»; высоту обрыва справа режет east_wall_k шейдера)
 const ROCK_W_DARK := Color(0.25, 0.36, 0.38)
 const ROCK_W_MID := Color(0.40, 0.57, 0.58)
 const ROCK_W_LIGHT := Color(0.60, 0.78, 0.76)
-const ROCK_E_DARK := Color(0.30, 0.16, 0.11)
-const ROCK_E_MID := Color(0.52, 0.31, 0.20)
-const ROCK_E_LIGHT := Color(0.76, 0.52, 0.34)
+const ROCK_E_DARK := Color(0.38, 0.38, 0.38)
+const ROCK_E_MID := Color(0.46, 0.46, 0.46)
+const ROCK_E_LIGHT := Color(0.54, 0.54, 0.54)
+## ТЗ 14.11.2026, п. 1: правый берег — тёмно-зелёная трава того же тайла
+## (множитель к GRASS_TINT; ручка perf_config.orc_dark_grass) и строго серый
+## камень обоих берегов (ручка bank_rock_grey)
+const ORC_GRASS_K := Color(0.70, 0.80, 0.66)
+const ROCK_GREY_DARK := Color(0.33, 0.33, 0.34)
+const ROCK_GREY_MID := Color(0.47, 0.47, 0.48)
+const ROCK_GREY_LIGHT := Color(0.62, 0.62, 0.63)
 
 ## Вес биома орды в точке: 0 — левый берег, 1 — правый (шов под руслом)
 func orc_biome(x: float, z: float) -> float:
@@ -5119,10 +5605,24 @@ func biome_shader_params(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("orc_dark", ORC_DARK)
 	m.set_shader_parameter("orc_mid", ORC_MID)
 	m.set_shader_parameter("orc_light", ORC_LIGHT)
+	m.set_shader_parameter("orc_grass", 1.0 if _Opt.orc_dark_grass else 0.0)
+	m.set_shader_parameter("orc_grass_k", ORC_GRASS_K)
 
 ## В полосе брода (по Z)? Брод — мелководье, по нему ходят
 func in_ford(z: float) -> bool:
 	return absf(z - FORD_Z) < FORD_HALF
+
+## ── КРОМКИ БРОДА — ВОДА (ТЗ 22.11.2026, п. Б1, ручка ford_drown_edge) ──────
+## Шейдер мели (ford_water) переходит в глубокую воду за 7 м до края полосы,
+## и крайние метры брода выглядели рекой, по которой ходят. Проходимая полоса
+## уже на FORD_DROWN_EDGE с каждой стороны; кромки — вода по правилу русла:
+## туда не ходят, столкнутый тонет. Рельеф, мель и картинка не меняются
+const FORD_DROWN_EDGE := 4.0
+static func ford_walk_half() -> float:
+	return FORD_HALF - (FORD_DROWN_EDGE if _Opt.ford_drown_edge else 0.0)
+
+func in_ford_walk(z: float) -> bool:
+	return absf(z - FORD_Z) < ford_walk_half()
 
 ## Просадка дна: глубокая вода — RIVER_DEPTH, брод — FORD_DEPTH, берег
 ## сходит на нет за RIVER_BANK метров
@@ -5172,10 +5672,10 @@ func ford_route(from_p: Vector3, to_p: Vector3, lane_dz: float) -> Array:
 		return []
 	# Оба конца уже в полосе брода — отрезок между ними из неё не выходит
 	# (полоса задана интервалом по Z и выпукла), и вести некуда
-	if in_ford(from_p.z) and in_ford(to_p.z):
+	if in_ford_walk(from_p.z) and in_ford_walk(to_p.z):
 		return []
 	# Своя полоса бойца, зажатая в проходимую ширину брода
-	var lim: float = maxf(FORD_HALF - FORD_LANE_MARGIN, 0.0)
+	var lim: float = maxf(ford_walk_half() - FORD_LANE_MARGIN, 0.0)
 	var lane_z: float = FORD_Z + clampf(lane_dz, -lim, lim)
 	# Вход и выход — на сухих кромках откоса, по разные стороны русла
 	var off: float = RIVER_HALF_W + RIVER_BANK
@@ -5685,8 +6185,14 @@ func is_water(x: float, z: float) -> bool:
 	# Прежняя мера (RIVER_HALF_W + LAKE_MARGIN) оставляла проходимой всю верхнюю
 	# часть откоса, уже залитую водой, — разбор и числа у SHORE_DRY. Брод
 	# по-прежнему суша целиком: он для того и нарисован
-	if RIVER_ENABLED and river_in_field(z) and not in_ford(z):
-		if river_depth(x, z) > wet_depth():
+	if RIVER_ENABLED and river_in_field(z) and not in_ford_walk(z):
+		if in_ford(z):
+			# Кромка брода: вода по откосу русла, а не по мели
+			var dk: float = absf(x - river_x(z))
+			var ek: float = RIVER_HALF_W + RIVER_BANK
+			if dk < ek and RIVER_DEPTH * clampf((ek - dk) / RIVER_BANK, 0.0, 1.0) > wet_depth():
+				return true
+		elif river_depth(x, z) > wet_depth():
 			return true
 	# ОЗЕРО ВРЕМЕННО ОТКЛЮЧЕНО: воды на карте нет вовсе, центр — суша.
 	# Одна проверка на самом верху отключает и обход берега, и поиск суши,
@@ -5904,6 +6410,7 @@ func _spawn_river() -> void:
 	_spawn_river_foam()
 	_spawn_bank_walls()
 	_spawn_bank_boulders()
+	_spawn_water_rocks()
 	_spawn_ford_rocks()
 
 ## ── МЕЛКОВОДЬЕ БРОДА (ТЗ 24.09.2026, п. 10) ───────────────────────────────
@@ -6087,12 +6594,17 @@ func _spawn_bank_walls() -> void:
 	m.set_shader_parameter("orc_dark", ORC_DARK)
 	m.set_shader_parameter("orc_mid", ORC_MID)
 	m.set_shader_parameter("orc_light", ORC_LIGHT)
-	m.set_shader_parameter("rock_w_dark", ROCK_W_DARK)
-	m.set_shader_parameter("rock_w_mid", ROCK_W_MID)
-	m.set_shader_parameter("rock_w_light", ROCK_W_LIGHT)
-	m.set_shader_parameter("rock_e_dark", ROCK_E_DARK)
-	m.set_shader_parameter("rock_e_mid", ROCK_E_MID)
-	m.set_shader_parameter("rock_e_light", ROCK_E_LIGHT)
+	m.set_shader_parameter("orc_grass", 1.0 if _Opt.orc_dark_grass else 0.0)
+	m.set_shader_parameter("orc_grass_k", ORC_GRASS_K)
+	var grey: bool = _Opt.bank_rock_grey
+	m.set_shader_parameter("rock_w_dark", ROCK_GREY_DARK if grey else ROCK_W_DARK)
+	m.set_shader_parameter("rock_w_mid", ROCK_GREY_MID if grey else ROCK_W_MID)
+	m.set_shader_parameter("rock_w_light", ROCK_GREY_LIGHT if grey else ROCK_W_LIGHT)
+	m.set_shader_parameter("rock_e_dark", ROCK_GREY_DARK if grey else ROCK_E_DARK)
+	m.set_shader_parameter("rock_e_mid", ROCK_GREY_MID if grey else ROCK_E_MID)
+	m.set_shader_parameter("rock_e_light", ROCK_GREY_LIGHT if grey else ROCK_E_LIGHT)
+	if grey:
+		m.set_shader_parameter("outline", Color(0.11, 0.11, 0.115))
 	var wall := MeshInstance3D.new()
 	wall.name = "BankWall"
 	wall.mesh = mesh
@@ -6104,9 +6616,16 @@ func _spawn_bank_walls() -> void:
 ## Глыбы Rocks_02-04 (анимированная пена вокруг) в воде у уреза глубокой воды,
 ## шагом 7-13 м вдоль каждого берега, у брода нет. Раскладка — хэшем от номера,
 ## НЕ randf(): общий поток сеет всю карту, лишний жребий сдвинул бы лес и руду.
-## Правый берег — в тон рыжих скал. Только картинка: в воде и так не ходят
+## Только картинка: в воде и так не ходят.
+## ТЗ 13.11.2026, ночь: на левом берегу размеры ВПЕРЕМЕШКУ и россыпью — кучки
+## по 1-3 глыбы разного размера с неровным шагом и разным отступом от уреза
+## (прежде — ровная цепочка по одной глыбе на 7-13 м). На правом камень
+## строго серый (desaturate шейдера) и почти незаметен: мелкие, редкие,
+## притоплены в воду.
+## ЧИСЛО make_material НЕ МЕНЯТЬ: оно тянет randf() общего потока (фаза), а
+## поток сеет лес — потому материалы создаются на все пары «лист × берег»
 const BANK_BOULDER_STEP := 7.0
-const BANK_BOULDER_EAST_TINT := Color(1.0, 0.68, 0.54)
+const BANK_BOULDER_EAST_GREY := Color(0.80, 0.80, 0.80)
 func _hash01(i: int, salt: float) -> float:
 	var v: float = sin(float(i) * 12.9898 + salt * 78.233) * 43758.5453
 	return v - floor(v)
@@ -6122,29 +6641,51 @@ func _spawn_bank_boulders() -> void:
 	if sheets.is_empty():
 		return
 	var lists: Dictionary = {}       # "лист:берег" → Array[Transform3D]
+	for side_i in [-1, 1]:
+		for k0 in range(sheets.size()):
+			lists["%d:%d" % [k0, side_i]] = []
 	var wl: float = shore_waterline()
 	var i := 0
 	for side_s in [-1.0, 1.0]:
+		var east_side: bool = side_s > 0.0 and ORC_BIOME
 		var z: float = -MAP_HALF_Z + 4.0 + _hash01(i, float(side_s)) * BANK_BOULDER_STEP
 		while z < MAP_HALF_Z - 4.0:
 			i += 1
 			var zc: float = z
-			z += BANK_BOULDER_STEP * (1.0 + 0.85 * _hash01(i, 3.1))
+			# Неровный шаг: от 3.5 до 15 м
+			z += BANK_BOULDER_STEP * (0.5 + 1.6 * _hash01(i, 3.1))
 			if absf(zc - FORD_Z) < FORD_HALF + 7.0:
 				continue
-			var r: float = _hash01(i, 5.7)
-			var k: int = 0 if r < 0.3 else (1 if r < 0.7 else 2)
-			k = mini(k, sheets.size() - 1)
-			var rec: Array = sheets[k]
-			var w: float = [0.9, 1.5, 2.1][k] * (0.8 + 0.4 * _hash01(i, 7.3))
-			var h: float = w / float(rec[1])
-			var x: float = river_x(zc) + float(side_s) * (wl - 0.35 - 1.2 * _hash01(i, 9.9))
-			var y: float = water_surface_y(x, zc) + h * 0.22
-			var key: String = "%d:%d" % [k, int(side_s)]
-			if not lists.has(key):
-				lists[key] = []
-			(lists[key] as Array).append(Transform3D(Basis.IDENTITY.scaled(Vector3(w, w, w)),
-				Vector3(x, y, zc)))
+			# Справа — редко (камень почти не виден)
+			if east_side and _hash01(i, 11.3) < 0.6:
+				continue
+			# Кучка: 1-3 глыбы, размеры независимы
+			var n_c: int = 1 + int(_hash01(i, 13.7) * 2.99)
+			if east_side:
+				n_c = 1
+			for c in range(n_c):
+				var ic: int = i * 7 + c
+				var r: float = _hash01(ic, 5.7)
+				var k: int = 0 if r < 0.4 else (1 if r < 0.75 else 2)
+				if east_side:
+					k = 0 if r < 0.7 else 1
+				k = mini(k, sheets.size() - 1)
+				var rec: Array = sheets[k]
+				var w: float = [0.9, 1.5, 2.1][k] * (0.7 + 0.6 * _hash01(ic, 7.3))
+				if east_side:
+					w *= 0.7
+				var h: float = w / float(rec[1])
+				var zj: float = zc + (_hash01(ic, 17.1) - 0.5) * 3.2
+				if absf(zj - FORD_Z) < FORD_HALF + 6.0:
+					continue
+				# Отступ от уреза — от самой кромки до 2.8 м в воду
+				var off: float = 0.2 + 2.6 * pow(_hash01(ic, 9.9), 1.4)
+				var x: float = river_x(zj) + float(side_s) * (wl - off)
+				var y: float = water_surface_y(x, zj) + h * (0.04 if east_side else 0.1 + 0.18 * _hash01(ic, 19.3))
+				if not _Opt.river_bank_boulders:
+					continue
+				(lists["%d:%d" % [k, int(side_s)]] as Array).append(
+					Transform3D(Basis.IDENTITY.scaled(Vector3(w, w, w)), Vector3(x, y, zj)))
 	var root := Node3D.new()
 	root.name = "BankBoulders"
 	_world.add_child(root)
@@ -6153,10 +6694,15 @@ func _spawn_bank_boulders() -> void:
 		var rec: Array = sheets[int(parts[0])]
 		var east: bool = int(parts[1]) > 0 and ORC_BIOME
 		var list: Array = lists[key]
+		var mat: ShaderMaterial = _BBUtil.make_material(rec[0] as Texture2D,
+			BANK_BOULDER_EAST_GREY if east else Color.WHITE, 0.5, 6.0)
+		if east:
+			mat.set_shader_parameter("desaturate", 1.0)
+		if list.is_empty():
+			continue
 		var q := QuadMesh.new()
 		q.size = Vector2(1.0, 1.0 / float(rec[1]))
-		q.material = _BBUtil.make_material(rec[0] as Texture2D,
-			BANK_BOULDER_EAST_TINT if east else Color.WHITE, 0.5, 6.0)
+		q.material = mat
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = q
@@ -6167,6 +6713,123 @@ func _spawn_bank_boulders() -> void:
 		mmi.name = "Boulders_" + String(key).replace(":", "_")
 		mmi.multimesh = mm
 		mmi.extra_cull_margin = 300.0
+		root.add_child(mmi)
+
+## ── КАМНИ В ВОДЕ ВДОЛЬ БЕРЕГОВ (ТЗ 13.11.2026, второе письмо, п. 5) ────────
+## Вместо каменистых «лент» у уреза — живые камни: Water Rocks_01-04 (шит из
+## 16 кадров — вода омывает камень). Два слоя: ПОЛУПОДВОДНЫЕ у самой кромки
+## (кучками 1-3, макушка над зеркалом, низ под водой) и ПОДВОДНЫЕ дальше в
+## русле (притоплены глубже, тон воды). Правый берег — строго серые (desaturate).
+## Раскладка — хэшем от номера и зерна мира, НЕ randf(): общий поток сеет лес,
+## поэтому и материалы строятся здесь без make_material (там randf фазы).
+## Только картинка: в воде и так не ходят. Ручка river_water_rocks
+const WATER_ROCK_STEP := 5.5
+const WATER_ROCK_DEEP_TINT := Color(0.55, 0.78, 0.86)
+func _rock_mat(tex: Texture2D, tint: Color, phase: float, grey: bool) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _BBUtil._SHADER
+	m.set_shader_parameter("albedo_tex", tex)
+	m.set_shader_parameter("modulate", tint)
+	m.set_shader_parameter("alpha_scissor", 0.5)
+	m.render_priority = 0
+	m.set_shader_parameter("v_stretch", _BBUtil.V_STRETCH)
+	var fc: int = _BBUtil.frame_count(tex)
+	m.set_shader_parameter("frame_count", float(fc))
+	m.set_shader_parameter("frame_fps", 6.0 if fc > 1 else 0.0)
+	m.set_shader_parameter("frame_phase", phase * float(maxi(fc, 1)))
+	if grey:
+		m.set_shader_parameter("desaturate", 1.0)
+	return m
+
+var water_rocks_placed: int = 0   # стендам: сколько камней легло в воду
+
+func _spawn_water_rocks() -> void:
+	if not _Opt.river_water_rocks:
+		return
+	var sheets: Array = []
+	for p in ["res://assets/environment/terrain/Water Rocks_01.png",
+			"res://assets/environment/terrain/Water Rocks_02.png",
+			"res://assets/environment/terrain/Water Rocks_03.png",
+			"res://assets/environment/terrain/Water Rocks_04.png"]:
+		if ResourceLoader.exists(p):
+			var tex := load(p) as Texture2D
+			if tex != null:
+				sheets.append([tex, maxf(_BBUtil.frame_aspect(tex), 0.1)])
+	if sheets.is_empty():
+		return
+	var salt0: float = float(world_seed % 9973) * 0.137
+	# ключ "лист:берег:слой" → Array[Transform3D]; слой 0 — у кромки, 1 — подводный
+	var lists: Dictionary = {}
+	var wl: float = shore_waterline()
+	var i := 0
+	for side_s in [-1.0, 1.0]:
+		var east_side: bool = side_s > 0.0 and ORC_BIOME
+		var z: float = -MAP_HALF_Z + 3.0 + _hash01(i, salt0 + side_s) * WATER_ROCK_STEP
+		while z < MAP_HALF_Z - 3.0:
+			i += 1
+			var zc: float = z
+			z += WATER_ROCK_STEP * (0.45 + 1.4 * _hash01(i, salt0 + 2.3))
+			if absf(zc - FORD_Z) < FORD_HALF + 5.0:
+				continue
+			var n_c: int = 1 + int(_hash01(i, salt0 + 4.1) * 2.99)
+			for c in range(n_c):
+				var ic: int = i * 5 + c
+				var k: int = mini(int(_hash01(ic, salt0 + 6.7) * float(sheets.size())), sheets.size() - 1)
+				var rec: Array = sheets[k]
+				var deep: bool = _hash01(ic, salt0 + 8.9) < 0.35
+				var w: float = (1.7 + 1.4 * _hash01(ic, salt0 + 10.3)) * (0.85 if east_side else 1.0)
+				if deep:
+					w *= 1.15
+				var h: float = w / float(rec[1])
+				var zj: float = zc + (_hash01(ic, salt0 + 12.7) - 0.5) * 2.6
+				if absf(zj - FORD_Z) < FORD_HALF + 4.0:
+					continue
+				# Полуподводные — 0.1-1.6 м от уреза, подводные — 1.8-4.5 м в русло
+				var off: float
+				if deep:
+					off = 1.8 + 2.7 * _hash01(ic, salt0 + 14.9)
+				else:
+					off = 0.1 + 1.5 * pow(_hash01(ic, salt0 + 16.1), 1.3)
+				off = minf(off, wl - 0.5)
+				var x: float = river_x(zj) + float(side_s) * (wl - off)
+				# Центр квада: подводный утоплен почти целиком, полуподводный — наполовину
+				var y: float = water_surface_y(x, zj) + h * (-0.1 if deep else 0.2)
+				var key: String = "%d:%d:%d" % [k, int(side_s), 1 if deep else 0]
+				if not lists.has(key):
+					lists[key] = []
+				(lists[key] as Array).append(
+					Transform3D(Basis.IDENTITY.scaled(Vector3(w, w, w)), Vector3(x, y, zj)))
+	var root := Node3D.new()
+	root.name = "WaterRocks"
+	_world.add_child(root)
+	var keys: Array = lists.keys()
+	keys.sort()
+	for key in keys:
+		var parts: PackedStringArray = String(key).split(":")
+		var rec: Array = sheets[int(parts[0])]
+		var east: bool = int(parts[1]) > 0 and ORC_BIOME
+		var deep2: bool = int(parts[2]) == 1
+		var list: Array = lists[key]
+		var tint: Color = WATER_ROCK_DEEP_TINT if deep2 else Color.WHITE
+		if east:
+			tint = tint * Color(0.82, 0.82, 0.82)
+		var mat := _rock_mat(rec[0] as Texture2D, tint,
+			_hash01(int(parts[0]) * 3 + int(parts[2]), salt0 + float(parts[1])), east)
+		var q := QuadMesh.new()
+		q.size = Vector2(1.0, 1.0 / float(rec[1]))
+		q.material = mat
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = q
+		mm.instance_count = list.size()
+		for j in range(list.size()):
+			mm.set_instance_transform(j, list[j] as Transform3D)
+		water_rocks_placed += list.size()
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "WaterRocks_" + String(key).replace(":", "_")
+		mmi.multimesh = mm
+		mmi.extra_cull_margin = 300.0
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mmi)
 
 ## Камни в воде брода — по ним видно, где переходить (анимированные Rocks_0N)

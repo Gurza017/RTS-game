@@ -1072,6 +1072,10 @@ func _maybe_load_sprite() -> void:
 ## Узлы, из которых хоть раз черпали (ключ — instance id). Освобождённые
 ## пропускаются при чтении; так сохранение не обходит весь лес карты
 static var touched: Dictionary = {}
+## Точки (x, z) одиночных узлов, выработанных ПОД НОЛЬ и снятых с карты
+## (ТЗ 16.11.2026): узел освобождён, в `touched` его уже не прочесть, и без
+## этой записи загрузка сейва ставила его целым. Чистит Main._ready
+static var gone: PackedFloat32Array = PackedFloat32Array()
 
 func extract(amount: float) -> float:
 	# ЖИЛА В КУЧЕ ЧЕРПАЕТ ИЗ ОБЩЕГО ПУЛА. Кусок своего запаса больше не имеет:
@@ -1109,6 +1113,8 @@ func extract(amount: float) -> float:
 			set_process(false)
 			set_physics_process(false)
 		else:
+			var gp0: Vector3 = global_position if is_inside_tree() else position
+			gone.append(gp0.x); gone.append(gp0.z)
 			queue_free()
 
 	return taken

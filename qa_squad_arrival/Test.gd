@@ -28,6 +28,9 @@ var _only: String = "abc"
 var _done := false
 
 func _ready() -> void:
+	# C1 читает ГЛОБАЛЬНЫЙ счётчик Unit.zone_arrivals: с бюджетом охраны базы на кадр (ТЗ 20.11.2026)
+	# её приказы растянуты, и чужие бойцы приходят «зоной» в окне блока C (0 из 14 без ручки, 7 из 27 с ней)
+	load("res://scripts/perf_config.gd").home_guard_frame_budget = false
 	for a in OS.get_cmdline_user_args():
 		if String(a).begins_with("only="):
 			_only = String(a).substr(5)

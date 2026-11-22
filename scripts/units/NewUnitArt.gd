@@ -16,6 +16,30 @@ extends RefCounted
 const _SSParser := preload("res://scripts/SpriteSheetParser.gd")
 const _GSArt := preload("res://scripts/game_settings.gd")
 
+## Наборы лент по родам: [карта анимаций, что играет один раз]. Одним местом —
+## по ним же собирается ключ кэша SpriteSheetParser, и прогрев обязан попасть
+## в тот же ключ, что и рождение бойца
+const SETS := {
+	"swordsman": [{"idle": "Idle", "walk": "Run", "attack": "Attack"}, ["attack"]],
+	"horseman": [{"idle": "Idle", "walk": "Run", "attack": "Attack", "charge": "Run"}, ["attack"]],
+	"catapult": [{"idle": "IdleWithStone", "walk": "MoveWithStone", "attack": "FireStone",
+		"empty": "Idle", "load": "LoadStone"}, ["attack", "load"]],
+}
+
+## ── ПРОГРЕВ ЛИСТОВ ПРИ ЗАГРУЗКЕ ПАРТИИ (ТЗ 19.11.2026, ручка art_prewarm) ──
+## Листы новых родов читались в миг рождения ПЕРВОГО отряда рода: 109 мс одним
+## кадром посреди боя (сторож: «отложенные вызовы 109 мс, текстуры +10.7 МБ,
+## Swordsman_Attack/Run»). Здесь они собираются под экраном загрузки
+static func prewarm(colors: Array) -> void:
+	for uid in SETS:
+		var set_u: Array = SETS[uid]
+		for c in colors:
+			var asp: AnimatedSprite3D = _build(String(uid), String(c), set_u[0], set_u[1])
+			if asp == null and _GSArt.normalize_color(String(c)) != "Blue":
+				asp = _build(String(uid), "Blue", set_u[0], set_u[1])
+			if asp != null:
+				asp.free()
+
 ## anims: {имя анимации в игре: имя ленты в паке}, например
 ## {"idle": "Idle", "walk": "Run", "attack": "Attack"}. Цвет — цвет стороны;
 ## нет листа такого цвета — синий (как у прочих родов: запасной набор)

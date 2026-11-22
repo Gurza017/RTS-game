@@ -58,7 +58,10 @@ var _corps_until: float = -1.0
 ## Опорные точки: ключ (Vector2i ячейки 8 м) → с какого времени группа стоит
 var _sp_since: Dictionary = {}
 
+var regroups_skipped: int = 0     # red_regroup_calm: кластеров у своих точек, сбор не нужен
+
 func reset() -> void:
+	regroups_skipped = 0
 	regroups = 0
 	regroup_squads = 0
 	regroups_done = 0
@@ -136,10 +139,20 @@ func break_regroup(sq: Dictionary) -> void:
 		_clear_rg(sq)
 
 func _clear_rg(sq: Dictionary) -> void:
+	# Сбор стоял там же, где точка роли, и отряд на месте — плана заново не
+	# нужно (red_regroup_calm: «конец сбора (точка та же)» гонял весь рубеж)
+	var keep: bool = false
+	if _Opt.red_regroup_calm and sq.has("rg_post"):
+		var rp: Vector3 = sq["rg_post"]
+		var tp: Vector3 = sq["target"]
+		keep = Vector2(rp.x - tp.x, rp.z - tp.z).length() <= _AICfg.RG_ARRIVE_M and _settled(sq)
+		sq["rg_done_t"] = ai.clock
 	sq.erase("rg_id")
 	sq.erase("rg_post")
 	sq.erase("rg_face")
 	sq.erase("rg_until")
+	if keep:
+		return
 	sq["issued"] = false           # следующий такт — новый анализ целей
 	sq["_fresh_why"] = "конец сбора"
 
@@ -148,6 +161,11 @@ func _clear_rg(sq: Dictionary) -> void:
 func _regroup_role(sq: Dictionary) -> bool:
 	var role: String = String(sq["role"])
 	if role == ai.ROLE_GUARD or role == ai.ROLE_RETREAT:
+		return false
+	# У рубежа и патруля свой пост — после боя они встают на него строем и
+	# так; сбор у медианы кластера уводил их на 10-30+ м и обратно (зонд
+	# save_1, ручка red_regroup_calm)
+	if _Opt.red_regroup_calm and (role == ai.ROLE_LINE or role == ai.ROLE_PATROL):
 		return false
 	if role == ai.ROLE_RAID and bool(sq.get("recon", false)):
 		return false
@@ -236,6 +254,27 @@ func _maybe_regroup(cl: Array, now: float) -> void:
 			fresh = true
 	if not fresh:
 		return
+	# ── СБОР БЕЗ КАЧЕЛЕЙ (ТЗ 20.11.2026, ручка red_regroup_calm) ──────────
+	# Зонд на save_1: рубеж из 9 отрядов после каждой перестрелки собирался
+	# кирпичом у медианы кластера (места в 10-30+ м от постов), по концу сбора
+	# возвращался на посты — и так по кругу («начало сбора»/«конец сбора»).
+	# Отряды, которые и так стоят у своей точки роли, не собираются вовсе;
+	# только что собравшийся отряд — не раньше RG_COOLDOWN_SEC
+	if _Opt.red_regroup_calm:
+		var in_place := true
+		for e5 in cl:
+			var sq6: Dictionary = e5[0]
+			if now - float(sq6.get("rg_done_t", -1.0e9)) < _AICfg.RG_COOLDOWN_SEC:
+				return
+			var t6: Vector3 = sq6["target"]
+			var c6: Vector3 = e5[1]
+			if t6 == Vector3.ZERO or Vector2(c6.x - t6.x, c6.z - t6.z).length() > _AICfg.RG_INPLACE_M:
+				in_place = false
+		if in_place:
+			for e7 in cl:
+				(e7[0] as Dictionary)["rg_fight"] = last_fight
+			regroups_skipped += 1
+			return
 	var xs: Array = []
 	var zs: Array = []
 	for e3 in cl:
@@ -267,6 +306,10 @@ func _maybe_regroup(cl: Array, now: float) -> void:
 		sq5["rg_post"] = GameManager.land_target(posts[n])
 		sq5["rg_face"] = face
 		sq5["rg_until"] = now + _AICfg.RG_MAX_SEC
+		# Место сбора там же, где отряд уже стоит, — приказа заново не нужно
+		if _Opt.red_regroup_calm and _settled(sq5):
+			regroup_squads += 1
+			continue
 		sq5["issued"] = false
 		sq5["_fresh_why"] = "начало сбора"
 		regroup_squads += 1

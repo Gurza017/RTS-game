@@ -124,14 +124,22 @@ static func sheets_ok() -> bool:
 	return ResourceLoader.exists(SHEET_IDLE) and ResourceLoader.exists(SHEET_WALK)
 
 ## Число кадров горизонтальной ленты с квадратным кадром
+## ОТВЕТ ЗАПОМИНАЕТСЯ (ТЗ 19.11.2026): load() здесь шёл на каждую смену ленты
+## каждой овцы, а исходный лист никто не держит (в _cache лежат нарезки) — файл
+## читался с диска заново, 1665 раз за 300 с партии (подробный журнал движка)
 static func frames_in(path: String) -> int:
-	if not ResourceLoader.exists(path):
-		return 0
-	var tex := load(path) as Texture2D
-	if tex == null:
-		return 0
-	var sz: Vector2 = tex.get_size()
-	return maxi(int(round(sz.x / maxf(sz.y, 1.0))), 1)
+	var ck: String = "fi:" + path
+	var hit: Variant = _cache.get(ck)
+	if hit != null:
+		return int(hit)
+	var n := 0
+	if ResourceLoader.exists(path):
+		var tex := load(path) as Texture2D
+		if tex != null:
+			var sz: Vector2 = tex.get_size()
+			n = maxi(int(round(sz.x / maxf(sz.y, 1.0))), 1)
+	_cache[ck] = n
+	return n
 
 ## Срез по строкам: общий для обеих лент, чтобы ноги были на одной высоте
 static func _rows() -> Array:
@@ -748,7 +756,18 @@ func consume() -> void:
 func butchered() -> void:
 	consume()
 
+## Часы подсистемы для телеметрии партии (perf_config.sys_meter, аудит 17.11.2026):
+## выключено — одна проверка bool; тело такта — _process_body
+const _OptSys := preload("res://scripts/perf_config.gd")
 func _process(delta: float) -> void:
+	if not _OptSys.sys_meter:
+		_process_body(delta)
+		return
+	var _sys_t: int = Time.get_ticks_usec()
+	_process_body(delta)
+	_OptSys.sys_add("sheep", Time.get_ticks_usec() - _sys_t)
+
+func _process_body(delta: float) -> void:
 	# Часы стада включает только стенд (prof_on); в партии — одно сравнение
 	if prof_on:
 		var t0: int = Time.get_ticks_usec()

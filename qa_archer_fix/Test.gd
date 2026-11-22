@@ -85,10 +85,21 @@ func _kill_all(men: Array) -> void:
 
 ## Чужие карты приходят и ПОСЛЕ старта блока (стаи гноллов — логика самого
 ## бойца, тролли пня): замораживать периодически, а не раз (10.11.2026)
+## Замороженный чужой — всё ещё ЦЕЛЬ: с цепочкой замка по дальности лука
+## (17.11.2026) стрелки переходили на дикую тушу в 26-30 м и подшагивали к
+## ней — B4 краснел от окружения. Диких у площадки блока убираем совсем;
+## свои чужие блока (_keep) и дальние — замораживаются, как раньше
+var _keep: Dictionary = {}
+var _keep_at: Vector3 = Vector3.INF
+const ALIEN_CLEAR_R := 70.0
 func _freeze_aliens() -> void:
 	for n in get_tree().get_nodes_in_group("all_units"):
 		var wu := n as Unit
-		if wu != null and wu.faction != F and not wu.is_dead() and wu.tick_on:
+		if wu == null or wu.faction == F or wu.is_dead():
+			continue
+		if _keep_at.is_finite() and not _keep.has(wu) and _xz(wu.global_position, _keep_at) < ALIEN_CLEAR_R:
+			wu.take_damage(1e12)
+		elif wu.tick_on:
 			wu.set_tick(false)
 
 func _alive(men: Array) -> Array:
@@ -215,6 +226,11 @@ func _a_forge(base: Vector3, attack: bool) -> void:
 	# по приказу не читался как рассыпание
 	var foe_x: float = 14.0 if attack else 23.0
 	var foes: Array = _squad("goblin_spearman", G, base + Vector3(foe_x, 0.0, 4.0), 12)
+	_keep.clear()
+	for u in foes[1]:
+		_keep[u] = true
+	_keep_at = base
+	_freeze_aliens()
 	for u in foes[1]:
 		(u as Unit).set_tick(false)
 		(u as Unit).max_health = 1e9

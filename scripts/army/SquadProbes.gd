@@ -122,6 +122,24 @@ func reset() -> void:
 	exit_reports = 0
 	_sum_next = 0
 	_sum_prev.clear()
+	_stray_seen.clear()
+	_stray_last.clear()
+	_stray_keys.clear()
+	_stray_i = 0
+	_stray_next = 0
+	stray_reports = 0
+	tgt_spam_units = 0
+	tgt_spam_by_class.clear()
+	tgt_spam_by_squad.clear()
+	_tgt_spam_log.clear()
+	stray_units_total = 0
+	nav_loops = 0
+	_nav_loop_last.clear()
+	stuck_by_cause.clear()
+	_ord_next = 0
+	_ord_prev = [0, 0, 0]
+	_ord_peak = [0, 0, 0]
+	order_stats_n = 0
 
 # ─────────────────────────────────────────────────────────────────────────────
 func tick() -> void:
@@ -136,6 +154,11 @@ func tick() -> void:
 		else:
 			_sum_prev = _snapshot()
 		_sum_next = now + SUMMARY_MS
+	if _Opt.probes_ext and now >= _ord_next:
+		_ord_sample(now)
+	if _Opt.probes_ext and now >= _stray_next:
+		_stray_next = now + STRAY_TICK_MS
+		_tick_stray(now)
 	if _Opt.probes_ext and not _exit_watch.is_empty() and now >= _exit_next:
 		_exit_next = now + EXIT_SAMPLE_MS
 		_tick_castle_exit(now)
@@ -324,6 +347,10 @@ func _rip_note(u: Unit, now: int) -> void:
 		_rip.erase(id)
 		if u.garrisoned:
 			return
+		# Боец отряда с общей целью: сброс тупика и возврат к своим (SquadFocus)
+		if _Opt.squad_focus and GameManager.focus.reconnect(u):
+			rip_cures += 1
+			return
 		u.cure_run_in_place()
 		rip_cures += 1
 
@@ -390,13 +417,53 @@ func _report_stuck(sid: int, men: Array) -> void:
 		"at": [snappedf(at.x, 0.1), snappedf(at.z, 0.1)],
 		"to": [snappedf(to.x, 0.1), snappedf(to.z, 0.1)] if to.x != INF else [],
 	}
+	# ── ПРИЧИНА (релизный прогон 18.11.2026): кто из застрявших под чем стоит ──
+	var c_ret := 0
+	var c_hold := 0
+	var c_panic := 0
+	var c_tgt := 0
+	var nowc: int = Unit.game_ms()
+	for m3 in men:
+		var u3: Unit = m3
+		if u3.retreating:
+			c_ret += 1
+		if u3._mass_hold_until > nowc:
+			c_hold += 1
+		if u3._panicked:
+			c_panic += 1
+		if u3.attack_target != null and is_instance_valid(u3.attack_target):
+			c_tgt += 1
+	var sqd: Variant = GameManager.squads.get(sid)
+	var castle: bool = sqd != null and ((sqd as Dictionary).get("heal_queue") != null \
+		or (sqd as Dictionary).get("heal_run") != null or (sqd as Dictionary).get("to_castle") != null)
+	var half: int = maxi(men.size() / 2, 1)
+	var cause := "теснота своих или прочее"
+	if (castle or c_ret >= half) and contact > 0:
+		cause = "отход в замок сквозь врага"
+	elif castle or c_ret >= half:
+		cause = "отход в замок"
+	elif c_panic >= half:
+		cause = "паника"
+	elif c_hold >= half:
+		cause = "удержание сноса массой"
+	elif contact >= half:
+		cause = "упор в чужие тела"
+	d["retreat"] = c_ret
+	d["castle"] = castle
+	d["mass_hold"] = c_hold
+	d["panic"] = c_panic
+	d["with_target"] = c_tgt
+	d["cause"] = cause
+	stuck_by_cause[cause] = int(stuck_by_cause.get(cause, 0)) + 1
+	var extra: String = "; ПРИЧИНА «%s» (отход %d, в замок %s, под сносом %d, паника %d, с целью %d)" % [
+		cause, c_ret, str(castle), c_hold, c_panic, c_tgt]
 	last_stuck = d
 	stuck_reports += 1
 	stuck_units_total += men.size()
 	_emit("stuck_running", d, "отряд %d (%s, сторона %d): бегут на месте %d из %d; состояния %s; в коробке %d (до места %.2f м), к точке хода %.2f м, бег %d, приказ игрока %d, замок %d, в контакте %d, бой %s; у (%.1f, %.1f) → %s" % [
 		sid, String(d["type"]), int(d["fac"]), men.size(), alive, str(states), in_box,
 		float(d["box_goal_med"]), float(d["move_goal_med"]), sprint, porder, lock, contact, str(d["in_combat"]),
-		at.x, at.z, str(d["to"])])
+		at.x, at.z, str(d["to"])] + extra)
 
 func _alive_count(sid: int) -> int:
 	var sq: Variant = GameManager.squads.get(sid)
@@ -552,6 +619,15 @@ func _flush_override(_now: int) -> void:
 			"units": int(r[3]), "type": String(r[4]), "state": String(r[5])}
 		last_override = d
 		override_reports += 1
+		# Заказ, а не сброс (ТЗ 20.11.2026, ручка probe_override_quiet): в лог не
+		# идёт, событие телеметрии и счётчик остаются. 250 из 386 строк партии 19.11
+		if _Opt.probe_override_quiet:
+			var rs: String = String(r[1])
+			var cl: String = String(r[2])
+			var far_n: int = int(cl.substr(4)) if cl.begins_with("far:") else 0
+			if rs == "panic" or cl.begins_with("wiped") or cl == "wall_contact" or cl == "shock_cohesion" or far_n > 20:
+				GameManager.tm_event("order_override_bug", d)
+				continue
 		_emit("order_override_bug", d, "отряд %d (%s): приказ игрока снят — причина «%s», вызов %s, бойцов %d (состояние %s)" % [
 			int(r[0]), String(r[4]), String(r[1]), String(r[2]) if String(r[2]) != "" else "?", int(r[3]), String(r[5])])
 	_ovr.clear()
@@ -605,6 +681,10 @@ func note_banner(sid: int, fallen: Unit, heir: Variant) -> void:
 		d["z"] = snappedf(fp.z, 0.1)
 	banner_passes += 1
 	last_banner = d
+	# Штатная передача знамени — счётчик и last_banner, без строки и события (ТЗ 20.11.2026,
+	# ручка probe_banner_quiet): 2776 строк из 6774 в логе партии 19.11
+	if _Opt.probe_banner_quiet and heir_ok:
+		return
 	_emit("banner_pass", d, "отряд %d (%s, %s, ранг %d): пал знаменосец — знамя %s, живых %d" % [
 		sid, String(d["type"]), _fac_name(int(d["fac"])), int(d["lvl"]),
 		"у соседа" if heir_ok else "без носителя", alive])
@@ -658,6 +738,211 @@ func note_retreat(u: Unit) -> void:
 		sid, String(d["type"]), _fac_name(u.faction), alive, full, bool(d["panic"]),
 		src if src != "" else "?"])
 
+# ─────────────────────────────────────────────────────────────
+# ОТБИВШИЕСЯ ОТ ОТРЯДА (релизный прогон 18.11.2026)
+# Боец дальше STRAY_R от центра отряда (медиана) и без единого своего в
+# STRAY_LINK_R дольше STRAY_HOLD_MS. Обход — по STRAY_PER_TICK отрядов за такт
+# ─────────────────────────────────────────────────────────────
+const STRAY_TICK_MS := 500
+const STRAY_PER_TICK := 12
+const STRAY_R := 15.0
+const STRAY_LINK_R := 6.0
+const STRAY_HOLD_MS := 8000
+const STRAY_LOG_MS := 15000
+const STRAY_MIN_MEN := 4
+var stray_reports: int = 0
+var stray_units_total: int = 0
+var last_stray: Dictionary = {}
+var _stray_seen: Dictionary = {}      # id бойца → game_ms первой отметки
+var _stray_last: Dictionary = {}      # sid → game_ms последней сводки
+var _stray_keys: Array = []
+var _stray_i: int = 0
+var _stray_next: int = 0
+
+func _tick_stray(now: int) -> void:
+	if _stray_seen.size() > 4000:
+		_stray_seen.clear()
+	for _k in range(STRAY_PER_TICK):
+		if _stray_i >= _stray_keys.size():
+			_stray_keys = GameManager.squads.keys()
+			_stray_i = 0
+			return
+		var sid: int = int(_stray_keys[_stray_i])
+		_stray_i += 1
+		var sqv: Variant = GameManager.squads.get(sid)
+		if sqv == null:
+			continue
+		_stray_squad(sid, sqv as Dictionary, now)
+
+func _stray_squad(sid: int, sq: Dictionary, now: int) -> void:
+	var ty: String = String(sq.get("type", ""))
+	if ty == "gnoll":
+		return
+	var men: Array = []
+	var pts: PackedVector2Array = PackedVector2Array()
+	for m in sq.get("members", []):
+		if m == null or not is_instance_valid(m):
+			continue
+		var u := m as Unit
+		if u == null or u.is_dead() or u.garrisoned:
+			continue
+		var p: Vector3 = u.position if u._local_xform else u.global_position
+		men.append(u)
+		pts.append(Vector2(p.x, p.z))
+	if men.size() < STRAY_MIN_MEN:
+		return
+	var c: Vector2 = GameManager.squad_centre_xz(sid)
+	if not c.is_finite():
+		return
+	var far: Array = []
+	var dmax := 0.0
+	for i in range(men.size()):
+		var id: int = (men[i] as Unit).get_instance_id()
+		var d: float = pts[i].distance_to(c)
+		var lone: bool = d > STRAY_R
+		if lone:
+			for j in range(men.size()):
+				if j != i and pts[j].distance_squared_to(pts[i]) <= STRAY_LINK_R * STRAY_LINK_R:
+					lone = false
+					break
+		if not lone:
+			_stray_seen.erase(id)
+			continue
+		var first: Variant = _stray_seen.get(id)
+		if first == null:
+			_stray_seen[id] = now
+		elif now - int(first) >= STRAY_HOLD_MS:
+			far.append(men[i])
+			dmax = maxf(dmax, d)
+	if far.is_empty():
+		return
+	var lastv: Variant = _stray_last.get(sid)
+	if lastv != null and now - int(lastv) < STRAY_LOG_MS:
+		return
+	_stray_last[sid] = now
+	var states: Dictionary = {}
+	var tgt := 0
+	var ret := 0
+	var pan := 0
+	for f in far:
+		var fu: Unit = f
+		var sn: String = _st_name(int(fu.state))
+		states[sn] = int(states.get(sn, 0)) + 1
+		if fu.attack_target != null and is_instance_valid(fu.attack_target):
+			tgt += 1
+		if fu.retreating:
+			ret += 1
+		if fu._panicked:
+			pan += 1
+	var at: Vector3 = _centre(far, range(far.size()))
+	var res := {"sid": sid, "type": ty, "fac": int(sq.get("faction", 0)), "stray": far.size(),
+		"alive": men.size(), "max_dist": snappedf(dmax, 0.1), "states": states, "with_target": tgt,
+		"retreat": ret, "panic": pan, "in_combat": GameManager.squad_in_combat(sid),
+		"at": [snappedf(at.x, 0.1), snappedf(at.z, 0.1)], "centre": [snappedf(c.x, 0.1), snappedf(c.y, 0.1)]}
+	last_stray = res
+	stray_reports += 1
+	stray_units_total += far.size()
+	_emit("squad_stray", res, "отряд %d (%s, сторона %d): отбились %d из %d дольше %d с, до центра до %.1f м; состояния %s; с целью %d, отход %d, паника %d; бой %s; у (%.1f, %.1f), центр (%.1f, %.1f)" % [
+		sid, ty, int(res["fac"]), far.size(), men.size(), STRAY_HOLD_MS / 1000, dmax, str(states), tgt, ret, pan,
+		str(res["in_combat"]), at.x, at.z, c.x, c.y])
+
+# ─────────────────────────────────────────────────────────────
+# ПЕТЛЯ ПЕРЕСЧЁТА ПУТИ: боец NAV_LOOP_HITS раз за NAV_LOOP_WINDOW_MS заново
+# строил обход (Unit._nav_rebuild_note). Одна сводка на отряд в NAV_LOOP_LOG_MS
+# ─────────────────────────────────────────────────────────────
+const NAV_LOOP_LOG_MS := 15000
+var nav_loops: int = 0
+var last_nav_loop: Dictionary = {}
+var _nav_loop_last: Dictionary = {}
+var stuck_by_cause: Dictionary = {}
+
+func note_nav_loop(u: Unit) -> void:
+	nav_loops += 1
+	var now: int = Unit.game_ms()
+	var key: int = u.squad_id if u.squad_id > 0 else -u.get_instance_id()
+	var lastv: Variant = _nav_loop_last.get(key)
+	if lastv != null and now - int(lastv) < NAV_LOOP_LOG_MS:
+		return
+	if _nav_loop_last.size() > 2000:
+		_nav_loop_last.clear()
+	_nav_loop_last[key] = now
+	var p: Vector3 = u.position if u._local_xform else u.global_position
+	var g: Vector3 = u.march_goal()
+	var d := {"sid": u.squad_id, "type": u.stat_id, "fac": u.faction, "state": _st_name(int(u.state)),
+		"hits": Unit.NAV_LOOP_HITS, "window_s": Unit.NAV_LOOP_WINDOW_MS / 1000,
+		"with_target": u.attack_target != null and is_instance_valid(u.attack_target),
+		"at": [snappedf(p.x, 0.1), snappedf(p.z, 0.1)], "to": [snappedf(g.x, 0.1), snappedf(g.z, 0.1)]}
+	last_nav_loop = d
+	_emit("nav_loop", d, "отряд %d (%s, сторона %d): боец %d раз за %d с пересчитал обход; состояние %s, цель %s; у (%.1f, %.1f) → (%.1f, %.1f)" % [
+		u.squad_id, u.stat_id, u.faction, Unit.NAV_LOOP_HITS, Unit.NAV_LOOP_WINDOW_MS / 1000,
+		String(d["state"]), str(d["with_target"]), p.x, p.z, g.x, g.z])
+
+# ─────────────────────────────────────────────────────────────
+# СПАМ ПРИКАЗОВ: раз в игровую секунду — прирост приказов атаки, смен и сбросов
+# цели; пик за минуту и суммы уходят строкой order_stats вместе со сводкой
+# ─────────────────────────────────────────────────────────────
+const ORD_SAMPLE_MS := 1000
+var _ord_next: int = 0
+var _ord_prev: Array = [0, 0, 0]
+var _ord_peak: Array = [0, 0, 0]
+var order_stats_n: int = 0
+var last_order_stats: Dictionary = {}
+
+func _ord_sample(now: int) -> void:
+	var cur: Array = [Unit.atk_orders_n, Unit.tgt_sw_n, Unit.tgt_drop_n]
+	if _ord_next > 0:
+		for i in range(3):
+			_ord_peak[i] = maxi(int(_ord_peak[i]), int(cur[i]) - int(_ord_prev[i]))
+	_ord_prev = cur
+	_ord_next = now + ORD_SAMPLE_MS
+
+func _order_stats(d: Dictionary) -> void:
+	var o := {"atk": int(d["atk"]), "atk_peak": int(_ord_peak[0]), "sw": int(d["sw"]), "sw_peak": int(_ord_peak[1]),
+		"drop": int(d["drop"]), "drop_peak": int(_ord_peak[2]), "damp_pull": int(d["damp_pull"]),
+		"damp_cmd": int(d["damp_cmd"]), "damp_panic": int(d["damp_panic"]), "order_damp": _Opt.order_damp,
+		"stray": int(d["stray"]), "stray_units": int(d["stray_units"]), "nav_loops": int(d["nav_loops"]),
+		"stuck_cause": stuck_by_cause.duplicate(), "squad_focus": _Opt.squad_focus,
+		"f_set": int(d["f_set"]), "f_ref": int(d["f_ref"]), "f_def": int(d["f_def"]),
+		"f_mob": int(d["f_mob"]), "f_rec": int(d["f_rec"]), "light": int(d["light"])}
+	_ord_peak = [0, 0, 0]
+	stuck_by_cause.clear()
+	order_stats_n += 1
+	last_order_stats = o
+	_emit("order_stats", o, "за минуту: приказов атаки %d (пик %d/с), смен цели %d (пик %d/с), сбросов цели %d (пик %d/с); погашено order_damp=%s: подтяг %d, командир %d, паника %d; отбились %d сводок (%d бойцов), петель пути %d; бег на месте по причинам %s; фокус=%s: взят %d, отказов %d, самооборона %d, доборов %d, переподключений %d; лёгких переключений цели %d" % [
+		int(o["atk"]), int(o["atk_peak"]), int(o["sw"]), int(o["sw_peak"]), int(o["drop"]), int(o["drop_peak"]),
+		str(_Opt.order_damp), int(o["damp_pull"]), int(o["damp_cmd"]), int(o["damp_panic"]),
+		int(o["stray"]), int(o["stray_units"]), int(o["nav_loops"]), str(o["stuck_cause"]),
+		str(_Opt.squad_focus), int(o["f_set"]), int(o["f_ref"]), int(o["f_def"]), int(o["f_mob"]), int(o["f_rec"]), int(o["light"])])
+
+## ── ПЕРЕБОР ЦЕЛЕЙ (ТЗ 19.11.2026) ──────────────────────────────────────────
+## Боец выбрал цель больше Unit.TGT_SPAM_LIMIT раз за Unit.TGT_SPAM_WINDOW_MS.
+## Счётчики — по родам и отрядам; строка в лог — не чаще раза в TGT_SPAM_LOG_MS
+## на род (иначе свалка 6000 залила бы журнал)
+const TGT_SPAM_LOG_MS := 10000
+var tgt_spam_units: int = 0
+var tgt_spam_by_class: Dictionary = {}
+var tgt_spam_by_squad: Dictionary = {}
+var _tgt_spam_log: Dictionary = {}
+
+func note_tgt_spam(u: Unit, target: Node3D) -> void:
+	tgt_spam_units += 1
+	tgt_spam_by_class[u.stat_id] = int(tgt_spam_by_class.get(u.stat_id, 0)) + 1
+	if u.squad_id > 0:
+		tgt_spam_by_squad[u.squad_id] = int(tgt_spam_by_squad.get(u.squad_id, 0)) + 1
+	var now: int = Unit.game_ms()
+	if now - int(_tgt_spam_log.get(u.stat_id, -100000)) < TGT_SPAM_LOG_MS:
+		return
+	_tgt_spam_log[u.stat_id] = now
+	var tk: String = "?"
+	if target != null and is_instance_valid(target):
+		tk = String(target.get("stat_id")) if target is Unit else String(target.name)
+	var d := {"cls": u.stat_id, "fac": u.faction, "sid": u.squad_id, "state": u.state,
+		"x": snappedf(u.global_position.x, 0.1), "z": snappedf(u.global_position.z, 0.1)}
+	var ctx_s: String = String(ctx) if ctx != "" else "-"
+	_emit("tgt_spam", d, "%s (сторона %d, отряд %d, состояние %s): больше %d выборов цели за %d с, последняя — %s, источник %s; всего таких бойцов %d" % [
+		u.stat_id, u.faction, u.squad_id, Unit.State.keys()[u.state], Unit.TGT_SPAM_LIMIT,
+		Unit.TGT_SPAM_WINDOW_MS / 1000, tk, ctx_s, tgt_spam_units])
+
 ## Вызволение застрявшего (Unit, событие unstuck) — для сводки
 func note_unstuck() -> void:
 	unstuck_notes += 1
@@ -669,7 +954,13 @@ func _snapshot() -> Dictionary:
 		"retreat": retreat_reports, "unstuck": unstuck_notes, "rip_cures": rip_cures,
 		"nav_calls": int(_Opt.nav_calls), "nav_usec": int(_Opt.nav_usec),
 		"nav_built": int(GameManager.nav_routes_built), "nav_failed": int(GameManager.nav_routes_failed),
-		"nav_miss_key": int(GameManager.nav_miss_key), "nav_miss_reuse": int(GameManager.nav_miss_reuse)}
+		"nav_miss_key": int(GameManager.nav_miss_key), "nav_miss_reuse": int(GameManager.nav_miss_reuse),
+		"atk": Unit.atk_orders_n, "sw": Unit.tgt_sw_n, "drop": Unit.tgt_drop_n,
+		"damp_pull": Unit.pull_switch_skips, "damp_cmd": int(GameManager.squad_atk_damped),
+		"damp_panic": Unit.panic_order_skips, "stray": stray_reports, "stray_units": stray_units_total,
+		"nav_loops": nav_loops, "f_set": GameManager.focus.sets, "f_ref": GameManager.focus.refuses,
+		"f_def": GameManager.focus.self_defs, "f_mob": GameManager.focus.mobs,
+		"f_rec": GameManager.focus.reconnects, "light": Unit.light_sw_n, "tgt_spam": tgt_spam_units}
 
 ## Сводка за минуту: приросты счётчиков зондов и навигации, худший A*
 func _tick_summary(_now: int) -> void:
@@ -683,8 +974,9 @@ func _tick_summary(_now: int) -> void:
 	_sum_prev = cur
 	summaries += 1
 	last_summary = d
-	_emit("probe_summary", d, "за минуту: бег на месте %d сводок (%d бойцов), лечений %d, разрывов %d, сбросов приказа %d, знамён %d, штандартов %d, отходов %d, вызволений %d | A* %d (ср. %d мкс, худший %d), маршрутов %d, отказов %d, промахов кэша %d/%d" % [
-		int(d["stuck"]), int(d["stuck_units"]), int(d["rip_cures"]), int(d["split"]),
+	_order_stats(d)
+	_emit("probe_summary", d, "за минуту: перебор цели (>10 за 5 с) %d бойцов, бег на месте %d сводок (%d бойцов), лечений %d, разрывов %d, сбросов приказа %d, знамён %d, штандартов %d, отходов %d, вызволений %d | A* %d (ср. %d мкс, худший %d), маршрутов %d, отказов %d, промахов кэша %d/%d" % [
+		int(d["tgt_spam"]), int(d["stuck"]), int(d["stuck_units"]), int(d["rip_cures"]), int(d["split"]),
 		int(d["override"]), int(d["banner"]), int(d["std"]), int(d["retreat"]), int(d["unstuck"]),
 		int(d["nav_calls"]), int(d["nav_avg_us"]), int(d["nav_worst_us"]), int(d["nav_built"]),
 		int(d["nav_failed"]), int(d["nav_miss_key"]), int(d["nav_miss_reuse"])])

@@ -224,16 +224,24 @@ func _b_prereq() -> void:
 	verdict("B2 изучение родителя открывает узел по стрелке", now_open,
 		"2a доступен=%s после 1a" % now_open)
 
-	# B3 — соседняя ветка при этом НЕ открылась (стрелки не перепутаны)
-	var neighbour: bool = GameManager.can_research(f, _Forge.node_id(u, "2b"))
-	verdict("B3 соседняя ветка чужим родителем не открывается", not neighbour,
-		"2b доступен=%s (родитель 1b не изучен)" % neighbour)
+	# B3 — ветка через колонку НЕ открылась (стрелки не перепутаны). ТЗ 14.11.2026
+	# (forge_links_all): соседний по диагонали 2b теперь законно открывается от 1a,
+	# поэтому проверка закрытия переехала на 2c — ни вертикали, ни диагонали от 1a
+	var far_id: String = _Forge.node_id(u, "2c")
+	var neighbour: bool = GameManager.can_research(f, far_id)
+	verdict("B3 ветка через колонку чужим родителем не открывается", not neighbour,
+		"2c доступен=%s (родитель 1c не изучен)" % neighbour)
+	var diag_open: bool = GameManager.can_research(f, _Forge.node_id(u, "2b"))
+	verdict("B3б наискось от изученного 1a открывается 2b (ТЗ 14.11)",
+		# ТЗ 21.11.2026 (forge_links_trim): диагоналей нет вовсе
+		diag_open == (_OptF.forge_links_all and not _OptF.forge_links_trim),
+		"2b доступен=%s, forge_links_all=%s" % [diag_open, _OptF.forge_links_all])
 
 	# B4 — причина закрытия называется поимённо
-	var node_2b: Dictionary = _Forge.get_node(_Forge.node_id(u, "2b"))
-	var blockers: Array = GameManager.research_blockers(f, node_2b)
+	var node_2c: Dictionary = _Forge.get_node(far_id)
+	var blockers: Array = GameManager.research_blockers(f, node_2c)
 	verdict("B4 стенд может узнать, ЧЕГО именно не хватает",
-		blockers.size() == 1 and String(blockers[0]) == _Forge.node_id(u, "1b"),
+		blockers.size() == 1 and String(blockers[0]) == _Forge.node_id(u, "1c"),
 		"не хватает: %s" % str(blockers))
 
 	# B5 — цепочка держится до конца колонки: 5a закрыт, пока не пройдены 2a..4a

@@ -113,6 +113,20 @@ func _run() -> void:
 	GameManager.world_bounds_enabled = false
 	GameManager.pop_limit_enabled = false
 	await pframes(4)
+	# ── ДИКИЕ У ПЛОЩАДКИ (18.11.2026) ───────────────────────────────────────
+	# После перекройки карты 13.11 (русло S-дугой) маршрут блока B (x −300…−210,
+	# z 0) лёг в 13 м от логова: три тролля и стая гноллов вырезали отряд на
+	# обратном пути к маршу, и B3 краснел «до точки 1e9 м» (живых ноль). Правило
+	# «стенд на случайной карте»: логово и всех диких в 120 м от площадки сносим
+	var site := Vector3(-255.0, 0.0, 0.0)
+	for grp in ["goblin_buildings", "neutral_buildings"]:
+		for bn in get_tree().get_nodes_in_group(grp):
+			if is_instance_valid(bn) and bn is Building and (bn as Node3D).global_position.distance_to(site) < 120.0:
+				(bn as Building).take_damage(1.0e12)
+	for un in get_tree().get_nodes_in_group("all_units"):
+		if is_instance_valid(un) and un is Unit and not (un as Unit).is_dead() \
+				and (un as Node3D).global_position.distance_to(site) < 120.0:
+			(un as Unit).take_damage(1.0e12)
 
 	await _block_hotkeys()
 	await _block_attack_move()

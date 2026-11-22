@@ -105,14 +105,23 @@ func _flat_spot() -> Vector3:
 	return Vector3.INF
 
 ## Сценарий: наш отряд в «Вольно», враг за стеной (wall) или сбоку
+## Враг за стеной: ближе радиуса поиска «Вольно» (EASE_SEEK_RADIUS 12 → 6 м,
+## разворот 11.11.2026), но за лесом (z+2.5…6.5)
+const FOE_Z := 6.6
+## Ближайшая пара «наш — чужой» последнего сценария, м
+var _near: float = INF
 func _scene(c: Vector3, wall: bool) -> int:
 	var ours := _mk(Constants.FACTION_PLAYER, "spearman", "res://scenes/units/Spearman.tscn", c, 8)
 	for u in _members(ours):
 		(u as Unit).stance = "attack"
-	var foe_at: Vector3 = c + (Vector3(0, 0, 8.5) if wall else Vector3(7.0, 0, 0))
+	var foe_at: Vector3 = c + (Vector3(0, 0, FOE_Z) if wall else Vector3(7.0, 0, 0))
 	var foes := _mk(Constants.FACTION_ENEMY, "spearman", "res://scenes/units/Spearman.tscn", foe_at, 4)
 	for u in _members(foes):
 		(u as Unit).set_tick(false)
+	_near = INF
+	for u in _members(ours):
+		for v in _members(foes):
+			_near = minf(_near, (u as Unit).global_position.distance_to((v as Unit).global_position))
 	await game_wait(3.0)
 	var eng: int = _engaged(ours)
 	_wipe(ours)
@@ -161,7 +170,7 @@ func _run() -> void:
 
 	print("\n═════ A. ПРЕДИКАТ ═════")
 	var run: float = _Opt.aggro_forest_run
-	verdict("A1 стена режет линию", army.forest_line_blocked(c.x, c.z, c.x, c.z + 8.5, run))
+	verdict("A1 стена режет линию", army.forest_line_blocked(c.x, c.z, c.x, c.z + FOE_Z, run))
 	verdict("A2 одиночный ствол не режет", not army.forest_line_blocked(c.x, c.z, c.x + 7.0, c.z, run))
 	verdict("A3 чистая линия свободна", not army.forest_line_blocked(c.x, c.z, c.x - 7.0, c.z, run))
 
@@ -171,6 +180,7 @@ func _run() -> void:
 	verdict("B1 за глухим лесом цель не взял", b == 0, "с целью %d из 8" % b)
 	_Opt.aggro_forest_los = false
 	var cc: int = await _scene(c, true)
+	verdict("C0 цель контроля в радиусе поиска «Вольно»", _near < maxf(Unit.AGGRO_RADIUS, Unit.EASE_SEEK_RADIUS), "%.2f м" % _near)
 	verdict("C1 контроль без ручки: цель взял", cc > 0, "с целью %d из 8" % cc)
 	_Opt.aggro_forest_los = true
 	var d: int = await _scene(c, false)

@@ -481,12 +481,12 @@ func _i_cards() -> void:
 			info_keys.append(String((p as Array)[0]))
 		var want_stats: bool = uid == "worker" or ("Здоровье" in labels and "Атака" in labels and "Скорость" in labels)
 		verdict("I-%s столбик статов, Умения/Особое (без «Тип» — ТЗ 04.11), без мусора" % uid,
-			want_stats and stats.size() >= 3 and info_keys == ["Умения", "Особое умение"] and not junk,
+			want_stats and stats.size() >= 3 and info_keys == ["Умение 1", "Умение 2"] and not junk,
 			"статы %s; инфо %s" % [str(labels), str(info_keys)])
 	var wc: Dictionary = hud._unit_card("warrior", F, {}, 30)
 	var special := ""
 	for p in wc.get("info", []):
-		if String((p as Array)[0]) == "Особое умение":
+		if String((p as Array)[0]) == "Умение 2":
 			special = String((p as Array)[1])
 	verdict("I-мечник: «Стена щитов» и «Яростная атака»",
 		"Стена щитов" in str(wc["info"]) and "Яростная атака" in special)
@@ -545,6 +545,10 @@ func _k_audit() -> void:
 			mine = b
 			break
 	if mine != null:
+		# Первый рудник карты стоит у отряда орды: стоящий лучник берёт
+		# ближнего гоблина вместо сырой цели стенда
+		_clear(mine.global_position, 45.0)
+		await pframes(3)
 		mine.set_owner_faction(E)
 		var a: Unit = _spawn("archer", mine.global_position + Vector3(0, 0, 14))
 		GameManager.add_to_squad(GameManager.new_squad(F, "archer"), a)

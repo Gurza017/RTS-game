@@ -1,0 +1,86 @@
+Godot Engine v4.7.1.stable.mono.official.a13da4feb - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 4070
+
+  окно стенда в фоне (bg=1): без фокуса, за экраном
+ERROR: Parent node is busy setting up children, `add_child()` failed. Consider using `add_child.call_deferred(child)` instead.
+   at: add_child (scene/main/node.cpp:1721)
+   GDScript backtrace (most recent call first):
+       [0] begin (res://scripts/ui/LoadingScreen.gd:77)
+       [1] request_load (res://scripts/SaveLoadManager.gd:998)
+       [2] _ready (res://qa_frame_split/Party.gd:48)
+ERROR: Parent node is busy adding/removing children, `remove_child()` can't be called at this time. Consider using `remove_child.call_deferred(child)` instead.
+   at: remove_child (scene/main/node.cpp:1750)
+   GDScript backtrace (most recent call first):
+       [0] request_load (res://scripts/SaveLoadManager.gd:999)
+       [1] _ready (res://qa_frame_split/Party.gd:48)
+ЗОНД: слот 3, партия на 70 с
+[КРАСНЫЙ ИИ] сценарий: Классика (classic), выбор: вне меню
+[прогрев листов] 307 мс
+[КРАСНЫЙ ИИ] сценарий: Атака (attack), выбор: сохранение
+ЗОНД: спрятано — fog
+[ЗОНД squad_retreat] t=600.0 отряд 20 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.1 отряд 21 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.1 отряд 22 (big_goblin, орда): отход — живых 7/7, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.1 отряд 23 (big_goblin, орда): отход — живых 7/7, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.1 отряд 24 (big_goblin, орда): отход — живых 7/7, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.1 отряд 25 (goblin_rider, орда): отход — живых 50/50, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.1 отряд 26 (goblin_rider, орда): отход — живых 50/50, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.2 отряд 27 (goblin_rider, орда): отход — живых 50/50, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.2 отряд 183 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.2 отряд 186 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.3 отряд 197 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.3 отряд 205 (goblin_rider, орда): отход — живых 17/17, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.3 отряд 206 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.3 отряд 225 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.4 отряд 238 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.4 отряд 252 (big_goblin, орда): отход — живых 7/7, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.4 отряд 253 (goblin_rider, орда): отход — живых 50/50, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.5 отряд 260 (big_goblin, орда): отход — живых 3/3, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.5 отряд 261 (goblin_rider, орда): отход — живых 50/50, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.5 отряд 262 (goblin_rider, орда): отход — живых 50/50, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.5 отряд 265 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ТЯЖЁЛЫЙ КАДР] t=2706 кадр 67 мс: физика 18.4 (тактов 1), _process 32.7, вне них 15.8 [хвост кадра 9.2 (из них отложенные вызовы 9.2), отрисовка 6.0, между кадрами 0.6; рендер CPU 5.9, GPU 0.9; узлов +0, объектов -1, текстуры +0 КБ, буферы +0 КБ, GC0 0] | gm_physics 15.6, goblin_ai 6.9, тик:хвост(смыкание,мораль,масса) 6.1, тик:бойцы(решения,цели,приказы) 5.4, gm_process 3.9, t_mass 3.3, тик:отряды(сетка,коридоры,коробки,радары) 2.6, картинка:бойцы(поза,слот,первая сборка) 2.6, cm_route 2.2, t_march_audio 1.5 | приказов 41, сканов 5, A* 4 | бойцов в тике 4652
+[ЗОНД squad_retreat] t=600.5 отряд 275 (big_goblin, орда): отход — живых 7/7, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.5 отряд 278 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.6 отряд 281 (big_goblin, орда): отход — живых 7/7, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.6 отряд 290 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.6 отряд 291 (goblin_rider, орда): отход — живых 50/50, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.6 отряд 292 (big_goblin, орда): отход — живых 7/7, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.6 отряд 293 (goblin_spearman, орда): отход — живых 100/100, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.7 отряд 294 (goblin_rider, орда): отход — живых 50/50, паника false, источник «horde_ai»
+[ЗОНД squad_retreat] t=600.7 отряд 295 (big_goblin, орда): отход — живых 7/7, паника false, источник «horde_ai»
+[ТЯЖЁЛЫЙ КАДР] t=2709 кадр 180 мс: физика 17.7 (тактов 1), _process 6.9, вне них 155.6 [хвост кадра 153.0 (из них отложенные вызовы 0.4), отрисовка 2.1, между кадрами 0.5; рендер CPU 2.1, GPU 2.4; узлов +0, объектов -29, текстуры +0 КБ, буферы +0 КБ, GC0 0] | gm_physics 14.4, тик:хвост(смыкание,мораль,масса) 5.8, t_mass 5.1, cm_route 4.5, тик:бойцы(решения,цели,приказы) 4.1, тик:отряды(сетка,коридоры,коробки,радары) 3.1, gm_process 2.5, red_ai 2.4, cm_land 2.4, тик:ядро(шаг,разведение,снос) 1.4 | приказов 78, сканов 3, A* 0 | бойцов в тике 2975 | пропущено строк: 3
+[ТЯЖЁЛЫЙ КАДР] t=2713 кадр 45 мс: физика 13.0 (тактов 1), _process 12.7, вне них 19.3 [хвост кадра 11.5 (из них отложенные вызовы 11.5), отрисовка 7.7, между кадрами 0.1; рендер CPU 6.4, GPU 0.6; узлов +0, объектов +0, текстуры +0 КБ, буферы +0 КБ, GC0 0] | gm_physics 9.8, тик:отряды(сетка,коридоры,коробки,радары) 4.0, goblin_ai 3.7, тик:бойцы(решения,цели,приказы) 3.4, ground_fx 2.0, gm_process 1.9, go_reflect 1.8, go_prune 1.4, тик:ядро(шаг,разведение,снос) 1.2, тик:хвост(смыкание,мораль,масса) 1.0 | приказов 0, сканов 2, A* 0 | бойцов в тике 2964
+[ЗОНД nav_loop] t=610.5 отряд 226 (spearman, сторона 1): боец 8 раз за 10 с пересчитал обход; состояние MOVING, цель false; у (-123.2, 11.8) → (-7.0, -17.8)
+[ЗОНД banner_pass] t=613.8 отряд 282 (horseman, красные, ранг 0): пал знаменосец — знамя у соседа, живых 28
+[ЗОНД banner_pass] t=618.1 отряд 282 (horseman, красные, ранг 0): пал знаменосец — знамя у соседа, живых 26
+[ЗОНД nav_loop] t=619.2 отряд 89 (worker, сторона 1): боец 8 раз за 10 с пересчитал обход; состояние MOVING, цель false; у (-188.9, 93.4) → (-189.4, 98.9)
+[ЗОНД squad_stray] t=623.0 отряд 252 (big_goblin, сторона 2): отбились 2 из 7 дольше 8 с, до центра до 25.0 м; состояния { "IDLE": 2 }; с целью 0, отход 0, паника 0; бой false; у (-25.4, 17.2), центр (-29.1, 16.3)
+[ЗОНД squad_stray] t=624.5 отряд 287 (archer, сторона 1): отбились 1 из 30 дольше 8 с, до центра до 16.6 м; состояния { "MOVING": 1 }; с целью 0, отход 0, паника 0; бой false; у (-64.9, 12.7), центр (-81.4, 10.6)
+[ЗОНД nav_loop] t=626.4 отряд 35 (worker, сторона 1): боец 8 раз за 10 с пересчитал обход; состояние MOVING, цель false; у (-186.9, 98.1) → (-190.4, 99.6)
+[ЗОНД nav_loop] t=626.7 отряд 72 (worker, сторона 1): боец 8 раз за 10 с пересчитал обход; состояние MOVING, цель false; у (-185.2, 99.4) → (-189.1, 100.4)
+[ЗОНД nav_loop] t=626.8 отряд 82 (worker, сторона 1): боец 8 раз за 10 с пересчитал обход; состояние MOVING, цель false; у (-182.9, 100.5) → (-189.6, 101.1)
+[ЗОНД nav_loop] t=627.0 отряд 107 (worker, сторона 1): боец 8 раз за 10 с пересчитал обход; состояние MOVING, цель false; у (-189.0, 97.2) → (-191.1, 97.9)
+[ТЯЖЁЛЫЙ КАДР] t=2733 кадр 54 мс: физика 48.3 (тактов 1), _process 3.6, вне них 2.1 [хвост кадра 0.4 (из них отложенные вызовы 0.3), отрисовка 1.5, между кадрами 0.2; рендер CPU 1.1, GPU 0.9; узлов +121, объектов +168, текстуры +0 КБ, буферы +5 КБ, GC0 0] | gm_physics 44.9, тик:бойцы(решения,цели,приказы) 40.4, тик:отряды(сетка,коридоры,коробки,радары) 2.7, gm_process 1.4, тик:хвост(смыкание,мораль,масса) 0.9, тик:ядро(шаг,разведение,снос) 0.9, t_reform 0.5, картинка:бойцы(поза,слот,первая сборка) 0.5, картинка:ядро(догон,стрелы) 0.5, картинка:метки,знамёна 0.4 | приказов 0, сканов 6, A* 0 | бойцов в тике 2965
+[ЗОНД nav_loop] t=632.8 отряд 240 (spearman, сторона 1): боец 8 раз за 10 с пересчитал обход; состояние MOVING, цель false; у (-106.4, 7.2) → (-7.1, -18.3)
+[ЗОНД banner_pass] t=637.3 отряд 276 (archer, красные, ранг 0): пал знаменосец — знамя у соседа, живых 9
+[ЗОНД nav_loop] t=639.0 отряд 56 (worker, сторона 1): боец 8 раз за 10 с пересчитал обход; состояние MOVING, цель false; у (-183.5, 99.4) → (-189.6, 99.6)
+[ЗОНД banner_pass] t=640.0 отряд 279 (archer, красные, ранг 0): пал знаменосец — знамя у соседа, живых 1
+[ЗОНД banner_pass] t=640.6 отряд 260 (big_goblin, орда, ранг 0): пал знаменосец — знамя у соседа, живых 2
+ХВОСТ КАДРА: кадров 2802, средний хвост 1.16 мс, с хвостом > 5 мс — 9 %, средняя отрисовка 1.97 мс
+ЗОНД: 70 с прошло, выход
+ERROR: 2 RID allocations of type 'N5GLES37TextureE' were leaked at exit.
+WARNING: 1 RID of type "Canvas" was leaked.
+   at: _free_rids (servers/rendering/renderer_canvas_cull.cpp:2733)
+ERROR: Texture with GL ID of 23: leaked 3468 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Texture with GL ID of 24: leaked 4540 bytes.
+   at: ~Utilities (drivers/gles3/storage/utilities.cpp:82)
+ERROR: Parameter "RenderingServer::get_singleton()" is null.
+   at: ~ImageTexture (scene/resources/image_texture.cpp:245)
+ERROR: Parameter "RenderingServer::get_singleton()" is null.
+   at: ~ImageTexture (scene/resources/image_texture.cpp:245)
+WARNING: 4 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 1 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)

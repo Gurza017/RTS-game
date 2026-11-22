@@ -1,0 +1,125 @@
+Godot Engine v4.7.1.stable.mono.official.a13da4feb - https://godotengine.org
+
+[КРАСНЫЙ ИИ] сценарий: Классика (classic), выбор: вне меню
+
+═════ A. ПРОКАЧКИ КУЗНИЦЫ В ПОКОЕ ═════
+    узел 1a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 1b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 1c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 1d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 2a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 2b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 2c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 2d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 3a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 3b: ушедших 0, худший 0.43, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 3c: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 3d: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4a: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4b: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4c: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4d: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5a: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5b: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5c: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+[ЗОНД probe_summary] t=660.0 за минуту: бег на месте 0 сводок (0 бойцов), лечений 5, разрывов 0, сбросов приказа 0, знамён 0, штандартов 0, отходов 0, вызволений 0 | A* 11 (ср. 315 мкс, худший 3048), маршрутов 11, отказов 0, промахов кэша 11/0
+    узел 5d: ушедших 0, худший 0.44, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    приказы: ATK:other archer state 0 → 36
+    приказы: ATK:other goblin_spearman state 1 → 9
+    приказы: other worker state 1 → 5
+    приказы: ATK:other archer state 2 → 4
+    приказы: ATK:join_fight archer state 0 → 2
+  ВЕРДИКТ A1 изучено узлов ветки лучника: все: ПРОШЛО  — 20 узлов
+  ВЕРДИКТ A2 реестр отрядов не менялся ни на одном узле (одиночных отрядов не появилось): ПРОШЛО  — нарушений 0, своих отрядов 7
+  ВЕРДИКТ A3 все бойцы остались в своих отрядах: ПРОШЛО  — нарушений 0
+  ВЕРДИКТ A4 никто не ушёл дальше метра от своего места после исследования: ПРОШЛО  — ушедших 0, худший сдвиг 0.44 м (узел )
+  ВЕРДИКТ A5 через 3 с после исследования никто не идёт: ПРОШЛО  — идущих 0 (узел )
+  ВЕРДИКТ A6 потерь среди лучников нет (чужие заморожены): ПРОШЛО  — живых 48
+[ЗОНД squad_retreat] t=662.1 отряд 45 (archer, игрок): отход — живых 1/24, паника false, источник «?»
+[ЗОНД banner_pass] t=662.1 отряд 46 (archer, игрок, ранг 0): пал знаменосец — знамя без носителя, живых 0
+
+═════ B. ПРОКАЧКИ КУЗНИЦЫ ПОД ПРИКАЗОМ АТАКИ ═════
+    узел 1a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 1b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 1c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 1d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 2a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 2b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 2c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 2d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 3a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 3b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+      СТАРТ СДВИГА @CharacterBody3D@11979 (узел 3c, кадр 153): state 1, target -, reform_permit 5.81666666666667, move_target (-177.1078, 0.358732, -17.21601), post 0.6 м
+      отряд 48: reform_at <null>, fails <null>, next <null>, now 698783, slots 24
+        @CharacterBody3D@11979 st 1 pd 0.59 post_valid true snapdrift 0.51
+        @CharacterBody3D@11981 st 1 pd 0.50 post_valid true snapdrift 0.51
+        @CharacterBody3D@11983 st 0 pd 0.50 post_valid true snapdrift 0.00
+        @CharacterBody3D@11985 st 0 pd 0.43 post_valid true snapdrift 0.00
+        @CharacterBody3D@11987 st 0 pd 0.43 post_valid true snapdrift 0.00
+        @CharacterBody3D@11989 st 0 pd 0.51 post_valid true snapdrift 0.00
+        @CharacterBody3D@11991 st 0 pd 0.47 post_valid true snapdrift 0.46
+        @CharacterBody3D@11993 st 0 pd 0.27 post_valid true snapdrift 0.00
+        @CharacterBody3D@11995 st 0 pd 0.14 post_valid true snapdrift 0.00
+        @CharacterBody3D@11997 st 0 pd 0.18 post_valid true snapdrift 0.00
+        @CharacterBody3D@11999 st 0 pd 0.67 post_valid true snapdrift 0.00
+        @CharacterBody3D@12001 st 0 pd 0.47 post_valid true snapdrift 0.23
+        @CharacterBody3D@12003 st 0 pd 0.47 post_valid true snapdrift 0.23
+        @CharacterBody3D@12005 st 0 pd 0.67 post_valid true snapdrift 0.00
+        @CharacterBody3D@12007 st 0 pd 0.18 post_valid true snapdrift 0.00
+        @CharacterBody3D@12009 st 0 pd 0.14 post_valid true snapdrift 0.00
+        @CharacterBody3D@12011 st 0 pd 0.27 post_valid true snapdrift 0.00
+        @CharacterBody3D@12013 st 0 pd 0.47 post_valid true snapdrift 0.46
+        @CharacterBody3D@12015 st 0 pd 0.51 post_valid true snapdrift 0.00
+        @CharacterBody3D@12017 st 0 pd 0.43 post_valid true snapdrift 0.00
+        @CharacterBody3D@12019 st 0 pd 0.43 post_valid true snapdrift 0.00
+        @CharacterBody3D@12021 st 0 pd 0.49 post_valid true snapdrift 0.05
+        @CharacterBody3D@12023 st 1 pd 0.50 post_valid true snapdrift 0.51
+        @CharacterBody3D@12025 st 1 pd 0.59 post_valid true snapdrift 0.51
+      СТАРТ СДВИГА @CharacterBody3D@11981 (узел 3c, кадр 153): state 1, target -, reform_permit 5.81666666666667, move_target (-177.254, 0.355913, -16.6341), post 0.5 м
+      СТАРТ СДВИГА @CharacterBody3D@12023 (узел 3c, кадр 153): state 1, target -, reform_permit 5.81666666666667, move_target (-179.146, 0.314905, -16.4909), post 0.5 м
+      СТАРТ СДВИГА @CharacterBody3D@12025 (узел 3c, кадр 153): state 1, target -, reform_permit 5.81666666666667, move_target (-179.2922, 0.312398, -15.909), post 0.6 м
+      СТАРТ СДВИГА @CharacterBody3D@12035 (узел 3c, кадр 153): state 1, target -, reform_permit 5.81666666666667, move_target (-177.255, 0.34332, -8.478886), post 0.5 м
+      СТАРТ СДВИГА @CharacterBody3D@12037 (узел 3c, кадр 153): state 1, target -, reform_permit 5.81666666666667, move_target (-177.1162, 0.343345, -7.895167), post 0.6 м
+      СТАРТ СДВИГА @CharacterBody3D@12063 (узел 3c, кадр 153): state 1, target -, reform_permit 5.81666666666667, move_target (-179.2838, 0.311446, -9.229833), post 0.6 м
+      СТАРТ СДВИГА @CharacterBody3D@12065 (узел 3c, кадр 153): state 1, target -, reform_permit 5.81666666666667, move_target (-179.145, 0.312896, -8.646114), post 0.5 м
+    узел 3c: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 3d: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4a: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4b: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4c: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4d: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5a: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+[ЗОНД probe_summary] t=720.0 за минуту: бег на месте 0 сводок (0 бойцов), лечений 0, разрывов 0, сбросов приказа 0, знамён 1, штандартов 0, отходов 1, вызволений 0 | A* 8 (ср. 26 мкс, худший 37), маршрутов 8, отказов 0, промахов кэша 8/0
+    узел 5b: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5c: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5d: ушедших 0, худший 0.65, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    приказы: close_ranks archer state 0 → 16
+    приказы: ATK:other archer state 0 → 6
+    приказы: other goblin_spearman state 2 → 2
+  ВЕРДИКТ B1 изучено узлов ветки лучника: все: ПРОШЛО  — 20 узлов
+  ВЕРДИКТ B2 реестр отрядов не менялся ни на одном узле (одиночных отрядов не появилось): ПРОШЛО  — нарушений 0, своих отрядов 8
+  ВЕРДИКТ B3 все бойцы остались в своих отрядах: ПРОШЛО  — нарушений 0
+  ВЕРДИКТ B4 никто не ушёл дальше метра от своего места после исследования: ПРОШЛО  — ушедших 0, худший сдвиг 0.65 м (узел )
+  ВЕРДИКТ B5 через 3 с после исследования никто не идёт: ПРОШЛО  — идущих 0 (узел )
+  ВЕРДИКТ B6 потерь среди лучников нет (чужие заморожены): ПРОШЛО  — живых 48
+[ЗОНД banner_pass] t=726.2 отряд 48 (archer, игрок, ранг 0): пал знаменосец — знамя без носителя, живых 0
+[ЗОНД banner_pass] t=726.2 отряд 49 (archer, игрок, ранг 0): пал знаменосец — знамя без носителя, живых 0
+
+═════ C. СТРЕЛЫ ПО ТРУПАМ ПЕХОТЫ ═════
+  ВЕРДИКТ C1 лучники стреляют по живым: ПРОШЛО  — выстрелов 112
+  ВЕРДИКТ C2 после гибели всех целей новых выстрелов нет (за 3 с ≤ 2): ПРОШЛО  — выстрелов после гибели 0
+  ВЕРДИКТ C3 через полсекунды ни у одного стрелка нет мёртвой цели: ПРОШЛО  — с мёртвой целью 0 (пик 0)
+[ЗОНД banner_pass] t=735.8 отряд 52 (archer, игрок, ранг 0): пал знаменосец — знамя без носителя, живых 0
+
+═════ D. СТРЕЛЫ ПО ТУШЕ ТРОЛЛЯ ═════
+[ЗОНД banner_pass] t=735.9 отряд 31 (goblin_spearman, орда, ранг 2): пал знаменосец — знамя без носителя, живых 0
+[ЗОНД banner_pass] t=735.9 отряд 32 (goblin_spearman, орда, ранг 2): пал знаменосец — знамя без носителя, живых 0
+[ЗОНД banner_pass] t=735.9 отряд 33 (goblin_rider, орда, ранг 2): пал знаменосец — знамя без носителя, живых 0
+[ЗОНД banner_pass] t=735.9 отряд 34 (goblin_rider, орда, ранг 2): пал знаменосец — знамя без носителя, живых 0
+  ВЕРДИКТ D1 лучники стреляют по троллю: ПРОШЛО  — выстрелов 92
+  ВЕРДИКТ D2 после гибели тролля новых выстрелов нет (за 3 с ≤ 2): ПРОШЛО  — выстрелов после гибели 0
+  ВЕРДИКТ D3 мёртвый тролль не остаётся целью ни у кого: ПРОШЛО  — с мёртвой целью 0
+  ВЕРДИКТ D4 скан целей в точке туши мёртвого не находит: ПРОШЛО  — нашёл: <null>
+[ЗОНД banner_pass] t=744.4 отряд 54 (archer, игрок, ранг 1): пал знаменосец — знамя без носителя, живых 0
+
+═════ ИТОГ qa_archer_fix: прошло 19, провалов: 0 ═════

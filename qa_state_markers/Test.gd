@@ -185,6 +185,7 @@ func _a_panic() -> void:
 	# к крепости; значок мигает (жёлтый ↔ белый), бойцы вспыхивают белым
 	verdict("A1 в панике — жёлтый «!», мигает", GameManager.squad_panicked(sid) and sm.kind_of(sid) == _SM.KIND_ALERT and sm.pulsing(sid),
 		"паника %s, значок %d, мигает %s, вспышек бойцам %d" % [str(GameManager.squad_panicked(sid)), sm.kind_of(sid), str(sm.pulsing(sid)), int(sm.panic_winks)])
+	verdict("A1т подпись значка паники — «Паникует»", sm.tip_for(sid) == "Паникует", sm.tip_for(sid))
 	# Ступор сокращён: ждать 14 с бегства стенду незачем
 	GameManager.squads[sid]["panic_until"] = Unit.game_ms() + 300
 	t = 0
@@ -196,6 +197,7 @@ func _a_panic() -> void:
 	sm.refresh_now()
 	verdict("A2 паника прошла — жёлтый «!» остался и больше не мигает", not GameManager.squad_panicked(sid) and sm.kind_of(sid) == _SM.KIND_ALERT and not sm.pulsing(sid),
 		"значок %d, очередь в замок %s" % [sm.kind_of(sid), str(GameManager.squad_in_heal_queue(sid))])
+	verdict("A2т подпись жёлтого значка — «Отступает в замок для восстановления»", sm.tip_for(sid) == "Отступает в замок для восстановления", sm.tip_for(sid))
 	# Дорога в замок: значок держится, пока хоть кто-то снаружи
 	var samples := 0
 	var lit := 0
@@ -436,6 +438,17 @@ func _c_toggle() -> void:
 	sm.refresh_now()
 	verdict("C0 включено — оба значка («!» и «?»)", sm.kind_of(sa) == _SM.KIND_ALERT and sm.kind_of(sb) == _SM.KIND_STUCK,
 		"%d / %d" % [sm.kind_of(sa), sm.kind_of(sb)])
+	verdict("C0т подпись красного «?» — «Растерян»", sm.tip_for(sb) == "Растерян", sm.tip_for(sb))
+	# Постоянная пульсация «?»: яркость ходит и через секунды после появления
+	var a_lo: float = 2.0
+	var a_hi: float = -1.0
+	for _i in range(14):
+		await get_tree().create_timer(0.1).timeout
+		var slp: Variant = sm._by_key.get(sb)
+		if slp != null and _i >= 4:
+			a_lo = minf(a_lo, slp.spr.modulate.a)
+			a_hi = maxf(a_hi, slp.spr.modulate.a)
+	verdict("C0п «?» пульсирует постоянно (яркость ходит, но не гаснет)", a_hi - a_lo >= 0.2 and a_lo >= 0.5, "%.2f … %.2f" % [a_lo, a_hi])
 	GameManager.squad_note_stuck(sa)
 	sm.refresh_now()
 	verdict("C1 «?» приоритетнее «!»", sm.kind_of(sa) == _SM.KIND_STUCK, "значок %d" % sm.kind_of(sa))

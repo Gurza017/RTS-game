@@ -7,7 +7,9 @@ extends PanelContainer
 ## (ResourceManager.gathered_total). Правая — армия: бойцов в строю, всего
 ## побеждено врагов (GameManager.player_kills_total — счёт идёт и за павшие
 ## отряды), ценные трофеи (тролли, туши, свиновсадники, гноллы, Свинобосс —
-## GameManager.player_kills_by), и топ-10 живых отрядов по убийствам.
+## GameManager.player_kills_by), топ-5 живых отрядов по убийствам и под ним —
+## график численности армий по ходу партии (ArmyChart по истории ArmyHistory,
+## узел-ребёнок HUD).
 ## Клик по строке отряда — выделить его и навести на него камеру; детальная
 ## панель отряда открывается обычным путём выделения.
 ##
@@ -32,9 +34,17 @@ const TROPHIES := [
 ## Подпись рода, которого нет в HUD._squad_title (новые рода)
 const _UNIT_PL := {"swordsman": "Отряд двуручников", "horseman": "Отряд всадников",
 	"catapult": "Катапульты", "monk": "Монахи"}
-const TOP_N := 10
+const _ChartS := preload("res://scripts/ui/ArmyChart.gd")
+const _HistS := preload("res://scripts/ui/ArmyHistory.gd")
+## ТОП-5 (ТЗ 13.11.2026, вечер: десять строк уезжали вниз мимо «Хозяйства»)
+const TOP_N := 5
 const REFRESH_SEC := 0.5
 const ICON := 28.0
+const ROW_ICON := 24.0
+## Ширина правой колонки: строка топа и график одной ширины
+const ROW_W := 340.0
+const ROW_H := 28.0
+const CHART_H := 160.0
 const COL_DIM := Color(0.78, 0.74, 0.64)
 const COL_GOLD := Color(0.98, 0.84, 0.42)
 const COL_GAIN := Color(0.55, 0.88, 0.50)
@@ -47,6 +57,8 @@ var _kills_lbl: Label = null
 var _troph_lbl: Label = null
 var _list: VBoxContainer = null
 var _sig: String = ""
+## График численности (стендам — тоже)
+var chart: Control = null
 var _t: float = 0.0
 ## Стендам: строки топа в порядке вывода [{sid, kills}]
 var rows: Array = []
@@ -54,7 +66,7 @@ var rows: Array = []
 func _ready() -> void:
 	name = "HallOfFame"
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_stylebox_override("panel", _MUI.frame_style(14.0))
+	add_theme_stylebox_override("panel", _MUI.frame_style(18.0))
 	theme = _MUI.theme()
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 18)
@@ -91,11 +103,24 @@ func _ready() -> void:
 	# ── Зал славы ─────────────────────────────────────────────────────────
 	var fame := VBoxContainer.new()
 	fame.add_theme_constant_override("separation", 3)
-	h.add_child(fame)
+	var fm := MarginContainer.new()
+	fm.add_theme_constant_override("margin_right", 6)
+	fm.add_child(fame)
+	h.add_child(fm)
 	fame.add_child(_title("Зал славы"))
 	_list = VBoxContainer.new()
-	_list.add_theme_constant_override("separation", 2)
+	_list.add_theme_constant_override("separation", 1)
+	_list.custom_minimum_size = Vector2(ROW_W, (ROW_H + 1.0) * TOP_N)
 	fame.add_child(_list)
+	# ── Численность армий по ходу партии (scripts/ui/ArmyHistory.gd) ──────
+	fame.add_child(_MUI.divider(ROW_W))
+	fame.add_child(_cell("Численность армий", 0.0, COL_GOLD, 14))
+	# Легенда с живыми числами рисуется в углу самого графика (ArmyChart.live)
+	chart = _ChartS.new()
+	chart.custom_minimum_size = Vector2(ROW_W, CHART_H)
+	if hud != null and is_instance_valid(hud):
+		chart.history = (hud as Node).get_node_or_null("ArmyHistory")
+	fame.add_child(chart)
 	refresh()
 
 func _process(delta: float) -> void:
@@ -144,6 +169,9 @@ func refresh() -> void:
 		if n > 0:
 			tr.append("%s %d" % [String(p[1]), n])
 	_troph_lbl.text = ("Трофеи: " + ", ".join(tr)) if not tr.is_empty() else "Трофеев пока нет"
+	# Легенда графика — живые числа сейчас, линии — снятая история
+	if chart != null:
+		chart.call("set_live", _HistS.count_sides())
 	# Список пересобирается только на смену состава/счёта
 	var sig := ""
 	for e in top:
@@ -175,22 +203,28 @@ func _squad_count(f: int) -> int:
 	return n
 
 func _squad_row(place: int, e: Dictionary) -> Control:
+	# Строка — кнопка ФИКСИРОВАННОЙ ширины ROW_W; название режется многоточием,
+	# столбец убийств прижат вправо внутри рамки (на 10 строках числа
+	# выезжали за правую рамку: дети HBox шире минимума кнопки)
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	b.flat = true
-	b.custom_minimum_size = Vector2(300.0, ICON + 4.0)
+	b.custom_minimum_size = Vector2(ROW_W, ROW_H)
 	b.tooltip_text = "Показать отряд"
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 2.0
+	h.offset_right = -6.0
 	b.add_child(h)
-	h.add_child(_cell("%d." % place, 24.0, COL_GOLD if place <= 3 else COL_DIM, 14))
+	h.add_child(_cell("%d." % place, 20.0, COL_GOLD if place <= 3 else COL_DIM, 14))
 	var typ: String = String(e["type"])
 	var path: String = ""
 	if hud != null and hud.has_method("unit_icon_path"):
 		path = String(hud.call("unit_icon_path", typ, Constants.FACTION_PLAYER))
 	var ic := _icon(path)
+	ic.custom_minimum_size = Vector2(ROW_ICON, ROW_ICON)
 	h.add_child(ic)
 	var title: String = ""
 	if hud != null and is_instance_valid(hud) and hud.has_method("_squad_title_ranked"):
@@ -199,8 +233,17 @@ func _squad_row(place: int, e: Dictionary) -> Control:
 		title = _UNIT_PL.get(typ, "")
 	if title.is_empty():
 		title = "Отряд №%d" % int(e["sid"])
-	h.add_child(_cell("%s (%d)" % [title, int(e["men"])], 190.0, Color.WHITE, 13))
-	h.add_child(_cell("⚔ %d" % int(e["kills"]), 52.0, COL_GOLD, 14))
+	var tl := _cell("%s (%d)" % [title, int(e["men"])], 0.0, Color.WHITE, 13)
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tl.clip_text = true
+	tl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	h.add_child(tl)
+	var sw := _cell("⚔", 16.0, COL_GOLD, 14)
+	sw.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(sw)
+	var kl := _cell("%d" % int(e["kills"]), 38.0, COL_GOLD, 14)
+	kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	h.add_child(kl)
 	var sid: int = int(e["sid"])
 	b.pressed.connect(func(): show_squad(sid))
 	return b

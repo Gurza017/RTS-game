@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://bvmiq7k5lsphx"
+path="res://.godot/imported/come_on_1.wav-b6108c966a11e1d472419bc6bb9648bf.sample"
+
+[deps]
+
+source_file="res://assets/factions/humans/Sounds Human/come_on_1.wav"
+dest_files=["res://.godot/imported/come_on_1.wav-b6108c966a11e1d472419bc6bb9648bf.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

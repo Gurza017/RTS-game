@@ -48,8 +48,7 @@ func _ready() -> void:
 	_read_rage_cfg()
 	display_name = "Двуручник"
 	super._ready()
-	_Art.attach(self, "swordsman", {"idle": "Idle", "walk": "Run", "attack": "Attack"},
-		["attack"], PIXEL_SIZE)
+	_Art.attach(self, "swordsman", _Art.SETS["swordsman"][0], _Art.SETS["swordsman"][1], PIXEL_SIZE)
 
 func _strike_damage() -> float:
 	# ── СЕРИЯ «ЯРОСТНОЙ АТАКИ» (см. раздел ниже) ───────────────────────────
@@ -132,6 +131,8 @@ func start_rage_dash() -> void:
 	GameManager.tm_ability("rage_dash", faction)
 	if state == State.DEAD:
 		return
+	_rage_light = false
+	GameManager.squad_marker_event(squad_id, faction, 5)
 	_rage_left = rage_hits_total()
 	_rage_step = 0
 	_rage_until_ms = Unit.game_ms() + int(_rage_sec * 1000.0)
@@ -140,10 +141,54 @@ func start_rage_dash() -> void:
 	_wake_process()
 	# Рык ярости (письмо 12.11.2026) — один на отряд в окно KNIGHT_ANGRY_GAP
 	if _OptSw.knight_roar:
-		AudioManager.squad_voice("knight_roar", _voice_key(), global_position, 1.0, AudioManager.KNIGHT_ANGRY_GAP)
+		AudioManager.squad_voice("knight_roar", _voice_key(), global_position,
+			AudioManager.roar_chance(1.0), AudioManager.KNIGHT_ANGRY_GAP)   # реже — письмо 15.11.2026
+
+## ── СРЫВ ИЗ «ЗАЩИТЫ» В РЫВОК (ТЗ 18.11.2026, письмо 12) ───────────────────
+## Тот же отрядный срыв, что у мечников (GameManager._sweep_wall_charge): full —
+## «Ярость» куплена и готова; иначе облегчённая серия (числа мечника)
+const WALL_LIGHT_HITS := 4
+const WALL_LIGHT_SPEED_MULT := 1.25
+const WALL_LIGHT_CD_MULT := 0.75
+const WALL_LIGHT_PUSH_MULT := 1.4
+const WALL_LIGHT_SEC := 9.0
+var _rage_light: bool = false
+var _wall_push_until_ms: int = 0
+var wall_charges: int = 0
+
+func rage_light() -> bool:
+	return _rage_light and rage_active()
+
+func _series_full_pace() -> bool:
+	return rage_active()
+
+func start_wall_charge(full: bool) -> void:
+	GameManager.squad_marker_event(squad_id, faction, 5)
+	if state == State.DEAD:
+		return
+	wall_charges += 1
+	GameManager.squad_rush_push(squad_id)
+	_wall_push_until_ms = Unit.game_ms() + int(_OptSw.wall_push_sec * 1000.0)
+	if full:
+		if not rage_active():
+			start_rage_dash()
+		_rage_light = false
+	else:
+		_rage_light = true
+		_rage_left = WALL_LIGHT_HITS
+		_rage_step = 0
+		_rage_until_ms = Unit.game_ms() + int(WALL_LIGHT_SEC * 1000.0)
+		_rush_pending = true
+	# Шаг подхода мог вести автопилот ядра со скоростью, снятой ДО срыва
+	# (отряд шёл к врагу шагом всю серию): аренда снимается, шаг — заново
+	_core_release()
+	wake_physics()
+	mark_pose_dirty(19)
+	_wake_process()
 
 func drop_abilities() -> void:
 	super.drop_abilities()
+	_rage_light = false
 	_rage_left = 0
 	_rage_until_ms = 0
 	_rush_pending = false
@@ -193,7 +238,7 @@ func aggro_radius() -> float:
 func _effective_cooldown() -> float:
 	var c: float = super._effective_cooldown()
 	if rage_active():
-		c *= maxf(_rage_cd - vet_rage_cd, RAGE_CD_FLOOR)
+		c *= WALL_LIGHT_CD_MULT if _rage_light else maxf(_rage_cd - vet_rage_cd, RAGE_CD_FLOOR)
 	return c
 
 func _effective_speed() -> float:
@@ -202,7 +247,7 @@ func _effective_speed() -> float:
 		# ярость на ~10 % быстрее простого рывка; рывок базы уже умножил шаг
 		if _rush_on:
 			return s
-		return s * maxf(_rage_speed, rush_mult())
+		return s * (WALL_LIGHT_SPEED_MULT if _rage_light else maxf(_rage_speed, rush_mult()))
 	return s
 
 ## Напор в серии: продавливает и упёршихся; множитель — ПОСЛЕ потолка шага
@@ -210,13 +255,17 @@ func _effective_speed() -> float:
 func _push_power() -> float:
 	var p: float = super._push_power()
 	if rage_active():
-		p *= _rage_push
+		p *= WALL_LIGHT_PUSH_MULT if _rage_light else _rage_push
+	elif now_ms < _wall_push_until_ms:
+		p *= WALL_LIGHT_PUSH_MULT
 	return p
 
 func _push_after_cap() -> float:
 	var m: float = super._push_after_cap()
 	if rage_active():
-		m *= _rage_push
+		m *= WALL_LIGHT_PUSH_MULT if _rage_light else _rage_push
+	elif now_ms < _wall_push_until_ms:
+		m *= WALL_LIGHT_PUSH_MULT
 	return m
 
 ## Тихой строке нельзя спать до конца рывка: его конец разбирает визуальный тик
@@ -297,7 +346,9 @@ func _after_melee_hit(tgt: Node3D, dmg: float, dir: Vector3) -> void:
 			continue
 		hit_n += 1
 		u2.take_damage(dmg * sfrac, self)
-		if _sweep_knock > 0.0 and is_instance_valid(u2) and not u2.is_dead():
+		# Отброс взмаха снят под push_mass_only (письмо 13: «отлетают как мячики») —
+		# задетые принимают удар, теснит масса отряда; число sweep_knockback в конфиге цело
+		if _sweep_knock > 0.0 and not _OptSw.push_mass_only and is_instance_valid(u2) and not u2.is_dead():
 			var up2: Vector3 = u2.position if u2._local_xform else u2.global_position
 			var away := Vector3(up2.x - mp.x, 0.0, up2.z - mp.z)
 			if away.length_squared() < 1e-4:

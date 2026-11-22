@@ -104,7 +104,8 @@ static func texture(kind: int) -> ImageTexture:
 const TOOL_FILES := {
 	HAMMER: "res://assets/environment/resources/Tools/Tool_01.png",
 	AXE: "res://assets/environment/resources/Tools/Tool_02.png",
-	KNIFE: "res://assets/environment/resources/Tools/Tool_03.png",
+	# Нож — свой рисунок 52 px (ТЗ 18.11.2026, tools/make_knife_cursor.py)
+	KNIFE: "res://assets/ui/cursors/knife.png",
 	PICKAXE: "res://assets/environment/resources/Tools/Tool_04.png",
 }
 ## Какие инструменты зеркалить по горизонтали
@@ -113,7 +114,7 @@ const TOOL_MIRROR := {HAMMER: true, KNIFE: true}
 ## Нож — вдвое (ТЗ 05.11.2026, п. 5: «спрайт слишком мелкий»): у Tool_03
 ## рисунка 20 px, под курсором он читался крошкой
 const TOOL_SCALE := 1
-const TOOL_SCALE_BY := {KNIFE: 2}
+const TOOL_SCALE_BY := {}
 static var _tool_hot: Dictionary = {}
 
 static func _tool_texture(kind: int) -> ImageTexture:

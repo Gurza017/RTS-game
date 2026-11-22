@@ -541,11 +541,37 @@ const HOUR_HORDE_CAP_EXTRA := 1600
 static func hour_surge(clock_sec: float) -> bool:
 	return late_surge(clock_sec) and _OptSp.goblin_late_raids and clock_sec >= HOUR_SURGE_FROM_SEC
 
+## ── ТЕМП ОРДЫ (ТЗ 20.11.2026, п. 1; ручка perf_config.horde_pacing) ──
+## Паузы волн вожака после 30:00 и после 60:00 (вместо LATE_GAP_MULT / HOUR_GAP_MULT)
+const PACE_LATE_GAP_MULT := 0.8
+const PACE_HOUR_GAP_MULT := 0.6
+## Рейды по часам идут только до этой секунды партии (после — волны вожака и штурмы)
+const PACE_RAID_UNTIL_SEC := 3600.0
+## Новая волна вожака ждёт (не дольше WAVE_GAP_MAX_SEC × множитель), пока в прежних волнах живых больше
+const PACE_BUSY_MEN := 450
+## ... и пока со срока штурма по часам прошло меньше, с
+const PACE_ASSAULT_CLEAR_SEC := 150.0
+## Разбег эшелонов волны (вместо ECHELON_DELAY_SEC) и групп у брода (вместо FORD_FILE_GAP_SEC), с
+const PACE_ECHELON_DELAY_SEC := 16.0
+const PACE_FORD_FILE_GAP_SEC := 16.0
+
+static func echelon_delay() -> float:
+	return PACE_ECHELON_DELAY_SEC if _OptSp.horde_pacing else ECHELON_DELAY_SEC
+
+static func ford_file_gap() -> float:
+	return PACE_FORD_FILE_GAP_SEC if _OptSp.horde_pacing else FORD_FILE_GAP_SEC
+
+## До какой секунды партии идут рейды по часам
+static func raid_until() -> float:
+	return minf(PACE_RAID_UNTIL_SEC, LATE_RAID_UNTIL_SEC) if _OptSp.horde_pacing else LATE_RAID_UNTIL_SEC
+
 ## Множитель пауз волн вожака по часам партии
 static func late_gap_k(clock_sec: float) -> float:
 	if hour_surge(clock_sec):
-		return HOUR_GAP_MULT
-	return LATE_GAP_MULT if late_surge(clock_sec) else 1.0
+		return PACE_HOUR_GAP_MULT if _OptSp.horde_pacing else HOUR_GAP_MULT
+	if late_surge(clock_sec):
+		return PACE_LATE_GAP_MULT if _OptSp.horde_pacing else LATE_GAP_MULT
+	return 1.0
 
 ## Потолок бойцов в поле по часам партии
 static func field_cap(clock_sec: float) -> int:

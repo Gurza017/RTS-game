@@ -117,7 +117,7 @@ func _run() -> void:
 	verdict("A3 цены — итоговые числа эскиза (без множителей ряда)", bad_cost.is_empty(), str(bad_cost))
 	var d1: String = String(_Forge.get_node("spearman_1d").get("desc", ""))
 	var d2: String = String(_Forge.get_node("spearman_2d").get("desc", ""))
-	verdict("A4 описания: фаланга 100 %, приём копья 300 %", "100 %" in d1 and "300 %" in d2, d1 + " | " + d2)
+	verdict("A4 описания: фаланга 100 %, приём копья 300 %", ("100 %" in d1 or "100%" in d1) and "300 %" in d2, d1 + " | " + d2)
 
 	print("═════ B. ТЕКСТ = МЕХАНИКА ═════")
 	var p0 := Vector3(40.0, 0.0, 40.0)
@@ -156,6 +156,45 @@ func _run() -> void:
 		and absf(GameManager.unit_bonus(F, "spearman", "bonus_reform_speed") - 0.3) < 0.001,
 		"HP %.0f → %.0f" % [hp1, sp.max_health])
 
+	# ── Узлы 3A / 4D / 5D (ТЗ 17.11.2026): эффекты переделаны ──────────────
+	print("═════ B2. «ЛЁГКИЙ ШАГ», «НАТИСК ФАЛАНГИ», «МУШТРА» ═════")
+	var spd0: float = GameManager.unit_bonus(F, "spearman", "bonus_speed")
+	var cd0: float = sp._effective_cooldown()
+	var push1: float = GameManager.unit_bonus(F, "spearman", "bonus_push")
+	GameManager.finish_research(F, "spearman_3a")
+	verdict("G1 «Лёгкий шаг»: удар чаще на 0.2 с, скорость хода не растёт, напор вырос",
+		absf(cd0 - sp._effective_cooldown() - 0.2) < 0.01
+		and absf(GameManager.unit_bonus(F, "spearman", "bonus_speed") - spd0) < 0.001
+		and GameManager.unit_bonus(F, "spearman", "bonus_push") > push1 + 0.01,
+		"перезарядка %.2f → %.2f, напор %.1f → %.1f" % [cd0, sp._effective_cooldown(), push1,
+			GameManager.unit_bonus(F, "spearman", "bonus_push")])
+	var hp2: float = sp.max_health
+	var tr0: float = GameManager.unit_bonus(F, "spearman", "bonus_train")
+	GameManager.finish_research(F, "spearman_5d")
+	await pframes(2)
+	verdict("G2 «Муштра копейщиков»: +20 к запасу HP, найм не ускоряется",
+		absf(sp.max_health - hp2 - 20.0) < 0.01
+		and absf(GameManager.unit_bonus(F, "spearman", "bonus_train") - tr0) < 0.001,
+		"HP %.0f → %.0f" % [hp2, sp.max_health])
+	var ssp := sp as Spearman
+	var cd1: float = ssp._effective_cooldown()
+	var run0: float = ssp._effective_speed()
+	var dmg0: float = ssp._strike_damage()
+	ssp.start_phalanx_push()
+	verdict("G3 «Натиск Фаланги»: серия взведена, перезарядка −30 %, ход не замедлен",
+		ssp.phalanx_push_hits_left() == Spearman.PHALANX_PUSH_HITS
+		and absf(ssp._effective_cooldown() - maxf(cd1 * Spearman.PHALANX_SERIES_CD, _UCfg.MIN_COOLDOWN)) < 0.01
+		and absf(ssp._effective_speed() - run0) < 0.001,
+		"перезарядка %.2f → %.2f, ход %.2f → %.2f" % [cd1, ssp._effective_cooldown(), run0, ssp._effective_speed()])
+	var heavy := 0
+	for _i in range(Spearman.PHALANX_PUSH_HITS):
+		if ssp._strike_damage() > dmg0 * 1.01:
+			heavy += 1
+	verdict("G4 десять тяжёлых ударов, затем обычный темп без оттеснения",
+		heavy == Spearman.PHALANX_PUSH_HITS and not ssp.phalanx_push_active() and not ssp.phalanx_wall_active()
+		and absf(ssp._strike_damage() - dmg0) < 0.01 and absf(ssp._effective_cooldown() - cd1) < 0.01,
+		"тяжёлых %d, серия идёт=%s, удар %.1f (обычный %.1f)" % [heavy, str(ssp.phalanx_push_active()), ssp._strike_damage(), dmg0])
+
 	print("═════ C. ФАЛАНГА / ПРИЁМ КОПЬЯ ═════")
 	var rider: Unit = _spawn("goblin_rider", Constants.FACTION_GOBLIN, p0 + Vector3(0.0, 0.0, -1.2))
 	rider.set_tick(false)
@@ -172,8 +211,14 @@ func _run() -> void:
 	GameManager.finish_research(F, "spearman_2d")
 	verdict("C2 «Приём копья» — стена 300 %", absf(sp.spear_wall_mult() - 3.0) < 0.001)
 	var giant: float = sp._strike_damage()
-	verdict("C3 рукопашный по всаднику ×3 с «Приёмом копья»", absf(giant - plain * 3.0) < 0.05,
-		"%.2f → %.2f" % [plain, giant])
+	# Разворот 16.11.2026, письмо 11 (spear_cav_counter_only): ×3 по КОННИЦЕ —
+	# только контрударом при встрече натиска; в рубке — обычный удар
+	if load("res://scripts/perf_config.gd").spear_cav_counter_only:
+		verdict("C3 рукопашный по всаднику с «Приёмом копья» — обычный удар (×3 только контрударом)",
+			absf(giant - plain) < 0.05 and rider.is_cavalry(), "%.2f → %.2f" % [plain, giant])
+	else:
+		verdict("C3 рукопашный по всаднику ×3 с «Приёмом копья»", absf(giant - plain * 3.0) < 0.05,
+			"%.2f → %.2f" % [plain, giant])
 	rider._counter_hit_until_ms = 0
 	var h1: float = rider.current_health
 	sp.spear_wall_strike(rider)

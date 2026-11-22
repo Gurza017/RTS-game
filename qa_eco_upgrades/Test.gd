@@ -18,6 +18,7 @@ extends Node
 ##   E СОХРАНЕНИЕ — ступени переживают слепок → новая партия → apply.
 ## Запуск: godot --headless --path . res://qa_eco_upgrades/Test.tscn
 
+const _OptE := preload("res://scripts/perf_config.gd")
 const F := Constants.FACTION_PLAYER
 const _CSite := preload("res://scripts/ConstructionSite.gd")
 const _UCfg := preload("res://scripts/unit_stats_config.gd")
@@ -382,9 +383,11 @@ func _run() -> void:
 	# ТЗ 05.11.2026, п. 6: плитка ближе к квадрату, но прямоугольная, со стрелкой
 	var tsz: Vector2 = tb.custom_minimum_size if tb != null else Vector2.ZERO
 	var icon_w: float = (col.get_child(0) as Control).custom_minimum_size.x if col != null else 0.0
-	verdict("F2в кнопка темпа — плитка %.0f×%.0f (иконка %.0f): уже иконки, шире своей высоты, зелёная стрелка" % [
+	verdict("F2в кнопка темпа — плитка %.0f×%.0f (иконка %.0f): по ширине иконки (ТЗ 14.11), шире своей высоты, зелёная стрелка" % [
 		tsz.x, tsz.y, icon_w],
-		tb != null and tsz.x < icon_w * 0.8 and tsz.x > tsz.y * 1.2 and tsz.y >= 20.0
+		# ТЗ 14.11.2026, п. 12 (barracks_panel_v2): плитка во всю ширину иконки
+		tb != null and (absf(tsz.x - icon_w) < 1.5 if _OptE.barracks_panel_v2 else tsz.x < icon_w * 0.8)
+		and tsz.x > tsz.y * 1.2 and tsz.y >= 20.0
 		and tb.find_child("TrainUpArrow", true, false) != null)
 	for _k in range(3):
 		_buy_done(key)

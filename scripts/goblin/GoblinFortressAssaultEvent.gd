@@ -44,6 +44,7 @@ const _Spawn := preload("res://scripts/spawn_config.gd")
 const _GobCfg := preload("res://scripts/goblin/goblin_config.gd")
 const _Raid := preload("res://scripts/goblin/RaidManager.gd")
 const _OptE := preload("res://scripts/perf_config.gd")
+const _Front := preload("res://scripts/goblin/HordeFront.gd")
 
 const THINK_SEC := 0.5
 const CENTRE_NONE := Vector3(INF, 0.0, INF)
@@ -87,6 +88,11 @@ var assists: int = 0
 var regroups: int = 0
 var last_action: String = ""
 var truce_raids_skipped: int = 0
+## Фронт орды (HordeFront): волна от стольких отрядов; сколько раз вставали линией
+const FRONT_MIN_SQUADS := 3
+var fronts: int = 0
+const MARCH_STEP_K := 1.3
+const FRONT_SCAN_SEC := 3.0
 
 ## Регулярные рейды в расписании — выключатель для стендов штурма
 var raids_enabled: bool = _Spawn.RAID_ENABLED
@@ -472,6 +478,24 @@ func _think_wave(w: Dictionary, ai: Node, centres: Dictionary) -> void:
 	for sid in centres:
 		if int((_sq[sid] as Dictionary)["wave"]) == wave:
 			live.append(int(sid))
+	# ── 0. ФРОНТ ОРДЫ (ТЗ 20.11.2026, ручка horde_front): бой волны ведёт
+	# HordeFront — линия, порции, обход; прежде угроза поднимала всех разом
+	if w.has("front"):
+		if _Front.tick(ai, w["front"], live):
+			w["threat"] = (w["front"] as Dictionary)["c"]
+			w["calm"] = 0.0
+			return
+		w.erase("front")
+		w["threat"] = CENTRE_NONE
+		regroups += 1
+		for sid_f in live:
+			var s_f: Dictionary = _sq[sid_f]
+			ai.call("_wake_squad", int(sid_f))
+			s_f["mode"] = "siege" if int(w["wp"]) >= _route.size() else "march"
+			s_f["goal"] = CENTRE_NONE
+			s_f["tgt"] = null
+			s_f["n"] = 0
+		return
 	# ── 1. УГРОЗА ВОЛНЫ: бой любого отряда поднимает всех в ASSIST_R ──────────
 	var foes: Dictionary = {}
 	var threat: Vector3 = CENTRE_NONE
@@ -481,6 +505,29 @@ func _think_wave(w: Dictionary, ai: Node, centres: Dictionary) -> void:
 			foes[sid3] = foe
 			if threat.x == INF:
 				threat = foe.global_position
+	# Фронт встаёт ДО контакта: снимок чужих отрядов раз в FRONT_SCAN_SEC у
+	# центра волны (и сразу — по угрозе вплотную)
+	var scan_due: bool = clock - float(w.get("front_scan_t", -1.0e9)) >= FRONT_SCAN_SEC
+	if _OptE.horde_front and live.size() >= FRONT_MIN_SQUADS and (threat.x != INF or scan_due) and String(w.get("kind", "")) != _Raid.KIND_RAID:
+		w["front_scan_t"] = clock
+		var wc := Vector3.ZERO
+		for sid_c in live:
+			wc += (centres[sid_c] as Vector3)
+		wc /= float(live.size())
+		var fst: Dictionary = _Front.start(ai, live, threat if threat.x != INF else wc, {"label": "штурм %d" % wave})
+		if not fst.is_empty():
+			w["front"] = fst
+			w["threat"] = fst["c"]
+			w["calm"] = 0.0
+			fronts += 1
+			for sid_g in live:
+				var s_g: Dictionary = _sq[sid_g]
+				_set_pace(int(sid_g), ai, false, w)
+				s_g["mode"] = "fight"
+				s_g["goal"] = CENTRE_NONE
+				s_g["tgt"] = null
+			_Front.tick(ai, fst, live)
+			return
 	if threat.x != INF:
 		w["threat"] = threat
 		w["calm"] = 0.0
@@ -720,7 +767,10 @@ func _march(sid: int, s: Dictionary, ai: Node, w: Dictionary) -> void:
 	dir = dir.normalized() if dir.length() > 0.1 else Vector3(-1.0, 0.0, 0.0)
 	var n: int = int(w["n"])
 	var cols_max: int = _Spawn.ASSAULT_EVENT_GATE_COLS if i >= _gate_from else 99
-	var slots: Array = _block_slots(wp, dir, n, _Spawn.ASSAULT_EVENT_BLOCK_STEP, cols_max)
+	# С фронтом орды (horde_front) отряды на марше идут РЯДОМ, а не сплошным
+	# прямоугольником: шаг блока шире диаметра толпы
+	var step: float = _Spawn.ASSAULT_EVENT_BLOCK_STEP * (MARCH_STEP_K if _OptE.horde_front and cols_max == 99 else 1.0)
+	var slots: Array = _block_slots(wp, dir, n, step, cols_max)
 	var goal: Vector3 = GameManager.land_target(slots[int(s["i"]) % slots.size()])
 	s["goal"] = goal
 	s["c"] = CENTRE_NONE

@@ -91,12 +91,32 @@ static func front_wave_frac(spear: Unit) -> float:
 	_waves[key] = ep
 	return FIRST_WAVE_LETHAL if ep[2] % 2 == 0 else FIRST_WAVE_FRAC
 
+## ── ВЗАИМНЫЙ УДАР О КОПЬЯ (ТЗ 16.11.2026, письмо 11) ──────────────────────
+## Накопители по отряду копейщиков, без жребия: ch 0 — гибель всадника,
+## 1 — гибель копейщика, 2 — рана копейщика. Каждое касание добавляет rate;
+## перевалило за 1 — событие. Старт с 0.5: первое событие — на середине серии
+static var _clash: Dictionary = {}
+
+static func clash_roll(spear: Unit, ch: int, rate: float) -> bool:
+	var key: int = spear.squad_id if spear.squad_id > 0 else -spear.get_instance_id()
+	var a: Variant = _clash.get(key)
+	if a == null:
+		a = PackedFloat32Array([0.5, 0.5, 0.5])
+	var acc: PackedFloat32Array = a
+	acc[ch] += maxf(rate, 0.0)
+	var hit: bool = acc[ch] >= 1.0
+	if hit:
+		acc[ch] -= 1.0
+	_clash[key] = acc
+	return hit
+
 ## Стендам: сколько касаний пришлось на каждый сектор и последний профиль
 static var hits: PackedInt32Array = PackedInt32Array([0, 0, 0])
 static var last: Dictionary = {}
 
 static func reset_stats() -> void:
 	_waves.clear()
+	_clash.clear()
 	hits = PackedInt32Array([0, 0, 0])
 	last = {}
 

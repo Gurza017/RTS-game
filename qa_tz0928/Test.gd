@@ -170,6 +170,11 @@ func _a_inside() -> void:
 	verdict("A2 угол карты: обе оси (угол в стволах — %s, вынесен на проходимое рядом)" % str(c2_bad), a2_ok,
 		"%.1f, %.1f (угол %.1f, %.1f)" % [q2.x, q2.z, c2.x, c2.z])
 	var p3 := Vector3(10.0, 0.0, -20.0)
+	# «Точка в поле» ищется по свойству: после русла S-дугой (13.11) прежняя — вода
+	for _k in range(12):
+		if GameManager.is_passable(p3.x, p3.z) and not GameManager.nav_pocket(p3.x, p3.z):
+			break
+		p3.x -= 10.0
 	verdict("A3 точка в поле не трогается", GameManager.squad_inside(p3, 5.0) == p3)
 	GameManager.world_bounds_enabled = false
 	verdict("A4 границы сняты — точка как есть", GameManager.squad_inside(p, 5.0) == p)
@@ -255,6 +260,10 @@ func _b_ai_edge() -> void:
 	verdict("B3 на месте: строй глубиной %.1f м, самый южный z %.1f (кромка %.1f)" % [bb2.y, zmax, lz],
 		bb2.y >= 1.2 and zmax < lz - 1.0)
 	# Строй по местам — _posts_intact не переиздаёт приказ каждый такт
+	# Очередь раздачи прошлого вызова пуста: недорозданный план честно считается
+	# «не розданным» (ai_plan_lost_reissue) и переиздал бы приказ
+	ai._order_queue.clear()
+	ai._order_at = 0
 	sq["issued"] = true
 	var before: Array = []
 	for u in men:

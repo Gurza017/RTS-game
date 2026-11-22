@@ -47,6 +47,8 @@ var _oi_last := 0
 var _oi_max := 0
 
 func _ready() -> void:
+	# Стенд стережёт ПРЕЖНИЙ штаб орды; простой штаб (ТЗ 21.11.2026) — qa_horde_simple
+	preload("res://scripts/perf_config.gd").horde_hq_simple = false
 	for a in OS.get_cmdline_user_args():
 		if String(a).begins_with("only="):
 			_only = String(a).substr(5)

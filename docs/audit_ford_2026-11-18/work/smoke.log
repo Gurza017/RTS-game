@@ -1,0 +1,4 @@
+Godot Engine v4.7.1.stable.mono.official.a13da4feb - https://godotengine.org
+
+[КРАСНЫЙ ИИ] сценарий: Классика (classic), выбор: вне меню
+[ТЯЖЁЛЫЙ КАДР] t=1 кадр 77 мс: физика 6.8 (тактов 1), _process 69.7, отрисовка и прочее 0.9 | goblin_ai 68.2, go_prune 67.2, gm_physics 2.2, тик:отряды(сетка,коридоры,коробки,радары) 1.5, gm_process 0.8, go_guards 0.5 | приказов 0, сканов 0, A* 0 | бойцов в тике 205

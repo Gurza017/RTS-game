@@ -115,6 +115,8 @@ var turns: int = 0
 var side_pushes: int = 0
 
 # ─────────────────────────────────────────────────────────────────────────────
+## Расправление сжатой гармошкой коробки без сноса, доля шага рядов в секунду
+const BOX_CMP_RELAX := 0.05
 func sweep() -> void:
 	if not _Opt.box_front:
 		if not boxes.is_empty():
@@ -404,9 +406,21 @@ func _advance(sid: int, b: Dictionary, now: int) -> void:
 	var half_w: float = float(cols - 1) * gap * 0.5 + 0.3
 	var standoff: float = b["standoff"]
 	var dt: float = float(SWEEP_MS) * 0.001
-	var step: float = float(b["speed"]) * dt
+	# Срыв в рывок/ярость (ТЗ 18.11.2026, письмо 12): скорость грани снималась раз,
+	# при создании коробки, — рывок до неё не доходил, отряд шёл к врагу шагом
+	var spd: float = float(b["speed"])
+	if _Opt.wall_charge_am:
+		for m0 in units:
+			if m0 != null and is_instance_valid(m0) and not (m0 as Unit).is_dead():
+				if m0.has_method("rage_active") and bool(m0.call("rage_active")):
+					spd = maxf(spd, (m0 as Unit)._effective_speed() * 0.9)
+				break
+	var step: float = spd * dt
 	# ── ОТСТАВАНИЕ ЛЮДЕЙ ОТ СВОИХ МЕСТ ───────────────────────────────────────
 	var lags: Array = []
+	# Впереди места — для сноса назад (push_nodes): грань пятится, только пока
+	# люди за ней поспевают
+	var leads: Array = []
 	for m in units:
 		var u: Unit = m
 		var g: Vector3 = u._box_goal
@@ -424,7 +438,9 @@ func _advance(sid: int, b: Dictionary, now: int) -> void:
 		var l_al: float = minf(lx * course.x + lz * course.z, 0.0)
 		var l_sd: float = lx * side.x + lz * side.z
 		lags.append(sqrt(l_al * l_al + l_sd * l_sd))
+		leads.append(maxf(lx * course.x + lz * course.z, 0.0))
 	lags.sort()
+	leads.sort()
 	# 80-й перцентиль, а не медиана: передний ряд в контакте прижат к чужим
 	# телам («упёрся — дерись», шагнуть он не может), и по медиане коробка
 	# уезжала бы, оставляя его позади (qa_box_front B: 90 % — 8 м)
@@ -487,8 +503,30 @@ func _advance(sid: int, b: Dictionary, now: int) -> void:
 	# сторона доступает за ней. Якорь и дом едут с гранью (поводок погони
 	# меряется от них — отступление не должно в него упираться)
 	var drift: Variant = b.get("drift")
+	var drift_wait: bool = drift != null and _Opt.push_nodes and not leads.is_empty() \
+			and float(leads[int(float(leads.size()) * 0.8)]) > LAG_MAX
+	# ── ГАРМОШКА КОРОБКИ (ТЗ 14.11.2026, push_nodes) ──────────────────────
+	# Под сносом грань F отступает, а тыл стоит: шаг рядов вглубь (cmp)
+	# сжимается до GameManager.PUSH_CMP_MIN строевого, и только потом
+	# пятится вся коробка. Без сноса строй медленно расправляется обратно
+	if _Opt.push_nodes:
+		var cmp0: float = float(b.get("cmp", 1.0))
+		var rows_c := 0
+		for rr0 in (b["row"] as PackedInt32Array):
+			rows_c = maxi(rows_c, rr0 + 1)
+		var span: float = float(maxi(rows_c - 1, 0)) * gap
+		if drift != null and span > 0.01 and not drift_wait:
+			var dm0: float = (drift as Vector2).length() * dt
+			b["cmp"] = maxf(GameManager.PUSH_CMP_MIN, cmp0 - dm0 / span)
+		elif drift == null and cmp0 < 1.0:
+			b["cmp"] = minf(1.0, cmp0 + BOX_CMP_RELAX * dt)
 	if drift != null:
 		var dv: Vector2 = drift
+		# Под узлами свалки грань не уходит от своих людей: передние в контакте
+		# отходят медленнее грани, и без ожидания коробка вытягивалась вдвое
+		# (qa_box_front A4 0.9 → 2.2). Ждёт по 80-му перцентилю «впереди места»
+		if drift_wait:
+			dv = Vector2.ZERO
 		var Fd: Vector3 = F + Vector3(dv.x * dt, 0.0, dv.y * dt)
 		var dmv: Vector3 = Fd - F
 		b["anchor"] = (b["anchor"] as Vector3) + dmv
@@ -747,7 +785,9 @@ func _write_goals(b: Dictionary) -> void:
 	for r in row:
 		rows_n = maxi(rows_n, r + 1)
 	var hw: float = float(cols - 1) * gap * 0.5
-	var depth: float = float(maxi(rows_n - 1, 0)) * gap
+	# Гармошка узлов свалки (push_nodes): шаг рядов вглубь сжат до доли cmp
+	var rgap: float = gap * float(b.get("cmp", 1.0))
+	var depth: float = float(maxi(rows_n - 1, 0)) * rgap
 	var each := false
 	if GameManager.world_bounds_enabled:
 		for q in [Vector2(0.0, 0.0), Vector2(-hw, 0.0), Vector2(hw, 0.0),
@@ -763,7 +803,7 @@ func _write_goals(b: Dictionary) -> void:
 		if m == null or not is_instance_valid(m):
 			continue
 		var u: Unit = m
-		var g: Vector3 = F + side * ((float(col[i]) - mid) * gap) - course * (float(row[i]) * gap)
+		var g: Vector3 = F + side * ((float(col[i]) - mid) * gap) - course * (float(row[i]) * rgap)
 		if each and not GameManager.is_passable(g.x, g.z):
 			g = Vector3.INF
 		u.box_set(g, row[i], moving)

@@ -213,9 +213,20 @@ func _build_load_page(vbox: VBoxContainer) -> void:
 	err_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	err_lbl.custom_minimum_size = Vector2(440, 0)
 
+	# ТЗ 21.11.2026 (п. 10): автосохранение и ВСЕ ручные сохранения, свежие
+	# первыми, в прокрутке — окно не растёт от их числа
 	var slots: Array = [_SaveLoad.AUTOSAVE_SLOT]
-	for i in range(_SaveLoad.SLOT_COUNT):
-		slots.append(i + 1)
+	slots.append_array(_SaveLoad.list_saves())
+	var scroll := ScrollContainer.new()
+	scroll.name = "LoadList"
+	scroll.custom_minimum_size = Vector2(456, 6 * 44)
+	scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 4)
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	vbox.add_child(scroll)
 	for s in slots:
 		var slot: int = int(s)
 		var has: bool = _SaveLoad.has_save(slot)
@@ -225,9 +236,11 @@ func _build_load_page(vbox: VBoxContainer) -> void:
 		btn.custom_minimum_size = Vector2(440, 40)
 		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		btn.focus_mode = Control.FOCUS_NONE
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.disabled = not has
 		_MUI.style_button(btn, "steel", 14)
-		vbox.add_child(btn)
+		rows.add_child(btn)
 		if not has:
 			continue
 		btn.pressed.connect(func():

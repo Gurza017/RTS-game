@@ -67,7 +67,18 @@ func _build_visual() -> void:
 func _needs_tick() -> bool:
 	return true
 
+## Часы подсистемы для телеметрии партии (perf_config.sys_meter, аудит 17.11.2026):
+## выключено — одна проверка bool; тело такта — _process_body
+const _OptSys := preload("res://scripts/perf_config.gd")
 func _process(delta: float) -> void:
+	if not _OptSys.sys_meter:
+		_process_body(delta)
+		return
+	var _sys_t: int = Time.get_ticks_usec()
+	_process_body(delta)
+	_OptSys.sys_add("house", Time.get_ticks_usec() - _sys_t)
+
+func _process_body(delta: float) -> void:
 	super._process(delta)
 	_food_timer += delta
 	if _food_timer >= _UCfg.HOUSE_FOOD_INTERVAL:

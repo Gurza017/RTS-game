@@ -472,7 +472,8 @@ func _d_clock_invariance() -> void:
 const WALL_CLOCK_OK := ["AudioManager.gd", "Autosave.gd", "HUD.gd", "SelectionManager.gd",
 	"TelemetryLogger.gd", "LoadingScreen.gd",
 	"Ballista.gd",    # дроссель перерисовки кольца перезарядки — картинка, не срок (05.11)
-	"DevSandbox.gd"]  # уборка тел в песочнице разработчика — инструмент, не партия (02.11)
+	"DevSandbox.gd",  # уборка тел в песочнице разработчика — инструмент, не партия (02.11)
+	"FloatMarkers.gd", "TutorialTips.gd", "FormationPreview.gd"]  # дроссель значков, подсказки, вспышка разметки — интерфейс (21.11)
 func _wall_clock_hits(dir: String) -> Array:
 	var out: Array = []
 	var d := DirAccess.open(dir)

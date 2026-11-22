@@ -89,10 +89,7 @@ func _ready() -> void:
 	_scatter = _UStats.stat("catapult", "scatter", _scatter)
 	display_name = "Катапульта"
 	super._ready()
-	_Art.attach(self, "catapult",
-		{"idle": "IdleWithStone", "walk": "MoveWithStone", "attack": "FireStone",
-			"empty": "Idle", "load": "LoadStone"},
-		["attack", "load"], PIXEL_SIZE)
+	_Art.attach(self, "catapult", _Art.SETS["catapult"][0], _Art.SETS["catapult"][1], PIXEL_SIZE)
 
 ## Обзор пехотинца, а не орудия на 34 м (ТЗ 09.11.2026, согласовано): дальше
 ## катапульта бьёт только туда, что видят другие
@@ -105,6 +102,9 @@ func _damage_on_strike() -> bool:
 
 func pursues_target() -> bool:
 	return false
+
+func ranged_kind() -> bool:
+	return true
 
 func holds_ground_on_aggro() -> bool:
 	return true
@@ -123,6 +123,10 @@ func march_clock_due() -> float:
 ## Желанная добыча конницы: беззащитна вблизи
 func cav_target_weight() -> float:
 	return 2.5
+
+## Стоит намертво: не толкается и не сносится (ТЗ 13.11.2026, Unit.is_anchored)
+func is_anchored() -> bool:
+	return true
 
 # ── ГАБАРИТ ─────────────────────────────────────────────────────────────────
 func sep_radius() -> float:
@@ -187,9 +191,12 @@ func _update_sprite_flip() -> void:
 		var af: float = screen_angle(_want_dir())
 		if not is_nan(af):
 			var cx: float = cos(af)
-			if _flip_h_state and cx < -FLIP_DEADZONE:
+			# ТЗ 16.11.2026 «катапульты едут задом наперёд»: взведённая ложка
+			# на листе СЛЕВА — это корма, передок рамы справа. Зеркало — когда
+			# ход или цель СЛЕВА (было наоборот)
+			if _flip_h_state and cx > FLIP_DEADZONE:
 				_flip_h_state = false
-			elif not _flip_h_state and cx > FLIP_DEADZONE:
+			elif not _flip_h_state and cx < -FLIP_DEADZONE:
 				_flip_h_state = true
 		_turn_cur = NAN
 		_turn_goal = NAN

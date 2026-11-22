@@ -26,6 +26,10 @@ var _fail := 0
 var _log: Array = []
 
 func _ready() -> void:
+	# Стенд стережёт ПРЕЖНИЙ штаб орды; простой штаб (ТЗ 21.11.2026) — qa_horde_simple
+	preload("res://scripts/perf_config.gd").horde_hq_simple = false
+	# Стенд стережёт план штаба ArmyHQ; фронт орды (ТЗ 20.11.2026) берёт волну от 3 отрядов на себя — qa_horde_front
+	preload("res://scripts/perf_config.gd").horde_front = false
 	call_deferred("_run")
 	get_tree().create_timer(600.0).timeout.connect(func():
 		print("  СТОРОЖ: стенд не завершился за 600 с")

@@ -122,7 +122,18 @@ func stage(plan: Array, target_pos: Vector3, wave_c: Vector3) -> void:
 	shift.y = 0.0
 	var all_in := true
 	var ech: bool = _OptRM.red_echelons and plan.size() >= _Spawn.ECHELON_MIN_SQUADS
-	if ech:
+	# Блок волны (ТЗ 20.11.2026, red_front_block): на привале — кирпич вокруг
+	# точки привала лицом по ходу этапа; эшелоны и сдвиг плана не нужны
+	var blk: bool = _OptRM.red_front_block and ai.front != null
+	if blk:
+		var ld: Vector3 = p - leg_from
+		ld.y = 0.0
+		if ld.length() < 1.0:
+			ld = p - wave_c
+			ld.y = 0.0
+		ai.front.layout(plan, p, ld)
+		ech = true
+	elif ech:
 		_echelon_targets(plan, p)
 	for e in plan:
 		var t: Vector3 = e[1] if ech else GameManager.land_target((e[1] as Vector3) + shift)

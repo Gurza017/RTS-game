@@ -270,7 +270,18 @@ func live_count(sheet: int) -> int:
 			n += 1
 	return n
 
+## Часы подсистемы для телеметрии партии (perf_config.sys_meter, аудит 17.11.2026):
+## выключено — одна проверка bool; тело такта — _process_body
+const _OptSys := preload("res://scripts/perf_config.gd")
 func _process(delta: float) -> void:
+	if not _OptSys.sys_meter:
+		_process_body(delta)
+		return
+	var _sys_t: int = Time.get_ticks_usec()
+	_process_body(delta)
+	_OptSys.sys_add("ground_fx", Time.get_ticks_usec() - _sys_t)
+
+func _process_body(delta: float) -> void:
 	var now: float = _clock()
 	for s in _sheets:
 		(s as Sheet).mat.set_shader_parameter("now", now)
@@ -433,6 +444,9 @@ func _probe(m, n: int, fac: int, cam: Camera3D) -> bool:
 			p = float(DUST_P[KICK_WALK]) * clampf(float(n) / 30.0, CROWD_SCALE_MIN, CROWD_SCALE_MAX)
 	else:
 		p = float(DUST_P[mini(kick, DUST_P.size() - 1)])
+	# Конница набирает ход — пыль гуще вместе со скоростью (ТЗ 18.11.2026)
+	if u.charge_range > 0.0:
+		p *= u.dust_gain()
 	if _rng.randf() >= minf(p * dust_amount, 0.95):
 		return false
 	var dp: Vector3 = u.draw_position()
@@ -473,6 +487,11 @@ func _dust_at(u: Unit, p: Vector3, kick: int) -> void:
 		life *= 1.4
 	elif u._nav_clear >= 2.0:
 		size *= 1.3            # конница — крупнее пехоты
+	if u.charge_range > 0.0:
+		# …и облачко растёт вместе с набором скорости, а не взрывается на старте
+		var dg: float = u.dust_gain()
+		size *= 0.55 + 0.45 * dg
+		alpha *= 0.5 + 0.5 * dg
 	match kick:
 		KICK_WALK:
 			size *= 0.85

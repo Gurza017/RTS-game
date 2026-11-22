@@ -143,7 +143,13 @@ func _run() -> void:
 		if String((r2 as Dictionary)["id"]).begins_with("come_on"):
 			come_on += 1
 			come_files[String((r2 as Dictionary)["file"])] = true
-	verdict("A5 три «Come on!» — куски ОДНОГО файла", come_on == 3 and come_files.size() == 1)
+	# ТЗ 20.11.2026: исходный файл нарезан — три «Come on!» лежат ТРЕМЯ файлами
+	# и играются целиком (куска from/to у них нет)
+	var no_clip := true
+	for r3 in pool:
+		if String((r3 as Dictionary)["id"]).begins_with("come_on") and ((r3 as Dictionary).has("from") or (r3 as Dictionary).has("to")):
+			no_clip = false
+	verdict("A5 три «Come on!» — три отдельных файла, без кусков from/to", come_on == 3 and come_files.size() == 3 and no_clip)
 	# Без повтора подряд и все пять встречаются
 	# Выбор — по пулу события: у массового марша «Come on» ×3, «Go» и
 	# «Forward, march» (ТЗ 24.10.2026: «Hold the line» на марш не звучит),
@@ -182,23 +188,21 @@ func _run() -> void:
 	verdict("A9 реплика приказа пошла (voice_last = событие, reply_last_id — фраза пула)",
 		played and AudioManager.voice_last == "mass_march" and AudioManager.reply_last_id != "",
 		"событие %s, фраза %s" % [AudioManager.voice_last, AudioManager.reply_last_id])
-	# Прямой кусок: играем come_on_1 и ждём его конца
+	# Нарезанная фраза (ТЗ 20.11.2026): come_on_1 целиком — одна интонация
 	v.stop()
 	var idx: int = AudioManager._voice_pool.find(v)
 	v.stream = load(String(clip["file"]))
-	AudioManager._voice_clip_end[idx] = float(clip["to"])
-	v.play(float(clip["from"]))
+	AudioManager._voice_clip_end[idx] = 0.0
+	v.play(0.0)
 	await frames(3)
-	var pos0: float = v.get_playback_position()
-	verdict("A10 кусок стартует с таймкода from (%.2f с)" % float(clip["from"]),
-		v.playing and pos0 >= float(clip["from"]) - 0.05, "позиция %.2f" % pos0)
+	verdict("A10 фраза come_on_1 звучит", v.playing)
 	var t0 := Time.get_ticks_msec()
 	while v.playing and Time.get_ticks_msec() - t0 < 4000:
 		await get_tree().process_frame
 	var lived: float = float(Time.get_ticks_msec() - t0) * 0.001
-	var expect: float = float(clip["to"]) - float(clip["from"])
-	verdict("A11 кусок глохнет на таймкоде to (жил %.2f с при куске %.2f, файл 5.07)" % [lived, expect],
-		not v.playing and lived < expect + 0.6, "%.2f" % lived)
+	var flen: float = (v.stream as AudioStream).get_length()
+	verdict("A11 фраза — одна интонация (жил %.2f с, файл %.2f с ≤ 1.2)" % [lived, flen],
+		not v.playing and flen <= 1.2 and lived < flen + 0.6, "%.2f" % lived)
 
 	print("\n═════ B. МОЛОТОК СТРОИТЕЛЯ И ЩЕЛЧОК ЗДАНИЯ ═════")
 	# Площадка — у слушателя (он на пивоте камеры): хор и дрожание громкости

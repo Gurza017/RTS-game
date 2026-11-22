@@ -76,7 +76,9 @@ const EQ_TABS := [["state", "Состояние"], ["atk", "Атака"], ["forg
 ## всаднику песочницы — живому и новому)
 const CAV_FIELDS := ["charge_range", "charge_min_runup", "charge_trample_dist",
 	"charge_survive_frac", "charge_push_mult", "charge_run_dist", "charge_splash",
-	"charge_hit_cd", "charge_knockback", "charge_row2_knock", "charge_hit_limit"]
+	"charge_hit_cd", "charge_knockback", "charge_row2_knock", "charge_hit_limit",
+	"charge_penetration_power", "push_velocity_decay", "infantry_scatter_force",
+	"charge_wedge_depth"]
 const CAV_INT_FIELDS := ["charge_hit_limit", "charge_row_kill"]
 
 ## Общие числа рода: поле бойца -> ключ STATS
@@ -117,8 +119,9 @@ var _kind_btns: Array = []           # [Button, side, kind]
 var _arm_kind: String = ""
 var _arm_side: int = -1
 var _eat_rmb_release: bool = false
-var _attacker: int = SIDE_ENEMY      # 0 — игрок, 1 — противник, 2 — обе
-var _defender_stance: String = "defense"
+# ТЗ 18.11.2026: при входе — «Атакует игрок», стоящие — «Вольно»
+var _attacker: int = SIDE_PLAYER     # 0 — игрок, 1 — противник, 2 — обе
+var _defender_stance: String = "attack"
 var _right_faction: int = Constants.FACTION_ENEMY
 
 ## Выбранный отряд (ЛКМ по бойцу), 0 — нет
@@ -158,6 +161,15 @@ func setup(m: Node) -> void:
 		_defaults[p["id"]] = float((p["get"] as Callable).call())
 	_load_tuning()
 	_build_ui()
+	# ТЗ 18.11.2026 (четвёртое письмо): «Фаланга» изучена у обеих сторон сразу —
+	# копейщики в «Защите» стоят с опущенными копьями (проверка лобового удара
+	# конницы); снять — вкладка «Кузница» эквалайзера
+	for fac0 in [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY]:
+		for fid in DEFAULT_FORGE:
+			set_research(int(fac0), String(fid), true)
+	var sm0 = main.selection_manager
+	if sm0 != null and is_instance_valid(sm0):
+		sm0.free_control = true
 	_set_status("Песочница: кисть — иконка слева (игрок) или справа (противник), ПКМ по карте — поставить, ЛКМ — снять кисть / выбрать отряд")
 
 ## ИИ, перемирие, туман, автосохранение — прочь: на карте только то, что поставили
@@ -210,12 +222,17 @@ func _spot_score(x: float, z: float) -> float:
 	return worst
 
 func _exit_tree() -> void:
+	# Несохранённые правки ползунков — в файл ДО возврата статиков к конфигу
+	if _dirty and autosave:
+		save_tuning(true)
 	# Обычная партия песочных чисел не видит
 	for p in _params:
 		if _defaults.has(p["id"]):
 			(p["set"] as Callable).call(float(_defaults[p["id"]]))
 	GameManager.sandbox_pen.clear()
 	GameManager.truce_override = -1
+	# …а постоянные (кнопка «КОНФИГ») — видит: ставим их поверх конфига заново
+	_GameTuningSB.load_and_apply()
 
 # ═════════════════════════════════════════════════════════════════════════════
 # ПАРАМЕТРЫ ЭКВАЛАЙЗЕРА
@@ -328,6 +345,67 @@ func _build_params() -> void:
 	_static("mix_dist", "spearman", "Замес: вжимаются до, м", 0.4, 2.5, 0.05, Unit, "MIX_DIST")
 	_static("mix_rank", "spearman", "Замес: рядов врывается", 0.0, 3.0, 1.0, Unit, "MIX_MAX_RANK", "%.0f")
 	_static("mix_speed", "spearman", "Замес: скорость вжимания, ×", 0.1, 1.5, 0.05, Unit, "MIX_SPEED")
+	# ── КОПЬЯ ПРОТИВ КОННИЦЫ В ЛОБ (ТЗ 16.11.2026, письмо 11) — числа perf_config ──
+	_add("sp_ck", "spearman", "Копья в лоб: гибнет всадников, % (с «Приёмом копья» ×3)", 0.0, 60.0, 1.0,
+		func(): return _Opt.spear_counter_kill * 100.0,
+		func(v): _Opt.spear_counter_kill = v * 0.01, "%.0f")
+	_add("sp_cw", "spearman", "Копья в лоб: рана уцелевшему всаднику, % запаса", 0.0, 90.0, 1.0,
+		func(): return _Opt.spear_counter_wound * 100.0,
+		func(v): _Opt.spear_counter_wound = v * 0.01, "%.0f")
+	_add("sp_fk", "spearman", "Копья в лоб: убит копейщик, % касаний", 0.0, 100.0, 1.0,
+		func(): return _Opt.spear_front_kill * 100.0,
+		func(v): _Opt.spear_front_kill = v * 0.01, "%.0f")
+	_add("sp_fw", "spearman", "Копья в лоб: ранен и сбит копейщик, % касаний", 0.0, 100.0, 1.0,
+		func(): return _Opt.spear_front_wound * 100.0,
+		func(v): _Opt.spear_front_wound = v * 0.01, "%.0f")
+	_add("sp_fwf", "spearman", "Копья в лоб: рана копейщика, % запаса", 0.0, 95.0, 1.0,
+		func(): return _Opt.spear_front_wound_frac * 100.0,
+		func(v): _Opt.spear_front_wound_frac = v * 0.01, "%.0f")
+	_static("sp_wedge", "spearman", "Копья в лоб: вклинивание и прогиб фронта, м", 0.0, 3.0, 0.1, _Opt, "spear_wedge_m", "%.1f")
+	_static("sp_brace", "spearman", "Копья упёрты после остановки, с", 0.0, 5.0, 0.1, _Opt, "spear_brace_sec", "%.1f")
+	_static("tr_fall_r", "horseman", "Затаптывание: сбивает с ног у траектории, м от оси", 0.5, 2.5, 0.1, _Opt, "trample_fall_r", "%.1f")
+	_add("tr_side_kill", "horseman", "Затаптывание: гибнет под копытами, % сбитых", 0.0, 50.0, 1.0,
+		func(): return _Opt.trample_side_kill * 100.0,
+		func(v): _Opt.trample_side_kill = v * 0.01, "%.0f")
+	# ── Ударная волна всадника (ТЗ 17.11.2026, ночь, cav_shock)
+	_add("sh_kl", "horseman", "Удар: гибнет пехота, % задетых (разброс ±10)", 0.0, 100.0, 1.0,
+		func(): return _Opt.shock_kill_light * 100.0,
+		func(v): _Opt.shock_kill_light = v * 0.01, "%.0f")
+	_add("sh_ka", "horseman", "Удар: гибнут рыцари, % задетых (разброс ±5)", 0.0, 100.0, 1.0,
+		func(): return _Opt.shock_kill_armored * 100.0,
+		func(v): _Opt.shock_kill_armored = v * 0.01, "%.0f")
+	_add("sh_2nd", "horseman", "Удар: второй отряд за первым, % от гибели первого", 0.0, 100.0, 5.0,
+		func(): return _Opt.shock_second_k * 100.0,
+		func(v): _Opt.shock_second_k = v * 0.01, "%.0f")
+	_static("sh_r", "horseman", "Удар: радиус площадки вокруг тела под конём, м", 0.6, 2.5, 0.05, _Opt, "shock_splash_r", "%.2f")
+	_add("sh_hurt", "horseman", "Удар: рана уцелевшему, % запаса", 0.0, 90.0, 1.0,
+		func(): return _Opt.shock_hurt_frac * 100.0,
+		func(v): _Opt.shock_hurt_frac = v * 0.01, "%.0f")
+	_static("sh_stun", "horseman", "Удар: шок сбитого после подъёма, с", 0.0, 10.0, 0.1, _Opt, "shock_stun_sec", "%.1f")
+	_static("sh_slow", "horseman", "Сквозь чужие ряды: скорость, доля хода", 0.1, 1.0, 0.05, _Opt, "shock_slow_k", "%.2f")
+	# ТЗ 18.11.2026 (письмо 9): торможение тарана
+	_static("sh_inert", "horseman", "Таран: участок инерции от первого касания, м", 3.0, 20.0, 0.5, _Opt, "shock_inertia_m", "%.1f")
+	_static("sh_brk1", "horseman", "Таран: потеря скорости на первом отряде, доля", 0.0, 0.9, 0.05, _Opt, "shock_brake_first", "%.2f")
+	_static("sh_rech", "horseman", "Таран: новый разгон сам не раньше, с", 0.0, 30.0, 1.0, _Opt, "shock_recharge_sec", "%.0f")
+	# ── ТЗ 17.11.2026 (письмо 13): числа общие для всей конницы, ползунки — на
+	# обеих страницах (всадники и свиноконница)
+	for cp in [["horseman", "h"], ["goblin_rider", "g"]]:
+		var ck2: String = cp[0]
+		var px: String = cp[1]
+		_static(px + "_lance", ck2, "Копья вперёд до удара, с (0 — нет)", 0.0, 2.0, 0.1, _Opt, "charge_lance_sec", "%.1f")
+		_static(px + "_fist", ck2, "«Кулак»: сжатие полос к центру, × (1 — без сжатия)", 0.4, 1.0, 0.05, _Opt, "charge_fist_k", "%.2f")
+		_static(px + "_stun", ck2, "Ошеломление сбитого после подъёма, с", 0.0, 3.0, 0.1, _Opt, "stand_stun_sec", "%.1f")
+		_static(px + "_plow_spd", ck2, "Выход из свалки: скорость, доля хода", 0.2, 1.0, 0.05, _Opt, "plow_speed_k", "%.2f")
+		_add(px + "_plow_thr", ck2, "Выход из свалки: брошено и сбито, % тел", 0.0, 100.0, 1.0,
+			func(): return _Opt.plow_throw * 100.0,
+			func(v): _Opt.plow_throw = v * 0.01, "%.0f")
+		_add(px + "_plow_trm", ck2, "Выход из свалки: растоптано, % тел", 0.0, 100.0, 1.0,
+			func(): return _Opt.plow_trample * 100.0,
+			func(v): _Opt.plow_trample = v * 0.01, "%.0f")
+		_add(px + "_plow_dmg", ck2, "Выход из свалки: урон растоптанному, % запаса", 0.0, 100.0, 1.0,
+			func(): return _Opt.plow_dmg * 100.0,
+			func(v): _Opt.plow_dmg = v * 0.01, "%.0f")
+	_static("sp_yield", "spearman", "Уступает дорогу своим мечникам: шаг вбок, м", 0.0, 0.6, 0.02, _Opt, "van_yield_m", "%.2f")
 	# ── СВИНОБОСС ──────────────────────────────────────────────────────────────
 	_add_common("pig_boss", "bs", 20000.0, 400.0, 8.0)
 	_static("boss_sw_half", "pig_boss", "Удар: полуширина сектора, м", 0.5, 4.0, 0.1, _GobCfg, "BOSS_WEAPON_HALF_W", "%.1f")
@@ -414,6 +492,18 @@ func _build_cav_params(kind: String, pre: String) -> void:
 	_add(pre + "_limit", kind, "9б. Лимит раскиданных, чел.", 0.0, 6.0, 1.0,
 		func(): return _cav_get(kind, "charge_hit_limit"),
 		func(v): _cav_set(kind, "charge_hit_limit", round(v)), "%.0f")
+	_add(pre + "_pen", kind, "10. Импульс: сила пробития, тел", 0.0, 20.0, 0.5,
+		func(): return _cav_get(kind, "charge_penetration_power"),
+		func(v): _cav_set(kind, "charge_penetration_power", v), "%.1f")
+	_add(pre + "_decay", kind, "11. Инерция: остаток скорости за тело", 0.5, 1.0, 0.01,
+		func(): return _cav_get(kind, "push_velocity_decay"),
+		func(v): _cav_set(kind, "push_velocity_decay", v), "%.2f")
+	_add(pre + "_scatter", kind, "12. Сила отброса пехоты (разлёт, падение), ×", 0.0, 3.0, 0.1,
+		func(): return _cav_get(kind, "infantry_scatter_force"),
+		func(v): _cav_set(kind, "infantry_scatter_force", v), "%.1f")
+	_add(pre + "_wedge", kind, "13. Глубина вклинивания в строй, м (0 — насквозь)", 0.0, 10.0, 0.2,
+		func(): return _cav_get(kind, "charge_wedge_depth"),
+		func(v): _cav_set(kind, "charge_wedge_depth", v), "%.1f")
 
 func _tint_ch(c: String) -> float:
 	var t: Color = _GFX.dust_tint
@@ -499,12 +589,15 @@ func _default_count(kind: String) -> int:
 	return maxi(_UCfg.squad_size(kind), 1)
 
 func _cols(kind: String, n: int) -> int:
+	# Кирпич (ТЗ 18.11.2026): ширина подбирается под цельный прямоугольник
 	var c: Variant = _GobCfg.SQUAD_COLS.get(kind)
 	if c != null:
-		return mini(int(c), n)
+		return _SqFormSB.brick_cols(n, mini(int(c), n))
 	if kind == "spearman" or kind == "warrior" or kind == "swordsman":
-		return mini(maxi(int(ceil(float(n) / 4.0)), 1), n)
-	return mini(maxi(int(ceil(sqrt(float(n) * 2.0))), 1), n)
+		return _SqFormSB.brick_cols(n, mini(maxi(int(ceil(float(n) / 4.0)), 1), n))
+	return _SqFormSB.brick_cols(n, mini(maxi(int(ceil(sqrt(float(n) * 2.0))), 1), n))
+
+const _SqFormSB := preload("res://scripts/units/SquadFormation.gd")
 
 ## Лицом — к противоположной стороне арены
 func _front_for(side: int, at: Vector3) -> Vector3:
@@ -565,7 +658,9 @@ func _spawn_block(kind: String, fac: int, origin: Vector3, front: Vector3, n: in
 		var u: Unit = scene.instantiate()
 		u.faction = fac
 		main.world_add(u)
-		var lateral: float = (float(k % c) - float(c - 1) * 0.5) * sp
+		# Неполный последний ряд — по центру, а не от левого края
+		var in_row: int = mini(c, n - (k / c) * c)
+		var lateral: float = (float(k % c) - float(in_row - 1) * 0.5) * sp
 		var depth: float = float(k / c) * sp
 		var p: Vector3 = origin + side * lateral - f * depth
 		p = GameManager.land_target(Vector3(p.x, 0.0, p.z))
@@ -792,16 +887,21 @@ func scenario_forest_gap() -> void:
 					_gap_trees.append(main._world.get_child(main._world.get_child_count() - 1))
 				gap_planted += 1
 			z += GAP_TREE_STEP
-	var ours: Array = []
-	for dz in [-14.0, 0.0, 14.0]:
-		ours.append(spawn("spearman", SIDE_PLAYER, _land(center - right * 38.0 + fwd * dz), 0, right))
-	spawn("spearman", SIDE_ENEMY, _land(center + right * 40.0), 0, -right)
-	for sid in ours:
-		if int(sid) > 0:
-			set_mode(int(sid), MODE_AMOVE)
-	_attacker = SIDE_PLAYER
-	_sync_option("AttackerOption", 0)
-	_set_status("Сценарий: лесная щель в %d стволов — жмите СТАРТ, отряды идут Attack-Move через щель" % GAP_TREES)
+	# ТЗ 18.11.2026: кнопка сажает ТОЛЬКО щель — пехоту ставит сам игрок
+	if gap_with_troops:
+		var ours: Array = []
+		for dz in [-14.0, 0.0, 14.0]:
+			ours.append(spawn("spearman", SIDE_PLAYER, _land(center - right * 38.0 + fwd * dz), 0, right))
+		spawn("spearman", SIDE_ENEMY, _land(center + right * 40.0), 0, -right)
+		for sid in ours:
+			if int(sid) > 0:
+				set_mode(int(sid), MODE_AMOVE)
+		_attacker = SIDE_PLAYER
+		_sync_option("AttackerOption", 0)
+	_set_status("Лесная щель в %d стволов посажена — отряды ставьте сами (кисть слева/справа, ПКМ по карте)" % GAP_TREES)
+
+## Стендам: щель вместе с прежней расстановкой (три отряда копейщиков и заслон)
+var gap_with_troops: bool = false
 
 func _drop_gap_trees() -> void:
 	for t in _gap_trees:
@@ -816,16 +916,123 @@ func _land(p: Vector3) -> Vector3:
 # ═════════════════════════════════════════════════════════════════════════════
 # СОХРАНЕНИЕ КОНФИГА
 # ═════════════════════════════════════════════════════════════════════════════
-func save_tuning() -> void:
+## ── АВТОСОХРАНЕНИЕ И ПРЕСЕТЫ (ТЗ 16.11.2026) ───────────────────────────────
+## Прежде числа жили до выхода из песочницы, если не нажать «СОХРАНИТЬ
+## КОНФИГ»: вышел, не нажав, — настройка конницы пропала. Теперь любая правка
+## ползунка сама ложится в файл через AUTOSAVE_MS (и при выходе), а именованные
+## пресеты лежат рядом — user://sandbox_presets/<имя>.json, тот же формат
+const PRESET_DIR := "user://sandbox_presets"
+const AUTOSAVE_MS := 800
+var autosave: bool = true
+var autosaves: int = 0          # стендам
+var _dirty: bool = false
+var _save_due_ms: int = 0
+var _preset_opt: OptionButton = null
+var _preset_name: LineEdit = null
+
+func _touch() -> void:
+	_dirty = true
+	_save_due_ms = Time.get_ticks_msec() + AUTOSAVE_MS
+
+func _doc() -> Dictionary:
 	var vals := {}
 	for p in _params:
 		vals[p["id"]] = float((p["get"] as Callable).call())
-	var doc := {"saved_at": Time.get_datetime_string_from_system(false, true),
+	return {"saved_at": Time.get_datetime_string_from_system(false, true), "ver": TUNING_VER,
 		"values": vals, "cavalry": _cav.duplicate(true), "stats": _ovr.duplicate(true)}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(doc, "\t"))
-		f.close()
+
+## Запись через временный файл: оборванная запись не портит прежний конфиг
+func _write_json(path: String, doc: Dictionary) -> bool:
+	var tmp: String = path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(doc, "\t"))
+	f.close()
+	var abs_to: String = ProjectSettings.globalize_path(path)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(abs_to)
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), abs_to) == OK
+
+func _preset_path(pname: String) -> String:
+	return "%s/%s.json" % [PRESET_DIR, pname.validate_filename().strip_edges()]
+
+func preset_names() -> Array:
+	var out: Array = []
+	var d := DirAccess.open(PRESET_DIR)
+	if d == null:
+		return out
+	for fn in d.get_files():
+		if String(fn).ends_with(".json"):
+			out.append(String(fn).get_basename())
+	out.sort()
+	return out
+
+func save_preset(pname: String) -> bool:
+	pname = pname.validate_filename().strip_edges()
+	if pname == "":
+		_set_status("Пресет: введите имя")
+		return false
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PRESET_DIR))
+	var ok: bool = _write_json(_preset_path(pname), _doc())
+	_refresh_presets(pname)
+	_set_status("Пресет «%s» %s: %s" % [pname, "сохранён" if ok else "НЕ записан",
+		ProjectSettings.globalize_path(_preset_path(pname))])
+	return ok
+
+## Пресет ложится ПОВЕРХ значений конфига (а не поверх текущих): чего в
+## пресете нет, то возвращается к конфигу. Текущий конфиг песочницы тоже
+## становится этим пресетом
+func load_preset(pname: String) -> bool:
+	var path: String = _preset_path(pname)
+	if not FileAccess.file_exists(path):
+		_set_status("Пресет «%s» не найден" % pname)
+		return false
+	reset_defaults()
+	var n: int = _read_values(path)
+	_apply_cav_all()
+	_refresh_sliders()
+	_touch()
+	_set_status("Пресет «%s» загружен: параметров %d" % [pname, n])
+	return n > 0
+
+func _refresh_presets(pick: String = "") -> void:
+	if _preset_opt == null:
+		return
+	_preset_opt.clear()
+	var names: Array = preset_names()
+	for i in range(names.size()):
+		_preset_opt.add_item(String(names[i]))
+		if String(names[i]) == pick:
+			_preset_opt.select(i)
+
+func _build_preset_row() -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 4)
+	h.add_child(_label("Пресет:", 12))
+	_preset_name = LineEdit.new()
+	_preset_name.placeholder_text = "имя"
+	_preset_name.custom_minimum_size = Vector2(110, 24)
+	_preset_name.add_theme_font_size_override("font_size", 12)
+	h.add_child(_preset_name)
+	h.add_child(_btn("Сохранить", func(): save_preset(_preset_name.text), 0.0, 12))
+	_preset_opt = OptionButton.new()
+	_preset_opt.focus_mode = Control.FOCUS_NONE
+	_preset_opt.custom_minimum_size = Vector2(120, 24)
+	_preset_opt.add_theme_font_size_override("font_size", 12)
+	h.add_child(_preset_opt)
+	h.add_child(_btn("Загрузить", func():
+		if _preset_opt.selected >= 0:
+			load_preset(_preset_opt.get_item_text(_preset_opt.selected)), 0.0, 12))
+	_refresh_presets()
+	return h
+
+func save_tuning(quiet: bool = false) -> void:
+	var doc: Dictionary = _doc()
+	var wrote: bool = _write_json(SAVE_PATH, doc)
+	_dirty = false
+	if quiet:
+		autosaves += 1
 	# Копия строками конфигов — перенести в код без пересчёта
 	var lines: Array = []
 	lines.append("# Dev Sandbox, %s — значения эквалайзера строками конфигов" % doc["saved_at"])
@@ -848,25 +1055,87 @@ func save_tuning() -> void:
 	if t != null:
 		t.store_string("\n".join(PackedStringArray(lines)) + "\n")
 		t.close()
-	_set_status("Конфиг сохранён: %s и %s" % [ProjectSettings.globalize_path(SAVE_PATH),
-		ProjectSettings.globalize_path(SNIPPET_PATH)])
+	if not quiet:
+		_set_status("Конфиг %s: %s и %s" % ["сохранён" if wrote else "НЕ ЗАПИСАН",
+			ProjectSettings.globalize_path(SAVE_PATH), ProjectSettings.globalize_path(SNIPPET_PATH)])
+
+## ── «СОХРАНИТЬ»: числа эквалайзера — всем бойцам на карте сейчас ───────────
+## Ползунки пишут в живых бойцов и сами; кнопка — явное «применить всё» (после
+## загрузки пресета, СБРОСа или сомнений) плюс запись файла песочницы
+var applies: int = 0
+func apply_now() -> void:
+	var n := 0
+	for u in get_tree().get_nodes_in_group("all_units"):
+		if not is_instance_valid(u) or not (u is Unit) or (u as Unit).is_dead():
+			continue
+		_apply_cav(u as Unit)
+		_apply_ovr(u as Unit)
+		n += 1
+	save_tuning(true)
+	applies += 1
+	_set_status("СОХРАНЕНО: настройки применены к %d бойцам на карте — перезапускать бой не нужно" % n)
+
+## ── «КОНФИГ»: текущие числа — в постоянные настройки игры ──────────────────
+## user://game_tuning.json читает обычная партия при старте (GameTuning)
+var global_saves: int = 0
+func save_global() -> bool:
+	var st := {}
+	for s in _statics:
+		var owner: Variant = s[0]
+		if owner is Script and (owner as Script).resource_path != "":
+			st["%s::%s" % [(owner as Script).resource_path, String(s[1])]] = (owner as Object).get(String(s[1]))
+	var doc := {"saved_at": Time.get_datetime_string_from_system(false, true),
+		"statics": st, "cavalry": _cav.duplicate(true), "stats": _ovr.duplicate(true),
+		"pen": GameManager.sandbox_pen.duplicate(true)}
+	var ok: bool = _GameTuningSB.write(doc)
+	save_tuning(true)
+	global_saves += 1
+	_set_status("КОНФИГ %s: %d ручек и %d родов — в настройки игры (%s). Вернуть заводские — удалить файл" % [
+		"записан" if ok else "НЕ ЗАПИСАН", st.size(), _cav.size() + _ovr.size(),
+		ProjectSettings.globalize_path(_GameTuningSB.PATH)])
+	return ok
+
+const _GameTuningSB := preload("res://scripts/GameTuning.gd")
+
+## Что изучено в кузнице песочницы с порога (обе стороны)
+const DEFAULT_FORGE := ["spearman_1d"]
+## Версия файла настроек: 2 — окно разгона 6 м и шок 6 с (ТЗ 18.11.2026)
+const TUNING_VER := 2
 
 func _load_tuning() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	_read_values(SAVE_PATH)
+
+## Значения из файла — в параметры (через те же сеттеры, что у ползунков).
+## Число вне шкалы ползунка зажимается; не число — пропускается
+func _read_values(path: String) -> int:
+	if not FileAccess.file_exists(path):
+		return 0
+	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
-		return
+		return 0
 	var d: Variant = JSON.parse_string(f.get_as_text())
 	f.close()
 	if typeof(d) != TYPE_DICTIONARY:
-		return
+		return 0
+	var n := 0
 	var vals: Variant = (d as Dictionary).get("values")
+	# Файл до ТЗ 18.11.2026 хранит прежние рубеж разгона (14 м) и шок (2.5 с) —
+	# они перебили бы новые умолчания (6 м и 6 с); из старого файла не берём
+	var old: bool = int((d as Dictionary).get("ver", 1)) < TUNING_VER
 	if typeof(vals) == TYPE_DICTIONARY:
 		for id in vals:
+			if old and (String(id).ends_with("cav_range") or String(id).ends_with("_stun")):
+				continue
 			var p: Variant = _param_by_id.get(String(id))
-			if p != null:
-				((p as Dictionary)["set"] as Callable).call(float(vals[id]))
+			var tv: int = typeof(vals[id])
+			if p == null or (tv != TYPE_FLOAT and tv != TYPE_INT):
+				continue
+			var x: float = float(vals[id])
+			if is_nan(x) or is_inf(x):
+				continue
+			((p as Dictionary)["set"] as Callable).call(x)
+			n += 1
+	return n
 
 func reset_defaults() -> void:
 	_cav.clear()
@@ -878,6 +1147,7 @@ func reset_defaults() -> void:
 	GameManager.sandbox_pen.clear()
 	_apply_cav_all()
 	_refresh_sliders()
+	_touch()
 	_set_status("Эквалайзер: значения конфигов")
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -996,6 +1266,8 @@ func _title(kind: String) -> String:
 
 func _process(_delta: float) -> void:
 	_shuttle_process(_delta)
+	if _dirty and autosave and Time.get_ticks_msec() >= _save_due_ms:
+		save_tuning(true)
 	if _wipe_corpses_at > 0 and Time.get_ticks_msec() >= _wipe_corpses_at:
 		_wipe_corpses_at = -1
 		_wipe_corpses()
@@ -1172,7 +1444,28 @@ func _build_top(root: Control) -> void:
 	rs.name = "ResetButton"
 	h.add_child(rs)
 	h.add_child(_btn("ОЧИСТИТЬ", clear_all, 80))
-	h.add_child(_btn("СОХРАНИТЬ КОНФИГ", save_tuning, 140))
+	# ТЗ 18.11.2026 (пятое письмо): жёлтая «СОХРАНИТЬ» — числа эквалайзера сразу
+	# всем бойцам на карте (и в файл песочницы); «КОНФИГ» — в настройки игры
+	var sv := _btn("СОХРАНИТЬ", apply_now, 110)
+	sv.name = "SaveButton"
+	var ysb := StyleBoxFlat.new()
+	ysb.bg_color = Color(1.0, 0.84, 0.1)
+	ysb.set_corner_radius_all(4)
+	var ysb_h: StyleBoxFlat = ysb.duplicate()
+	ysb_h.bg_color = Color(1.0, 0.92, 0.35)
+	var ysb_p: StyleBoxFlat = ysb.duplicate()
+	ysb_p.bg_color = Color(0.85, 0.68, 0.05)
+	sv.add_theme_stylebox_override("normal", ysb)
+	sv.add_theme_stylebox_override("hover", ysb_h)
+	sv.add_theme_stylebox_override("pressed", ysb_p)
+	for cn in ["font_color", "font_hover_color", "font_pressed_color"]:
+		sv.add_theme_color_override(cn, Color(0.08, 0.06, 0.02))
+	sv.tooltip_text = "Применить числа эквалайзера ко всем бойцам на карте прямо сейчас и запомнить для песочницы"
+	h.add_child(sv)
+	var cfgb := _btn("КОНФИГ", save_global, 80)
+	cfgb.name = "ConfigButton"
+	cfgb.tooltip_text = "Записать текущие числа в постоянные настройки игры: обычная партия будет идти на них"
+	h.add_child(cfgb)
 	h.add_child(_btn("Эквалайзер", func(): _eq_panel.visible = not _eq_panel.visible, 90))
 	h.add_child(_btn("Конница vs пехота", scenario_cav_vs_infantry, 140))
 	h.add_child(_btn("Лесная щель", scenario_forest_gap, 100))
@@ -1195,6 +1488,7 @@ func _build_top(root: Control) -> void:
 	ds.add_theme_font_size_override("font_size", 12)
 	ds.add_item("Защита (держат строй)")
 	ds.add_item("Вольно")
+	ds.select(0 if _defender_stance == "defense" else 1)
 	ds.item_selected.connect(func(i: int): _defender_stance = "defense" if i == 0 else "attack")
 	h2.add_child(ds)
 	h2.add_child(_label("  Противник:", 12))
@@ -1208,15 +1502,8 @@ func _build_top(root: Control) -> void:
 		_right_faction = int(RIGHT_FACTIONS[i][1])
 		_set_status("Противник справа: %s" % String(RIGHT_FACTIONS[i][0])))
 	h2.add_child(rf)
-	h2.add_child(_btn("Армия игрока ×20", func(): spawn_army(SIDE_PLAYER), 0.0, 12))
-	h2.add_child(_btn("Армия противника ×20", func(): spawn_army(SIDE_ENEMY), 0.0, 12))
-	var ce := CheckBox.new()
-	ce.name = "CtlEnemy"
-	ce.text = "Управлять противником"
-	ce.focus_mode = Control.FOCUS_NONE
-	ce.add_theme_font_size_override("font_size", 12)
-	ce.toggled.connect(func(x: bool): set_ctl_enemy(x))
-	h2.add_child(ce)
+	# ТЗ 18.11.2026: кнопки «Армия ×20» и тумблер «Управлять противником» сняты —
+	# обе стороны выделяются и получают приказы обычным вводом (free_control)
 	_status = _label("", 12)
 	_status.add_theme_color_override("font_color", Color(0.85, 0.95, 0.8))
 	h2.add_child(_status)
@@ -1330,6 +1617,7 @@ func _build_eq(root: Control) -> void:
 	_eq_sel_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.55))
 	_eq_sel_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(_eq_sel_label)
+	h.add_child(_build_preset_row())
 	h.add_child(_btn("По умолчанию", reset_defaults, 0.0, 12))
 	for k in EQ_KINDS:
 		var kind2: String = String(k[0])
@@ -1493,6 +1781,7 @@ func _refresh_sel_label() -> void:
 func _on_slider(pid: String, x: float) -> void:
 	var p: Dictionary = _param_by_id[pid]
 	(p["set"] as Callable).call(x)
+	_touch()
 	var e: Array = _sliders[pid]
 	(e[1] as Label).text = String(p["fmt"]) % x
 

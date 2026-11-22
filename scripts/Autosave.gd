@@ -111,6 +111,8 @@ func trigger() -> String:
 	state = {}
 	load("res://scripts/BlackBox.gd").mark("autosave_encoded %d KB" % (bytes.size() >> 10))
 	last_capture_usec = Time.get_ticks_usec() - t0
+	var _pc := load("res://scripts/perf_config.gd")
+	if _pc.sys_meter: _pc.sys_add("autosave_capture", last_capture_usec)
 	_write_started_ms = Time.get_ticks_msec()
 	_thread = Thread.new()
 	var err: int = _thread.start(_worker.bind(bytes))

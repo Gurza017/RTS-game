@@ -19,6 +19,9 @@ render_mode unshaded, cull_disabled;
 uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap;
 uniform vec4 modulate : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform float alpha_scissor : hint_range(0.0, 1.0) = 0.5;
+// Обесцвечивание до серого (0 — как есть, 1 — строго серый): валуны правого
+// берега (ТЗ 13.11.2026, ночь) — modulate умеет только тонировать
+uniform float desaturate : hint_range(0.0, 1.0) = 0.0;
 // Спрайт-шит: текстуры деревьев/кустов — ГОРИЗОНТАЛЬНЫЕ ленты кадров
 // (Tree1 = 6 кадров, кусты = 8 и т.д.). Рисуем ОДИН кадр и листаем по TIME.
 // Без этого на квад ложился весь шит целиком — «забор из деревьев».
@@ -174,7 +177,9 @@ void fragment() {
 			discard;
 		}
 	}
-	vec4 col = texture(albedo_tex, uv) * modulate;
+	vec4 col = texture(albedo_tex, uv);
+	col.rgb = mix(col.rgb, vec3(dot(col.rgb, vec3(0.299, 0.587, 0.114))), desaturate);
+	col *= modulate;
 	ALBEDO = col.rgb;
 	ALPHA = col.a;
 	// Scissor: пишем глубину, нет мерцания сортировки при перекрытии крон

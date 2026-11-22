@@ -114,7 +114,18 @@ func _ready() -> void:
 	far  = ORTHO_DISTANCE * 2.0 + 600.0
 	_update_position()
 
+## Часы подсистемы для телеметрии партии (perf_config.sys_meter, аудит 17.11.2026):
+## выключено — одна проверка bool; тело такта — _process_body
+const _OptSys := preload("res://scripts/perf_config.gd")
 func _process(delta: float) -> void:
+	if not _OptSys.sys_meter:
+		_process_body(delta)
+		return
+	var _sys_t: int = Time.get_ticks_usec()
+	_process_body(delta)
+	_OptSys.sys_add("camera", Time.get_ticks_usec() - _sys_t)
+
+func _process_body(delta: float) -> void:
 	var move := Vector2.ZERO
 
 	# КАМЕРА — ТОЛЬКО СТРЕЛКИ (ТЗ 10.10.2026, п. 1): A, S, C заняты командами

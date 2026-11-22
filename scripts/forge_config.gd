@@ -82,83 +82,83 @@ const UNITS := {
 	# bonus_hire_cost — доля цены в еде) и темп самой Кузницы (bonus_research_pct, все вкладки).
 	# Ряды 3-5 — глубокие исследования эндгейма (ТЗ 28.10.2026, блок 2): 60-90 с, не дольше полутора минут
 	"1a": {"icon": "icon_axe.png", "prereq": [], "link": [],
-		"name": "Лесопилка", "desc": "Рубка дерева быстрее на 15 %",
+		"name": "Лесопилка", "desc": "Сбор ресурсов быстрее на 15 %",
 		"cost_gold": 150.0, "cost_wood": 250.0, "cost_stone": 0.0, "research_time": 20.0,
 		"bonus_gather_wood": 0.15},
 	"1b": {"icon": "icon_drop.png", "prereq": [], "link": [],
-		"name": "Мясницкий нож", "desc": "Разделка мяса быстрее на 15 %",
+		"name": "Мясницкий нож", "desc": "Забой мяса быстрее на 15 %",
 		"cost_gold": 150.0, "cost_wood": 250.0, "cost_stone": 0.0, "research_time": 20.0,
 		"bonus_gather_food": 0.15},
 	"1c": {"icon": "icon_luck_horseshoe.png", "prereq": [], "link": [],
-		"name": "Крепкие лямки", "desc": "С грузом ходит быстрее на 10 %",
+		"name": "Крепкие лямки", "desc": "+10 % к скорости рабочего с грузом",
 		"cost_gold": 150.0, "cost_wood": 250.0, "cost_stone": 0.0, "research_time": 20.0,
 		"bonus_walk_loaded_pct": 0.1},
 	"1d": {"icon": "icon_might.png", "prereq": [], "link": [],
-		"name": "Артельный подряд", "desc": "Найм рабочих быстрее на 20 %",
+		"name": "Артельный подряд", "desc": "Время найма рабочего +20 %",
 		"cost_gold": 150.0, "cost_wood": 250.0, "cost_stone": 0.0, "research_time": 20.0,
 		"bonus_train": 0.2},
 	"2a": {"icon": "icon_hammer.png", "prereq": ["1a"], "link": [],
-		"name": "Каменоломня", "desc": "Добыча камня быстрее на 15 %",
+		"name": "Каменоломня", "desc": "Добыча ресурсов быстрее на 15 %",
 		"cost_gold": 260.0, "cost_wood": 400.0, "cost_stone": 100.0, "research_time": 32.0,
 		"bonus_gather_stone": 0.15},
 	"2b": {"icon": "icon_trader.png", "prereq": ["1b"], "link": [],
-		"name": "Заплечные корзины", "desc": "Добыча за один сбор +10 % (20 → 22), до множителя склада",
+		"name": "Заплечные корзины", "desc": "Увеличение сбора ресурсов +10 %",
 		"cost_gold": 260.0, "cost_wood": 400.0, "cost_stone": 100.0, "research_time": 32.0,
 		"bonus_carry_pct": 0.1},
 	"2c": {"icon": "icon_luck_horseshoe.png", "prereq": ["1c"], "link": [],
-		"name": "Торные тропы", "desc": "С грузом ещё +10 %, стройка быстрее на 15 %",
+		"name": "Торные тропы", "desc": "Скорость рабочего с грузом +10 %, скорость стройки +15 %",
 		"cost_gold": 260.0, "cost_wood": 400.0, "cost_stone": 100.0, "research_time": 32.0,
 		"bonus_walk_loaded_pct": 0.1, "bonus_build": 0.15},
 	"2d": {"icon": "icon_might.png", "prereq": ["1d"], "link": [],
-		"name": "Верстаки Крепости", "desc": "Найм рабочих быстрее ещё на 20 %",
+		"name": "Верстаки Крепости", "desc": "Найм рабочих +20 %",
 		"cost_gold": 260.0, "cost_wood": 400.0, "cost_stone": 100.0, "cost_food": 60.0, "research_time": 32.0,
 		"bonus_train": 0.2},
 	"3a": {"icon": "icon_gold.png", "prereq": ["2a"], "link": [],
-		"name": "Промывка породы", "desc": "Добыча золота быстрее на 15 %",
+		"name": "Промывка породы", "desc": "Добыча золота +15 %",
 		"cost_gold": 420.0, "cost_wood": 620.0, "cost_stone": 200.0, "research_time": 60.0,
 		"bonus_gather_gold": 0.15},
 	"3b": {"icon": "icon_drop.png", "prereq": ["2b"], "link": [],
-		"name": "Разделка туши", "desc": "Выход мяса с туши больше на 10 %: кусок за ходку 6 → 6.6",
+		"name": "Разделка туши", "desc": "Увеличение добычи мяса +10 %",
 		"cost_gold": 420.0, "cost_wood": 620.0, "cost_stone": 200.0, "research_time": 60.0,
 		"bonus_meat_pct": 0.1},
 	"3c": {"icon": "icon_trader.png", "prereq": ["2c"], "link": [],
-		"name": "Тачки", "desc": "Добыча за один сбор ещё +20 % (до 26), до множителя склада",
+		"name": "Тачки", "desc": "Увеличение добычи ресурсов +20 %",
 		"cost_gold": 420.0, "cost_wood": 620.0, "cost_stone": 200.0, "research_time": 60.0,
 		"bonus_carry_pct": 0.2},
 	"3d": {"icon": "icon_might.png", "prereq": ["2d"], "link": [],
-		"name": "Учёт и порядок", "desc": "Найм ещё +15 %, рабочий дешевле на 10 % мяса",
+		"name": "Учёт и порядок", "desc": "Найм рабочих +15 %, стоимость найма дешевле на 10 %",
 		"cost_gold": 420.0, "cost_wood": 620.0, "cost_stone": 200.0, "cost_food": 110.0, "research_time": 60.0,
 		"bonus_train": 0.15, "bonus_hire_cost": 0.1},
 	"4a": {"icon": "icon_gold.png", "prereq": ["3a"], "link": [],
-		"name": "Золотые лотки", "desc": "Добыча золота быстрее ещё на 20 %",
+		"name": "Золотые лотки", "desc": "Добыча золота +20 %",
 		"cost_gold": 800.0, "cost_wood": 1100.0, "cost_stone": 380.0, "research_time": 75.0,
 		"bonus_gather_gold": 0.2},
 	"4b": {"icon": "icon_drop.png", "prereq": ["3b"], "link": [],
-		"name": "Коптильня", "desc": "Выход мяса с туши больше ещё на 20 % (кусок до 7.8)",
+		"name": "Коптильня", "desc": "Разделка мяса увеличивается на 20 %",
 		"cost_gold": 800.0, "cost_wood": 1100.0, "cost_stone": 380.0, "research_time": 75.0,
 		"bonus_meat_pct": 0.2},
 	"4c": {"icon": "icon_luck_horseshoe.png", "prereq": ["3c"], "link": [],
-		"name": "Мощёные дороги", "desc": "С грузом ещё +10 %, стройка ещё +15 %",
+		"name": "Мощёные дороги", "desc": "Скорость рабочего с грузом +10 %, скорость стройки +15 %",
 		"cost_gold": 800.0, "cost_wood": 1100.0, "cost_stone": 380.0, "research_time": 75.0,
 		"bonus_walk_loaded_pct": 0.1, "bonus_build": 0.15},
 	"4d": {"icon": "icon_might.png", "prereq": ["3d"], "link": [],
-		"name": "Чертёжная", "desc": "Кузница исследует быстрее на 20 % (все вкладки)",
+		"name": "Чертёжная", "desc": "Скорость исследований +20 %",
 		"cost_gold": 800.0, "cost_wood": 1100.0, "cost_stone": 380.0, "cost_food": 220.0, "research_time": 75.0,
 		"bonus_research_pct": 0.2},
 	"5a": {"icon": "icon_axe.png", "prereq": ["4a"], "link": [],
-		"name": "Вековой лес", "desc": "Рубка дерева быстрее ещё на 20 %",
+		"name": "Вековой лес", "desc": "Рубка дерева +20 %",
 		"cost_gold": 1200.0, "cost_wood": 1700.0, "cost_stone": 560.0, "research_time": 90.0,
 		"bonus_gather_wood": 0.2},
 	"5b": {"icon": "icon_drop.png", "prereq": ["4b"], "link": [],
-		"name": "Солонина", "desc": "Выход мяса с туши больше ещё на 30 % (кусок до 9.6)",
+		"name": "Солонина", "desc": "Скорость добычи мяса +30 %",
 		"cost_gold": 1200.0, "cost_wood": 1700.0, "cost_stone": 560.0, "research_time": 90.0,
 		"bonus_meat_pct": 0.3},
 	"5c": {"icon": "icon_trader.png", "prereq": ["4c"], "link": [],
-		"name": "Крытые повозки", "desc": "Добыча за один сбор ещё +30 % (до 32), до множителя склада",
+		"name": "Крытые повозки", "desc": "Объём добычи ресурсов +30 %",
 		"cost_gold": 1200.0, "cost_wood": 1700.0, "cost_stone": 560.0, "research_time": 90.0,
 		"bonus_carry_pct": 0.3},
 	"5d": {"icon": "icon_might.png", "prereq": ["4d"], "link": [],
-		"name": "Королевская академия", "desc": "Кузница исследует быстрее ещё на 30 % (все вкладки)",
+		"name": "Королевская академия", "desc": "Исследования кузницы +30 %",
 		"cost_gold": 1200.0, "cost_wood": 1700.0, "cost_stone": 560.0, "cost_food": 340.0, "research_time": 90.0,
 		"bonus_research_pct": 0.3},
 },
@@ -187,7 +187,7 @@ const UNITS := {
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	# Яростная Атака — способность отряда (двойной ПКМ)
 	"1d": {"icon": "icon_dual_sword.png", "prereq": [], "link": [],
-		"name": "Яростная Атака", "desc": "Двойной ПКМ: рывок под щитами и серия из 10 быстрых ударов (15 с «Неистовством»), затем обычный темп; после рывка мечники сами вступают в бой с ближайшим врагом",
+		"name": "Яростная Атака", "desc": "рывок и серия из 10 быстрых ударов (15 с «Неистовством»), затем обычный темп.",
 		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0, "squad_unlock_cost": 400.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
@@ -224,7 +224,7 @@ const UNITS := {
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	# скорости у мечника в древе нет — броня и напор
-	"3a": {"icon": "icon_luck_horseshoe.png", "prereq": ["2a"], "link": ["3b"],
+	"3a": {"icon": "icon_shield.png", "prereq": ["2a"], "link": ["3b"],
 		"name": "Тяжёлые латы", "desc": "+1.5 к броне, +0.4 к напору",
 		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
 		"bonus_attack": 0.0, "bonus_armor": 1.5, "bonus_defense": 0.0,
@@ -240,7 +240,7 @@ const UNITS := {
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	# Последний выживший (ТЗ 28.10.2026, блок 3): механика в Unit._try_last_stand, числа — unit_stats_config.LAST_STAND_*
 	"3c": {"icon": "icon_healing_potion.png", "prereq": ["2c"], "link": ["3b"],
-		"name": "Последний выживший", "desc": "+16 к запасу HP. Последний боец выбитого отряда с шансом 40 % уцелеет (10 % HP): враги его не замечают, он уходит в крепость, лечится и выходит с отрядом, пополненным до штата",
+		"name": "Последний выживший", "desc": "+16 HP\nЕсли отряд уничтожен, с шансом 40 % уцелеет один солдат, который отступит в крепость и восстановит отряд",
 		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 16.0, "bonus_speed": 0.0, "bonus_range": 0.0,
@@ -343,7 +343,7 @@ const UNITS := {
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	# Фаланга — способность-режим (toggle): стена копий 100 % удара, гасит натиск (Unit.spear_wall_strike)
 	"1d": {"icon": "icon_tripple_arrows_2.png", "prereq": [], "link": [], "toggle": true,
-		"name": "Фаланга", "desc": "«Держать позицию» [S] — строй становится фалангой: 100 % урона против натиска, остановка всадников и крупных целей",
+		"name": "Фаланга", "desc": "Умение строиться фалангой: 100% урона против натиска конницы и крупных целей.",
 		"fixed_cost": true, "cost_wood": 1000.0, "cost_gold": 1000.0, "cost_food": 1000.0, "research_time": 25.0, "squad_unlock_cost": 400.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
@@ -373,18 +373,18 @@ const UNITS := {
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	# Приём копья: ×3 рукопашного по всадникам/тушам/троллям и ×3 удара стены копий (Unit.spear_wall_mult)
 	"2d": {"icon": "icon_spear_receive.png", "prereq": ["1d"], "link": [],
-		"name": "Приём копья", "desc": "300 % урона по всадникам и крупным целям, против натиска, остановка всадников и крупных целей",
+		"name": "Приём копья", "desc": "300 % урона по всадникам и крупным целям",
 		"fixed_cost": true, "cost_wood": 1200.0, "cost_stone": 1400.0, "cost_gold": 1200.0, "cost_food": 2200.0, "research_time": 40.0,
 		"bonus_giant_melee": 2.0, "bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	"3a": {"icon": "icon_luck_horseshoe.png", "prereq": ["2a"], "link": ["3b"],
-		"name": "Лёгкий шаг", "desc": "+0.2 к скорости",
+		"name": "Лёгкий шаг", "desc": "+0.2 к скорости атаки",
 		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
-		"bonus_health": 0.0, "bonus_speed": 0.2, "bonus_range": 0.0,
-		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
+		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
+		"bonus_cooldown": 0.2, "bonus_spread": 0.0, "bonus_push": 0.8,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	"3b": {"icon": "icon_fire_hand.png", "prereq": ["2b"], "link": ["3a", "3c"],
 		"name": "Огненные жала", "desc": "+2 к урону",
@@ -395,13 +395,13 @@ const UNITS := {
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	# Последний выживший (ТЗ 28.10.2026, блок 3): механика в Unit._try_last_stand, числа — unit_stats_config.LAST_STAND_*
 	"3c": {"icon": "icon_healing_potion.png", "prereq": ["2c"], "link": ["3b"],
-		"name": "Последний выживший", "desc": "+16 к запасу HP. Последний боец выбитого отряда с шансом 40 % уцелеет (10 % HP): враги его не замечают, он уходит в крепость, лечится и выходит с отрядом, пополненным до штата",
+		"name": "Последний выживший", "desc": "+16 HP\nЕсли отряд уничтожен, с шансом 40 % уцелеет один солдат, который отступит в крепость и восстановит отряд",
 		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 16.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
-	"3d": {"icon": "icon_trap.png", "prereq": ["2d"], "link": [],
+	"3d": {"icon": "icon_shield.png", "prereq": ["2d"], "link": [],
 		"name": "Тяжёлые латы", "desc": "+5 к броне: копейщик становится тяжёлой пехотой",
 		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
 		"bonus_attack": 0.0, "bonus_armor": 5.0, "bonus_defense": 0.0,
@@ -429,9 +429,9 @@ const UNITS := {
 		"bonus_health": 20.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
-	# Натиск Фаланги — способность отряда (двойной ПКМ)
+	# Натиск Фаланги — способность отряда (двойной ПКМ): серия из 10 тяжёлых ударов, перезарядка −30 % (Spearman.start_phalanx_push, ТЗ 17.11.2026)
 	"4d": {"icon": "icon_skull.png", "prereq": ["3d"], "link": [],
-		"name": "Натиск Фаланги", "desc": "Двойной ПКМ: сомкнутый ход, 10 усиленных ударов, затем оттеснение",
+		"name": "Натиск Фаланги", "desc": "Серия тяжёлых ударов копьями",
 		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0, "squad_unlock_cost": 1200.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
 		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
@@ -459,11 +459,10 @@ const UNITS := {
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 16.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	"5d": {"icon": "icon_trap_spikes.png", "prereq": ["4d"], "link": [],
-		"name": "Муштра копейщиков", "desc": "Найм копейщиков вдвое быстрее (−50 % времени)",
+		"name": "Муштра копейщиков", "desc": "+20 к запасу HP",
 		"cost_gold": 2400.0, "cost_wood": 2800.0, "cost_stone": 600.0, "research_time": 75.0,
-		"bonus_train": 1.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
-		"bonus_health": 0.0, "bonus_speed": 0.0, "bonus_range": 0.0,
+		"bonus_health": 20.0, "bonus_speed": 0.0, "bonus_range": 0.0,
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 },
@@ -678,9 +677,8 @@ const UNITS := {
 	# squad_unlock_cost делает узел СПОСОБНОСТЬЮ отряда (как warrior_1d): «Яростная
 	# атака» двуручника — Swordsman.start_rage_dash, раздача — GameManager.RAGE_NODES
 	"1d": {"icon": "icon_dual_sword.png", "prereq": [], "link": [],
-		"name": "Яростная Атака", "desc": "Двойной ПКМ или [R]: рывок и серия из 8 стремительных взмахов (обычный → мощный), затем обычный темп; после рывка двуручники сами вступают в бой с ближайшим врагом. Взмах задевает на 1 врага больше (3 → 4)",
-		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0, "squad_unlock_cost": 400.0,
-		"bonus_sweep_targets": 1.0},
+		"name": "Яростная Атака", "desc": "Рывок и серия из восьми стремительных ударов",
+		"cost_gold": 200.0, "cost_wood": 300.0, "cost_stone": 0.0, "research_time": 25.0, "squad_unlock_cost": 400.0},
 	"2a": {"icon": "icon_hand.png", "prereq": ["1a"], "link": [],
 		"name": "Латные наплечи", "desc": "+1 к броне",
 		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
@@ -694,9 +692,9 @@ const UNITS := {
 		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
 		"bonus_train": 0.15},
 	"2d": {"icon": "icon_fire_hand.png", "prereq": ["1d"], "link": [],
-		"name": "Тяжёлый эфес", "desc": "Соседям по взмаху +10 % урона (60 → 70 %)",
+		"name": "Тяжёлый эфес", "desc": "Удар задевает до 3 целей: цель и двух рядом стоящих (по 35 % урона от цели)",
 		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
-		"bonus_sweep_dmg": 0.1},
+		"bonus_sweep_targets": 1.0},
 	"3a": {"icon": "icon_heart.png", "prereq": ["2a"], "link": [],
 		"name": "Стёганый поддоспешник", "desc": "+40 к запасу HP",
 		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
@@ -710,9 +708,9 @@ const UNITS := {
 		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
 		"bonus_cooldown_pct": 0.08},
 	"3d": {"icon": "icon_dual_sword.png", "prereq": ["2d"], "link": [],
-		"name": "Мельница", "desc": "Взмах задевает ещё 1 врага (до 5)",
+		"name": "Мельница", "desc": "Рядом стоящим +10 % урона (итого 45 % от урона цели)",
 		"cost_gold": 507.5, "cost_wood": 710.5, "cost_stone": 203.0, "research_time": 45.0,
-		"bonus_sweep_targets": 1.0},
+		"bonus_sweep_dmg": 0.1},
 	"4a": {"icon": "icon_shield.png", "prereq": ["3a"], "link": [],
 		"name": "Готический доспех", "desc": "+2 к броне",
 		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
@@ -726,7 +724,7 @@ const UNITS := {
 		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
 		"bonus_speed": 0.15, "bonus_push": 2.0},
 	"4d": {"icon": "icon_fire_hand.png", "prereq": ["3d"], "link": [],
-		"name": "Сокрушающий замах", "desc": "Соседям по взмаху ещё +15 % урона (до 85 %)",
+		"name": "Сокрушающий замах", "desc": "Рядом стоящим +15 % урона (итого 60 % от урона цели)",
 		"cost_gold": 988.0, "cost_wood": 1235.0, "cost_stone": 370.5, "research_time": 60.0,
 		"bonus_sweep_dmg": 0.15},
 	"5a": {"icon": "icon_heart.png", "prereq": ["4a"], "link": [],
@@ -742,9 +740,9 @@ const UNITS := {
 		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
 		"bonus_cooldown_pct": 0.12},
 	"5d": {"icon": "icon_demon.png", "prereq": ["4d"], "link": [],
-		"name": "Вихрь стали", "desc": "Взмах — ещё 1 враг (до 6) и +10 % урона соседям",
+		"name": "Вихрь стали", "desc": "Рядом стоящим +15 % урона (итого 75 % от урона цели)",
 		"cost_gold": 1440.0, "cost_wood": 1872.0, "cost_stone": 576.0, "research_time": 75.0,
-		"bonus_sweep_targets": 1.0, "bonus_sweep_dmg": 0.1},
+		"bonus_sweep_dmg": 0.15},
 },
 # ── ВСАДНИК: a — броня/HP, b — урон, c — ход/найм/напор, d — таран (ТЗ 09.11.2026): колонка D — пассивные особые свойства рода ──
 "horseman": {
@@ -926,7 +924,8 @@ static var _cache_sink: int = -1
 static var _toggle_cache: Dictionary = {}
 
 static func _sync_cache() -> void:
-	var s: int = 1 if _Opt.forge_endgame_sink else 0
+	var s: int = (1 if _Opt.forge_endgame_sink else 0) + (2 if _Opt.forge_links_all else 0) \
+		+ (4 if _Opt.forge_links_trim else 0)
 	if s != _cache_sink:
 		_tree_cache.clear()
 		_node_cache.clear()
@@ -1010,8 +1009,33 @@ static func tree(unit_id: String) -> Array:
 		for l in data.get("link", []):
 			links.append(String(l))
 			link_ids.append(node_id(unit_id, String(l)))
+		# ── СВЯЗИ ВБОК ВО ВСЕХ ВЕТКАХ (ТЗ 14.11.2026, п. 4, ручка forge_links_all):
+		# в рядах 2-5 колонки A-B-C связаны горизонталью (как у копейщика) и
+		# ДИАГОНАЛЬЮ из соседней колонки ряда выше — узел открывается сверху,
+		# сбоку или наискось. Колонка D по-прежнему открывается рядом целиком
+		var diag_ids: Array = []
+		var col_i: int = COLS.find(cell.substr(cell.length() - 1, 1))
+		var row_i: int = int(cell.substr(0, cell.length() - 1))
+		if _Opt.forge_links_all and col_i >= 0 and col_i <= 2 and row_i >= 2 \
+				and not per_unit.is_empty():
+			for dc in [-1, 1]:
+				var nj: int = col_i + dc
+				if nj < 0 or nj > 2:
+					continue
+				var side: String = "%d%s" % [row_i, String(COLS[nj])]
+				if not (side in links):
+					links.append(side)
+					link_ids.append(node_id(unit_id, side))
+				if not _Opt.forge_links_trim:
+					diag_ids.append(node_id(unit_id, "%d%s" % [row_i - 1, String(COLS[nj])]))
+		# ── БЕЗ ДИАГОНАЛЕЙ И БЕЗ СВЯЗОК В ДВУХ НИЖНИХ РЯДАХ (ТЗ 21.11.2026,
+		# ручка forge_links_trim): нижние ряды открываются только сверху
+		if _Opt.forge_links_trim and row_i >= ROWS - 1:
+			links = []
+			link_ids = []
 		node["link"] = links
 		node["link_ids"] = link_ids
+		node["diag_ids"] = diag_ids
 		if node["col"] == ABILITY_COL:
 			if float(data.get("squad_unlock_cost", 0.0)) > 0.0:
 				node["is_unit_ability"] = true

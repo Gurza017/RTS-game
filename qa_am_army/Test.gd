@@ -211,6 +211,12 @@ func _run() -> void:
 	print("  [A] выдан: отрядов в режиме %d, бойцов игрока %d, орды %d" % [n_am, men.size(),
 		_alive_of(Constants.FACTION_GOBLIN).size()])
 	var sids: Array = _sids_of(Constants.FACTION_PLAYER)
+	# Точки [A] читаются ПОСЛЕ раздачи очереди клика (order_batch): до неё у
+	# отряда с отложенным маршем точка — сам клик (am_dest_after_queue)
+	var q_wait := 0
+	while not (sm.get("_order_q") as Array).is_empty() and q_wait < 600:
+		await get_tree().process_frame
+		q_wait += 1
 	var dests: Dictionary = {}
 	for sid in sids:
 		dests[sid] = sc.attack_move_dest(sid)

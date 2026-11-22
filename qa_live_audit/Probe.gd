@@ -87,8 +87,15 @@ func _ready() -> void:
 			MINUTES = float(s.substr(8))
 		elif s.begins_with("speed="):
 			SPEED = maxi(int(s.substr(6)), 1)
+		elif s.begins_with("save="):
+			SAVE = s.substr(5)
+		elif s == "ford=1":
+			FORD = true
+		elif s == "red=1":
+			RED = true
+			Unit.dbg_order_src = true
 	call_deferred("_run")
-	get_tree().create_timer(5400.0).timeout.connect(func():
+	get_tree().create_timer(21000.0 if FORD else 5400.0).timeout.connect(func():
 		print("  СТОРОЖ: зонд не завершился")
 		_finish(false))
 
@@ -101,7 +108,11 @@ func _finish(alive: bool) -> void:
 		return
 	_done = true
 	Engine.time_scale = 1.0
+	if FORD:
+		_ford_summary()
 	_summary()
+	_scatter_final()
+	_red_report(true)
 	print("  ВЕРДИКТ L1 партия дожила до %.0f-й минуты: %s" % [MINUTES, "ПРОШЛО" if alive else "НЕ ПРОШЛО"])
 	print("\n═════ ИТОГ qa_live_audit/Probe: провалов: %d ═════" % (0 if alive else 1))
 	get_tree().quit()
@@ -111,7 +122,22 @@ func _set_speed(k: int) -> void:
 	Engine.max_physics_steps_per_frame = _max_steps * k
 	Engine.time_scale = float(k)
 
+func _read_save(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	f.get_32()
+	f.get_32()
+	f.get_32()
+	var d: Variant = f.get_var(false)
+	f.close()
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
 func _run() -> void:
+	if SAVE != "":
+		var st: Dictionary = _read_save(SAVE)
+		print("  слепок %s: ключей %d" % [SAVE, st.size()])
+		GameManager.pending_load = st
 	main = load("res://scenes/Main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	for _i in range(8):
@@ -131,7 +157,8 @@ func _run() -> void:
 	_minute_start()
 	_set_speed(SPEED)
 	print("  зонд живой партии: %.0f игровых минут, ускорение ×%d; все ИИ живы, бот игрока включён" % [MINUTES, SPEED])
-	await _bot_setup()
+	if SAVE == "":
+		await _bot_setup()
 
 # ═════════════════════════════════════════════════════════════════════════════
 # БОТ ИГРОКА
@@ -160,7 +187,9 @@ func _bot_setup() -> void:
 	_barracks.append(_place("res://scripts/Barracks.gd", base + Vector3(22.0, 0, 14.0)))
 	_barracks.append(_place("res://scripts/Barracks.gd", base + Vector3(22.0, 0, -6.0)))
 	_archery = _place("res://scripts/Archery.gd", base + Vector3(8.0, 0, 26.0))
-	while GameManager.pop_army_cap(F) < 600 and _houses < 40:
+	if FORD:
+		_barracks.append(_place("res://scripts/Barracks.gd", base + Vector3(22.0, 0, 34.0)))
+	while GameManager.pop_army_cap(F) < (1000 if FORD else 600) and _houses < (90 if FORD else 40):
 		_place("res://scripts/House.gd", base + Vector3(-14.0 + float(_houses % 6) * 4.0, 0, -26.0 - float(_houses / 6) * 4.0))
 		_houses += 1
 	await pframes(4)
@@ -174,6 +203,10 @@ func _bot_income() -> void:
 ## Найм: каждая пустая очередь получает заказ (настоящий queue_unit, цена
 ## конфига, время ×TRAIN_SCALE)
 func _bot_recruit() -> void:
+	# Брод-аудит: армия бота под стать красной (второй прогон без потолка дал 6000
+	# бойцов игрока к 25-й минуте — сценарий не партия, а стресс числом)
+	if FORD and _count_fac(F) >= clampi(int(float(_count_fac(E)) * 1.1), 600, 2200):
+		return
 	var k := 0
 	for b in _barracks + [_archery]:
 		if b == null or not is_instance_valid(b) or (b as Building).is_dead():
@@ -215,6 +248,8 @@ func _select_army() -> int:
 	var sids: Array = _army_sids()
 	for s in sids:
 		all.append_array(_members(s))
+	if sm == null:
+		return 0
 	sm.select_units(all)
 	return sids.size()
 
@@ -262,6 +297,9 @@ func _nearest_foe_squad(from: Vector3) -> Array:
 func _bot_minute(m: int) -> void:
 	_bot_income()
 	_bot_recruit()
+	if FORD:
+		await _bot_ford(m)
+		return
 	var base: Vector3 = main.PLAYER_BASE_ANCHOR
 	var red: Vector3 = main.ENEMY_BASE_ANCHOR
 	var village: Vector3 = main.goblin_village_center()
@@ -359,6 +397,412 @@ func _physics_process(_d: float) -> void:
 		_walls.append(float(now - _wall_prev) * 0.001)
 	_wall_prev = now
 	_m_frames += 1
+	if _m_frames % 120 == 0:
+		_scatter_sample()
+		if FORD:
+			_ford_sample()
+	if RED and _m_frames % RL_EVERY == 0:
+		_red_sample()
+
+## ── ОДИНОЧКИ КРАСНОГО (ТЗ 14.11.2026, повтор узла 2 «ветрянка») ──────────
+## Аргумент red=1. Раз в RL_EVERY физкадров: КАЖДЫЙ живой красный боец (не
+## рабочий, не в гарнизоне), у которого НИ ОДНОГО красного в RL_MATE_M, —
+## «прыщ». Категория по отряду (без отряда / остаток 1-3 / оторван от отряда
+## ≥ 4), состояние, и ИСТОЧНИК ПОСЛЕДНЕГО ПРИКАЗА (Unit.dbg_src — цепочка
+## вызывающих command_move/command_attack). Гибель одиночки — по пропаже
+## между выборками; копится «как погиб» и сколько он был один.
+const RL_EVERY := 60
+const RL_MATE_M := 5.0
+var RED := false
+## save=<путь> — поднять слепок партии (то же зерно — та же карта), без бота игрока
+var SAVE := ""
+var _min0 := -1
+var _rl_now: Dictionary = {}     # uid → [один?, ключ, мс начала одиночества]
+var _rl_first: Dictionary = {}   # uid → мс начала одиночества
+var _rl_hist: Dictionary = {}    # ключ → выборок
+var _rl_dead: Dictionary = {}    # ключ → гибелей в одиночку
+var _rl_dur: Dictionary = {}     # ведро длительности → гибелей
+var _rl_dead_tot := 0
+var _rl_dead_grp := 0
+var _rl_samples := 0
+var _rl_units := 0
+var _rl_alone := 0
+var _rl_new_alone := 0           # родился/появился сразу одиночкой
+var _rl_agg_hist: Dictionary = {}
+var _rl_agg_dead: Dictionary = {}
+var _rl_pos: Dictionary = {}     # uid → [x, z, ближайший свой м, отн. удаление от медианы, sid, src, рыхлый]
+var _rl_dnear: Dictionary = {}   # ведро ближайшего своего у погибших
+var _rl_dfar: Dictionary = {}    # ведро удаления от медианы отряда (в нормах)
+var _rl_dsrc: Dictionary = {}    # источник приказа у погибших «вдали от отряда» (> 2 норм)
+var _rl_dretr := 0               # погибло в режиме отхода (в замок)
+var _rl_dloose := 0              # погибло в рыхлом отряде (p80 > 2.5 нормы)
+var _rl_loose: Dictionary = {}   # роль|состояние|род|источник → выборок бойцов рыхлого отряда дальше 2 норм
+var _rl_loose_agg: Dictionary = {}
+var _rl_loose_n := 0
+
+func _rl_src(u: Unit) -> String:
+	var s: String = u.dbg_src
+	if s == "":
+		return "нет_приказа"
+	var p: PackedStringArray = s.split("<")
+	var out: PackedStringArray = PackedStringArray()
+	for i in range(mini(p.size(), 4)):
+		out.append(p[i])
+	return "<".join(out)
+
+func _red_sample() -> void:
+	_rl_samples += 1
+	var now: int = Unit.game_ms()
+	var units: Array = []
+	var grid: Dictionary = {}
+	for n in get_tree().get_nodes_in_group(Constants.unit_group(E)):
+		if not is_instance_valid(n) or not (n is Unit):
+			continue
+		var u := n as Unit
+		if u.is_dead() or u.garrisoned or u is Worker:
+			continue
+		units.append(u)
+		var p: Vector3 = u.global_position
+		var c := Vector2i(floori(p.x / RL_MATE_M), floori(p.z / RL_MATE_M))
+		if not grid.has(c):
+			grid[c] = []
+		(grid[c] as Array).append(u)
+	var seen: Dictionary = {}
+	var sqc: Dictionary = {}   # sid → [cx, cz, норма, рыхлый]
+	for sid0 in GameManager.squads:
+		var sqd: Dictionary = GameManager.squads[sid0]
+		if int(sqd.get("faction", -1)) != E:
+			continue
+		var xs: Array = []
+		var zs: Array = []
+		for m in sqd.get("members", []):
+			if is_instance_valid(m) and m is Unit and not (m as Unit).is_dead() and not (m as Unit).garrisoned:
+				xs.append((m as Unit).global_position.x)
+				zs.append((m as Unit).global_position.z)
+		if xs.is_empty():
+			continue
+		xs.sort(); zs.sort()
+		var cx0: float = float(xs[xs.size() / 2])
+		var cz0: float = float(zs[zs.size() / 2])
+		var ds0: Array = []
+		for i in range(xs.size()):
+			pass
+		for m in sqd.get("members", []):
+			if is_instance_valid(m) and m is Unit and not (m as Unit).is_dead() and not (m as Unit).garrisoned:
+				var gp0: Vector3 = (m as Unit).global_position
+				ds0.append(Vector2(gp0.x - cx0, gp0.z - cz0).length())
+		ds0.sort()
+		var nrm: float = maxf(sqrt(float(xs.size())) * 1.1 * 0.75, 2.0)
+		var p80: float = float(ds0[int(float(ds0.size() - 1) * 0.8)])
+		sqc[int(sid0)] = [cx0, cz0, nrm, p80 > nrm * 2.5]
+	var rolemap: Dictionary = {}
+	var eai = main.enemy_ai
+	if eai != null and is_instance_valid(eai):
+		for g in eai.squads:
+			for m in (g as Dictionary).get("members", []):
+				if is_instance_valid(m) and m is Unit:
+					rolemap[(m as Unit).squad_id] = String((g as Dictionary).get("role", "?"))
+	for u0 in units:
+		var u: Unit = u0
+		var uid: int = u.get_instance_id()
+		seen[uid] = true
+		_rl_units += 1
+		# ближайший свой (любой красный) в 3×3 клетках по 5 м
+		var pp: Vector3 = u.global_position
+		var cc := Vector2i(floori(pp.x / RL_MATE_M), floori(pp.z / RL_MATE_M))
+		var best: float = 99.0
+		for ddx in range(-1, 2):
+			for ddz in range(-1, 2):
+				var cl: Variant = grid.get(cc + Vector2i(ddx, ddz))
+				if cl == null:
+					continue
+				for w0 in cl:
+					if w0 == u0:
+						continue
+					var qq: Vector3 = (w0 as Unit).global_position
+					best = minf(best, Vector2(qq.x - pp.x, qq.z - pp.z).length())
+		var rel: float = 0.0
+		var loose := false
+		var sc: Variant = sqc.get(u.squad_id)
+		if sc != null:
+			rel = Vector2(pp.x - float(sc[0]), pp.z - float(sc[1])).length() / float(sc[2])
+			loose = bool(sc[3])
+		_rl_pos[uid] = [best, rel, loose, _rl_src(u), u.stat_id, u.retreating]
+		if loose and rel >= 2.0:
+			_rl_loose_n += 1
+			var st2 := "покой"
+			if u.is_panicked(): st2 = "паника"
+			elif u.retreating: st2 = "отход"
+			elif u.state == Unit.State.ATTACKING:
+				var tt = u.attack_target
+				var tdd := 99.0
+				if tt != null and is_instance_valid(tt):
+					tdd = pp.distance_to((tt as Node3D).global_position)
+				st2 = ("атака<3" if tdd < 3.0 else ("атака<10" if tdd < 10.0 else "атака≥10")) + ("_пр" if u._attack_is_forced else "_агро")
+			elif u.state == Unit.State.MOVING: st2 = "ход"
+			var lk := "%s|%s|%s|%s" % [String(rolemap.get(u.squad_id, "без_группы_ИИ")), st2, u.stat_id, _rl_src(u)]
+			_rl_loose[lk] = int(_rl_loose.get(lk, 0)) + 1
+			_rl_loose_agg[lk] = int(_rl_loose_agg.get(lk, 0)) + 1
+		var p: Vector3 = u.global_position
+		var c := Vector2i(floori(p.x / RL_MATE_M), floori(p.z / RL_MATE_M))
+		var mate := false
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				var cell: Variant = grid.get(c + Vector2i(dx, dz))
+				if cell == null:
+					continue
+				for v0 in cell:
+					if v0 == u0:
+						continue
+					var q: Vector3 = (v0 as Unit).global_position
+					if (q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z) < RL_MATE_M * RL_MATE_M:
+						mate = true
+						break
+				if mate: break
+			if mate: break
+		if mate:
+			_rl_first.erase(uid)
+			_rl_now[uid] = [false, "", 0]
+			continue
+		_rl_alone += 1
+		var sid: int = u.squad_id
+		var sq: Variant = GameManager.squads.get(sid) if sid > 0 else null
+		var cat := "без_отряда"
+		if sq != null:
+			var live := 0
+			for m in (sq as Dictionary).get("members", []):
+				if is_instance_valid(m) and m is Unit and not (m as Unit).is_dead() and not (m as Unit).garrisoned:
+					live += 1
+			cat = "остаток_%d" % live if live <= 3 else "оторван"
+			if bool((sq as Dictionary).get("heal_queue", false)): cat += "+лаз"
+			if bool((sq as Dictionary).get("to_castle", false)): cat += "+в_замок"
+		var st := "покой"
+		if u.is_panicked(): st = "паника"
+		elif u.retreating: st = "отход"
+		elif u.state == Unit.State.ATTACKING: st = "атака" + ("_пр" if u._attack_is_forced else "_агро")
+		elif u.state == Unit.State.MOVING: st = "ход"
+		var key := "%s|%s|%s|%s" % [cat, st, u.stat_id, _rl_src(u)]
+		_rl_hist[key] = int(_rl_hist.get(key, 0)) + 1
+		if not _rl_first.has(uid):
+			_rl_first[uid] = now
+			if not _rl_now.has(uid):
+				_rl_new_alone += 1
+		_rl_now[uid] = [true, key, int(_rl_first[uid])]
+	# Пропавшие между выборками: погибли?
+	for uid in _rl_now.keys():
+		if seen.has(uid):
+			continue
+		var rec: Array = _rl_now[uid]
+		_rl_now.erase(uid)
+		_rl_first.erase(uid)
+		var o: Object = instance_from_id(int(uid))
+		var died: bool = o == null or not is_instance_valid(o) or ((o is Unit) and (o as Unit).is_dead())
+		if not died:
+			continue
+		_rl_dead_tot += 1
+		var ps: Variant = _rl_pos.get(uid)
+		if ps != null:
+			var nb: float = float(ps[0])
+			var bk: String = "<1.5" if nb < 1.5 else ("<3" if nb < 3.0 else ("<5" if nb < 5.0 else ("<8" if nb < 8.0 else "≥8")))
+			_rl_dnear[bk] = int(_rl_dnear.get(bk, 0)) + 1
+			var rl: float = float(ps[1])
+			var fk: String = "<1н" if rl < 1.0 else ("<2н" if rl < 2.0 else ("<4н" if rl < 4.0 else "≥4н"))
+			_rl_dfar[fk] = int(_rl_dfar.get(fk, 0)) + 1
+			if rl >= 2.0:
+				var sk: String = "%s|%s" % [String(ps[4]), String(ps[3])]
+				_rl_dsrc[sk] = int(_rl_dsrc.get(sk, 0)) + 1
+			if bool(ps[2]):
+				_rl_dloose += 1
+			if ps.size() > 5 and bool(ps[5]):
+				_rl_dretr += 1
+		_rl_pos.erase(uid)
+		if bool(rec[0]):
+			var k: String = String(rec[1])
+			_rl_dead[k] = int(_rl_dead.get(k, 0)) + 1
+			var dur: float = float(now - int(rec[2])) / 1000.0
+			var b: String = "<5с" if dur < 5.0 else ("<20с" if dur < 20.0 else ("<60с" if dur < 60.0 else "≥60с"))
+			_rl_dur[b] = int(_rl_dur.get(b, 0)) + 1
+		else:
+			_rl_dead_grp += 1
+
+func _rl_print(h: Dictionary, title: String, top: int) -> void:
+	var rows: Array = []
+	for k in h:
+		rows.append([String(k), int(h[k])])
+	rows.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
+	var line := "    %s:" % title
+	for i in range(mini(rows.size(), top)):
+		line += "\n      %5d  %s" % [int(rows[i][1]), String(rows[i][0])]
+	print(line)
+
+func _red_report(final: bool) -> void:
+	if not RED:
+		return
+	var h: Dictionary = _rl_agg_hist if final else _rl_hist
+	var d: Dictionary = _rl_agg_dead if final else _rl_dead
+	if not final:
+		for k in _rl_hist: _rl_agg_hist[k] = int(_rl_agg_hist.get(k, 0)) + int(_rl_hist[k])
+		for k in _rl_dead: _rl_agg_dead[k] = int(_rl_agg_dead.get(k, 0)) + int(_rl_dead[k])
+	var dead_alone := 0
+	for k in d: dead_alone += int(d[k])
+	print("  ОДИНОЧКИ КРАСНОГО%s: выборок %d, боец-выборок %d, одиночек %d (%.2f %%), впервые одиночкой %d; погибло %d — в одиночку %d, в группе %d; длительность одиночества у погибших %s" % [
+		" ЗА ПАРТИЮ" if final else "", _rl_samples, _rl_units, _rl_alone, 100.0 * float(_rl_alone) / float(maxi(_rl_units, 1)),
+		_rl_new_alone, _rl_dead_tot, dead_alone, _rl_dead_grp, str(_rl_dur)])
+	_rl_print(h, "одиночки: категория|состояние|род|источник приказа (выборки)", 14 if final else 6)
+	_rl_print(d, "ПОГИБЛИ В ОДИНОЧКУ: категория|состояние|род|источник", 14 if final else 6)
+	print("    РЫХЛЫЕ: бойцов дальше 2 норм в рыхлых отрядах — %d выборок" % _rl_loose_n)
+	_rl_print(_rl_loose_agg if final else _rl_loose, "кто разлетается: роль группы ИИ|состояние|род|источник приказа", 16 if final else 8)
+	if not final:
+		_rl_loose.clear()
+	if true:
+		print("    ГИБЕЛЬ: ближайший свой (м) %s; удаление от медианы отряда (нормы) %s; в рыхлом отряде %d; В ОТХОДЕ %d; разворотов отходящих %d" % [str(_rl_dnear), str(_rl_dfar), _rl_dloose, _rl_dretr, int(main.enemy_ai.get("retreat_turns")) if main != null and main.get("enemy_ai") != null and main.enemy_ai.get("retreat_turns") != null else -1])
+		_rl_print(_rl_dsrc, "ПОГИБЛИ ДАЛЬШЕ 2 НОРМ ОТ ОТРЯДА: род|источник приказа", 14 if final else 5)
+	if not final:
+		_rl_hist.clear()
+		_rl_dead.clear()
+
+## ── РАССЕЯНИЕ ОТРЯДОВ (ТЗ 14.11.2026, п. 5 «ветрянка» красного) ──────────
+## Раз в 120 физкадров: бойцы отрядов (≥ 4 живых) дальше SCAT_FAR_M от медианы
+## отряда И без однополчанина в SCAT_MATE_M — «одиночки». Копится по сторонам
+## и по причинам (паника/отход/атака: цель дальше 6 м/атака рядом/ход/покой),
+## печатается в минутном срезе строкой «РАССЕЯНИЕ».
+const SCAT_FAR_M := 12.0
+const SCAT_MATE_M := 5.0
+var _scat: Dictionary = {}      # "фракция|причина" → счёт
+var _scat_tot: Dictionary = {}  # фракция → бойцов в выборках
+var _scat_samples := 0
+var _scat_agg: Dictionary = {}
+var _scat_agg_tot: Dictionary = {}
+
+func _scatter_sample() -> void:
+	_scat_samples += 1
+	for sid in GameManager.squads:
+		var sq: Dictionary = GameManager.squads[sid]
+		var fac: int = int(sq.get("faction", -1))
+		var live: Array = []
+		for m in sq.get("members", []):
+			if is_instance_valid(m) and m is Unit and not (m as Unit).is_dead() and not (m as Unit).garrisoned:
+				live.append(m)
+		if live.size() < 4:
+			continue
+		var xs: Array = []
+		var zs: Array = []
+		for u in live:
+			xs.append((u as Unit).global_position.x)
+			zs.append((u as Unit).global_position.z)
+		xs.sort()
+		zs.sort()
+		var cx: float = float(xs[xs.size() / 2])
+		var cz: float = float(zs[zs.size() / 2])
+		_scat_tot[fac] = int(_scat_tot.get(fac, 0)) + live.size()
+		# ── ФОРМА ОТРЯДА: размер, разметка, разлёт против нормы ──
+		var szk: String = "мал" if live.size() <= 8 else ("сред" if live.size() <= 20 else "полн")
+		_form_add(fac, "отр_" + szk, 1)
+		var slots: Array = sq.get("slots", [])
+		if slots.is_empty():
+			_form_add(fac, "бойцов_без_разметки", live.size())
+		_form_add(fac, "бойцов", live.size())
+		var ds: Array = []
+		for u in live:
+			var gp: Vector3 = (u as Unit).global_position
+			ds.append(Vector2(gp.x - cx, gp.z - cz).length())
+		ds.sort()
+		var p80: float = float(ds[int(float(ds.size() - 1) * 0.8)])
+		# Норма — радиус квадрата из n бойцов с шагом 1.1 м
+		var norm: float = maxf(sqrt(float(live.size())) * 1.1 * 0.75, 2.0)
+		if p80 > norm * 2.5:
+			_form_add(fac, "отр_рыхлых", 1)
+			_form_add(fac, "бойцов_в_рыхлых", live.size())
+		for u in live:
+			if (u as Unit).state == Unit.State.ATTACKING:
+				_form_add(fac, "в_атаке", 1)
+		for u0 in live:
+			var u: Unit = u0
+			var p: Vector3 = u.global_position
+			if (p.x - cx) * (p.x - cx) + (p.z - cz) * (p.z - cz) < SCAT_FAR_M * SCAT_FAR_M:
+				continue
+			var mate := false
+			for v0 in live:
+				if v0 == u0:
+					continue
+				var q: Vector3 = (v0 as Unit).global_position
+				if (q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z) < SCAT_MATE_M * SCAT_MATE_M:
+					mate = true
+					break
+			if mate:
+				continue
+			var why := "покой"
+			if u.is_panicked():
+				why = "паника"
+			elif u.retreating:
+				why = "отход"
+			elif u.state == Unit.State.ATTACKING:
+				var t = u.attack_target
+				var td := 0.0
+				if t != null and is_instance_valid(t):
+					td = p.distance_to((t as Node3D).global_position)
+				why = ("атака_далеко" if td > 6.0 else "атака_рядом") + ("_пр" if u._attack_is_forced else "_агро")
+			elif u.state == Unit.State.MOVING:
+				var md: float = Vector2(u.move_target.x - cx, u.move_target.z - cz).length()
+				why = "ход_к_своим" if md < SCAT_FAR_M else "ход_прочь"
+			var k := "%d|%s" % [fac, why]
+			_scat[k] = int(_scat.get(k, 0)) + 1
+
+var _form: Dictionary = {}
+var _form_agg: Dictionary = {}
+func _form_add(fac: int, k: String, n: int) -> void:
+	var key := "%d|%s" % [fac, k]
+	_form[key] = int(_form.get(key, 0)) + n
+	_form_agg[key] = int(_form_agg.get(key, 0)) + n
+
+func _form_line(d: Dictionary, fac: int) -> String:
+	var keys: Array = d.keys()
+	keys.sort()
+	var s := ""
+	for k in keys:
+		if String(k).begins_with("%d|" % fac):
+			s += " %s %d," % [String(k).substr(2), int(d[k])]
+	return s
+
+func _scatter_report() -> void:
+	for fac0 in [F, E, G]:
+		print("    ФОРМА стороны %d:%s" % [fac0, _form_line(_form, fac0)])
+	_form.clear()
+	var line := "  РАССЕЯНИЕ (выборок %d, одиночки > %.0f м от медианы без соседа %.0f м):" % [_scat_samples, SCAT_FAR_M, SCAT_MATE_M]
+	for fac in [F, E, G]:
+		var tot: int = int(_scat_tot.get(fac, 0))
+		var n := 0
+		var parts := ""
+		var keys: Array = _scat.keys()
+		keys.sort()
+		for k in keys:
+			if String(k).begins_with("%d|" % fac):
+				n += int(_scat[k])
+				parts += " %s %d," % [String(k).substr(2), int(_scat[k])]
+				_scat_agg[k] = int(_scat_agg.get(k, 0)) + int(_scat[k])
+		_scat_agg_tot[fac] = int(_scat_agg_tot.get(fac, 0)) + tot
+		line += "\n    сторона %d: %d из %d (%.1f %%) —%s" % [fac, n, tot, 100.0 * float(n) / float(maxi(tot, 1)), parts]
+	print(line)
+	_scat.clear()
+	_scat_tot.clear()
+	_scat_samples = 0
+
+func _scatter_final() -> void:
+	for fac0 in [F, E, G]:
+		print("  ФОРМА ЗА ПАРТИЮ стороны %d:%s" % [fac0, _form_line(_form_agg, fac0)])
+	var line := "  РАССЕЯНИЕ ЗА ПАРТИЮ:"
+	for fac in [F, E, G]:
+		var tot: int = int(_scat_agg_tot.get(fac, 0))
+		var n := 0
+		var parts := ""
+		var keys: Array = _scat_agg.keys()
+		keys.sort()
+		for k in keys:
+			if String(k).begins_with("%d|" % fac):
+				n += int(_scat_agg[k])
+				parts += " %s %d," % [String(k).substr(2), int(_scat_agg[k])]
+		line += "\n    сторона %d: %d из %d (%.2f %%) —%s" % [fac, n, tot, 100.0 * float(n) / float(maxi(tot, 1)), parts]
+	print(line)
 
 func _process(_d: float) -> void:
 	if main == null or _done:
@@ -371,15 +815,20 @@ func _process(_d: float) -> void:
 		return
 	var clock: float = float(main._match_clock)
 	var m: int = int(clock / 60.0)
+	if _min0 < 0:
+		_min0 = m
 	if m != _last_min:
 		if _last_min >= 0:
 			_minute_report(m, false)
+			if FORD:
+				_ford_minute(m)
 		_last_min = m
 		_minute_start()
-		if m >= int(MINUTES):
+		if m - _min0 >= int(MINUTES):
 			_finish(true)
 			return
-		_bot_minute(m)
+		if SAVE == "":
+			_bot_minute(m)
 
 func _pct(a: PackedFloat32Array, q: float) -> float:
 	if a.is_empty():
@@ -431,6 +880,8 @@ func _minute_report(m: int, final: bool) -> void:
 	print("  бойцов: игрок %d (отр %d) / красный %d (отр %d) / орда %d (отр %d); тикают %d из %d; казна игрока %s" % [
 		_count_fac(F), _squads_fac(F), _count_fac(E), _squads_fac(E), _count_fac(G), _squads_fac(G),
 		GameManager.active_units(), GameManager._live_units.size(), bank])
+	_scatter_report()
+	_red_report(false)
 	print("  физтик %.2f мс, кадр логики %.2f мс; физкадр стены p50 %.1f / p95 %.1f / худший %.1f мс; шардов %d" % [
 		_Opt.tick_ms(), _Opt.vis_ms(), _pct(_walls, 0.5), _pct(_walls, 0.95), _pct(_walls, 1.0), _Opt.shards_for(GameManager.active_units())])
 	# ── ПРИКАЗЫ ──
@@ -634,3 +1085,303 @@ func _summary() -> void:
 		print("  Худшие «качели» поимённо за партию:")
 		for i in range(mini(_worst_units.size(), 10)):
 			print("    ×%-4d %s" % [int(_worst_units[i][0]), String(_worst_units[i][1])])
+
+# ════════════════════════════════════════════════════════════════════
+# РЕЖИМ «БРОД» (ТЗ 18.11.2026, письмо 11): ford=1 — бот полтора часа воюет за
+# брод ([S] у брода, [A] через брод, ПКМ-замок, [F1]); раз в 2 игровые секунды
+# сборщики: залипшие на ходу, «слепые» (стоят у врага), идущие мимо врага,
+# молчащие башни, значки отрядов. Крепости игрока и красного чинятся раз в
+# минуту — партия не кончается раньше срока. Код игры не трогается.
+var FORD := false
+var _fs: Dictionary = {}       # uid → [x, z, залип, слеп, мимо, фракция, род, выборка]
+var _fs_n := 0
+var _fe_agg: Dictionary = {}   # "вид|фракция|род|место" → [эпизодов, сумма с, макс с]
+var _fe_top: Array = []        # [с, текст]
+var _fe_min: Dictionary = {}   # вид → выборок бойцов за минуту
+var _fm: Dictionary = {}       # sid → [вид, мс начала, x, z, фракция, род, гистограмма]
+var _fm_agg: Dictionary = {}
+var _fm_top: Array = []
+var _fm_peak: Array = [0, 0, 0, 0]
+var _ft: Dictionary = {}       # башня → [выстрелов, выборок молчания]
+var _ft_agg: Dictionary = {}
+const FS_SEC := 2.0
+const FS_MIN_N := 3
+const FAC_NAME := ["игрок", "красный", "орда"]
+const MARK_NAME := ["", "паника «!»", "растерян «?»", "шок «!»"]
+
+func _place_of(x: float, z: float) -> String:
+	var dx: float = absf(x - float(main.river_x(z)))
+	if dx < 16.0 and absf(z - float(main.FORD_Z)) < float(main.FORD_HALF) + 6.0:
+		return "брод"
+	if GameManager.is_water(x, z):
+		return "вода"
+	if dx < 10.0:
+		return "берег"
+	if not GameManager.army.nav_free(x, z):
+		return "лес/стена"
+	return "поле"
+
+func _foe_near(u: Unit, p: Vector3, r: float) -> bool:
+	for n in GameManager.unit_grid.query_radius(p, r):
+		var e := n as Unit
+		if e != null and is_instance_valid(e) and not e.is_dead() and e.faction != u.faction and not e.garrisoned:
+			return true
+	return false
+
+func _ep_close(cat: String, n: int, r: Array) -> void:
+	if n < FS_MIN_N:
+		return
+	var sec: float = float(n) * FS_SEC
+	var pl: String = _place_of(float(r[0]), float(r[1]))
+	var key: String = "%s|%s|%s|%s" % [cat, FAC_NAME[int(r[5])], String(r[6]), pl]
+	var a: Variant = _fe_agg.get(key)
+	if a == null:
+		a = [0, 0.0, 0.0]
+		_fe_agg[key] = a
+	a[0] += 1
+	a[1] += sec
+	a[2] = maxf(float(a[2]), sec)
+	if sec >= 20.0:
+		_fe_top.append([sec, "%s %s/%s у (%.0f, %.0f) %s, конец на %.1f мин" % [cat, FAC_NAME[int(r[5])], String(r[6]),
+			float(r[0]), float(r[1]), pl, float(main._match_clock) / 60.0]])
+		if _fe_top.size() > 400:
+			_fe_top.sort_custom(func(x, y): return float(x[0]) > float(y[0]))
+			_fe_top.resize(60)
+
+func _ford_sample() -> void:
+	_fs_n += 1
+	# Крепости чинятся каждую выборку (первый прогон: красный снёс крепость игрока
+	# между минутными починками — партия кончилась на 33-й минуте); найм и доход
+	# бота — раз в 10 с, а не раз в минуту: армия игрока под стать красной
+	_keep_castles()
+	if _fs_n % 5 == 0:
+		_bot_income()
+		_bot_recruit()
+	for fac in [F, E, G]:
+		for n in get_tree().get_nodes_in_group(Constants.unit_group(fac)):
+			if n == null or not is_instance_valid(n):
+				continue
+			var u := n as Unit
+			if u == null or u.is_dead() or u.garrisoned or u.stat_id == "worker":
+				continue
+			var p: Vector3 = u.global_position
+			var id: int = u.get_instance_id()
+			var rv: Variant = _fs.get(id)
+			var r: Array
+			if rv == null:
+				r = [p.x, p.z, 0, 0, 0, fac, u.stat_id, _fs_n]
+				_fs[id] = r
+				continue
+			r = rv
+			var st: int = int(u.state)
+			var free: bool = not u._panicked and not u.retreating
+			var dx: float = p.x - float(r[0])
+			var dz: float = p.z - float(r[1])
+			# залип на ходу: идёт, а за 2 с сдвинулся меньше 0.5 м
+			if st == 1 and dx * dx + dz * dz < 0.25:
+				r[2] += 1
+				_fe_min["залип"] = int(_fe_min.get("залип", 0)) + 1
+			else:
+				_ep_close("залип на ходу", int(r[2]), r)
+				r[2] = 0
+				r[0] = p.x
+				r[1] = p.z
+			# слепой: стоит в покое, а чужой рядом (стрелку — в 0.9 дальности)
+			var rr: float = 5.0 if u.attack_range < 6.0 else u.attack_range * 0.9
+			if st == 0 and free and _foe_near(u, p, rr):
+				r[3] += 1
+				_fe_min["слеп"] = int(_fe_min.get("слеп", 0)) + 1
+			else:
+				_ep_close("стоит у врага", int(r[3]), r)
+				r[3] = 0
+			# мимо: идёт без цели, чужой в 4 м
+			if st == 1 and free and (u.attack_target == null or not is_instance_valid(u.attack_target)) and _foe_near(u, p, 4.0):
+				r[4] += 1
+				_fe_min["мимо"] = int(_fe_min.get("мимо", 0)) + 1
+			else:
+				_ep_close("идёт мимо врага", int(r[4]), r)
+				r[4] = 0
+			r[7] = _fs_n
+	if _fs_n % 30 == 0:
+		var gone: Array = []
+		for id2 in _fs:
+			if int((_fs[id2] as Array)[7]) != _fs_n:
+				gone.append(id2)
+		for id3 in gone:
+			var r3: Array = _fs[id3]
+			_ep_close("залип на ходу", int(r3[2]), r3)
+			_ep_close("стоит у врага", int(r3[3]), r3)
+			_ep_close("идёт мимо врага", int(r3[4]), r3)
+			_fs.erase(id3)
+	# значки отрядов (чтение полей отряда, без вызова логики значков)
+	var now: int = Unit.game_ms()
+	var cnt: Array = [0, 0, 0, 0]
+	for sid in GameManager.squads:
+		var sq: Dictionary = GameManager.squads[sid]
+		if (sq["members"] as Array).is_empty():
+			continue
+		var kind := 0
+		if GameManager.squad_panicked(int(sid)):
+			kind = 1
+		elif sq.get("stuck_ms") != null:
+			kind = 2
+		elif sq.get("shock_ms") != null and now < int(sq.get("shock_until_ms", 0)):
+			kind = 3
+		cnt[kind] += 1
+		var mv: Variant = _fm.get(sid)
+		if mv != null and int((mv as Array)[0]) != kind:
+			_mark_close(mv as Array, now)
+			_fm.erase(sid)
+			mv = null
+		if kind != 0 and mv == null:
+			var c: Vector2 = GameManager.squad_centre_xz(int(sid))
+			var hist: Array = [0, 0, 0]
+			for m in (sq["members"] as Array):
+				if m != null and is_instance_valid(m) and int((m as Unit).state) <= 2:
+					hist[int((m as Unit).state)] += 1
+			_fm[sid] = [kind, now, c.x if c.is_finite() else 0.0, c.y if c.is_finite() else 0.0, int(sq["faction"]), String(sq["type"]), hist]
+	for k in range(1, 4):
+		_fm_peak[k] = maxi(int(_fm_peak[k]), int(cnt[k]))
+	var dead: Array = []
+	for sid2 in _fm:
+		if not GameManager.squads.has(sid2):
+			dead.append(sid2)
+	for sid3 in dead:
+		_mark_close(_fm[sid3] as Array, now)
+		_fm.erase(sid3)
+	# башни: гарнизон есть, чужой в 0.85 дальности, а выстрелов не прибавилось
+	for fac2 in [F, E]:
+		for b in get_tree().get_nodes_in_group(Constants.building_group(fac2)):
+			if b == null or not is_instance_valid(b) or not b.has_method("fire_range") or not b.has_method("has_garrison"):
+				continue
+			if (b as Building).is_dead() or not bool(b.call("has_garrison")):
+				continue
+			var bid: int = b.get_instance_id()
+			var shots: int = int(b.get("shots_fired"))
+			var tv: Variant = _ft.get(bid)
+			var foe := false
+			for n4 in GameManager.unit_grid.query_radius((b as Node3D).global_position, float(b.call("fire_range")) * 0.85):
+				var e4 := n4 as Unit
+				if e4 != null and is_instance_valid(e4) and not e4.is_dead() and e4.faction != fac2 and not e4.garrisoned:
+					foe = true
+					break
+			if tv == null:
+				_ft[bid] = [shots, 0]
+			elif foe and shots == int((tv as Array)[0]):
+				(tv as Array)[1] += 1
+				if int((tv as Array)[1]) == 5:
+					var tk: String = "%s у (%.0f, %.0f)" % [FAC_NAME[fac2], (b as Node3D).global_position.x, (b as Node3D).global_position.z]
+					_ft_agg[tk] = int(_ft_agg.get(tk, 0)) + 1
+			else:
+				(tv as Array)[0] = shots
+				(tv as Array)[1] = 0
+
+func _mark_close(mv: Array, now: int) -> void:
+	var sec: float = float(now - int(mv[1])) / 1000.0
+	var key: String = "%s|%s|%s" % [MARK_NAME[int(mv[0])], FAC_NAME[int(mv[4])], String(mv[5])]
+	var a: Variant = _fm_agg.get(key)
+	if a == null:
+		a = [0, 0.0, 0.0]
+		_fm_agg[key] = a
+	a[0] += 1
+	a[1] += sec
+	a[2] = maxf(float(a[2]), sec)
+	if sec >= 15.0:
+		_fm_top.append([sec, "%s %s/%s у (%.0f, %.0f) %s, покой/ход/бой на старте %s, конец на %.1f мин" % [MARK_NAME[int(mv[0])],
+			FAC_NAME[int(mv[4])], String(mv[5]), float(mv[2]), float(mv[3]), _place_of(float(mv[2]), float(mv[3])), str(mv[6]),
+			float(main._match_clock) / 60.0]])
+
+func _ford_minute(m: int) -> void:
+	print("  БРОД-АУДИТ мин %d: бойцо-выборок залип %d, стоит у врага %d, мимо врага %d | пик значков: паника %d, «?» %d, шок %d | бойцов игрок %d / красный %d / орда %d" % [m,
+		int(_fe_min.get("залип", 0)), int(_fe_min.get("слеп", 0)), int(_fe_min.get("мимо", 0)),
+		int(_fm_peak[1]), int(_fm_peak[2]), int(_fm_peak[3]), _count_fac(F), _count_fac(E), _count_fac(G)])
+	_fe_min.clear()
+	_fm_peak = [0, 0, 0, 0]
+
+func _ford_print(title: String, d: Dictionary, top: int) -> void:
+	print("  %s (эпизодов / сумма с / макс с):" % title)
+	var ks: Array = d.keys()
+	ks.sort_custom(func(x, y): return float((d[x] as Array)[1]) > float((d[y] as Array)[1]))
+	for i in range(mini(ks.size(), top)):
+		var a: Array = d[ks[i]]
+		print("    %5d / %7.0f / %5.0f  %s" % [int(a[0]), float(a[1]), float(a[2]), String(ks[i])])
+
+func _ford_summary() -> void:
+	var now: int = Unit.game_ms()
+	for id in _fs:
+		var r: Array = _fs[id]
+		_ep_close("залип на ходу", int(r[2]), r)
+		_ep_close("стоит у врага", int(r[3]), r)
+		_ep_close("идёт мимо врага", int(r[4]), r)
+	for sid in _fm:
+		_mark_close(_fm[sid] as Array, now)
+	print("\n📋 **БРОД-АУДИТ: СВОДКА**")
+	_ford_print("Эпизоды бойцов ≥ 6 с", _fe_agg, 60)
+	_fe_top.sort_custom(func(x, y): return float(x[0]) > float(y[0]))
+	print("  Самые долгие эпизоды бойцов:")
+	for i in range(mini(_fe_top.size(), 40)):
+		print("    %5.0f с  %s" % [float(_fe_top[i][0]), String(_fe_top[i][1])])
+	_ford_print("Значки отрядов", _fm_agg, 40)
+	_fm_top.sort_custom(func(x, y): return float(x[0]) > float(y[0]))
+	print("  Самые долгие значки:")
+	for i in range(mini(_fm_top.size(), 40)):
+		print("    %5.0f с  %s" % [float(_fm_top[i][0]), String(_fm_top[i][1])])
+	print("  Башни с гарнизоном, молчавшие ≥ 10 с при враге в 0.85 дальности (случаев): %s" % str(_ft_agg))
+
+func _keep_castles() -> void:
+	for fac in [F, E]:
+		for b in get_tree().get_nodes_in_group(Constants.building_group(fac)):
+			if b != null and is_instance_valid(b) and b.get_script() != null \
+					and String(b.get_script().resource_path).ends_with("/Castle.gd") and not (b as Building).is_dead():
+				(b as Building).current_health = (b as Building).max_health
+
+func _bot_ford(m: int) -> void:
+	_keep_castles()
+	if m < 5:
+		return
+	var ph: int = (m - 5) % 12
+	var fp: Vector3 = main.ford_point()
+	var base: Vector3 = main.PLAYER_BASE_ANCHOR
+	var sgn: float = 1.0 if base.x >= fp.x else -1.0
+	var what := ""
+	if ph == 0 and _castle != null and is_instance_valid(_castle) and not _castle.is_dead():
+		var inside: Array = []
+		for g in (_castle.get("garrison") as Array):
+			inside.append(int((g as Dictionary)["sid"]))
+		for sid in inside:
+			_castle.call("release_garrison", sid)
+		await pframes(10)
+	var n: int = _select_army()
+	if n == 0:
+		return
+	match ph:
+		0:
+			await _key(KEY_S)
+			sm.order_at_world(_dry(fp + Vector3(sgn * 28.0, 0.0, 0.0)), false)
+			what = "[S] у брода на своём берегу"
+		2:
+			await _key(KEY_C)
+			sm.set_attack_move_armed(true)
+			sm.order_at_world(_dry(fp + Vector3(-sgn * 40.0, 0.0, 0.0)), true)
+			what = "[A] через брод (+40 м за реку)"
+		4, 9:
+			var foe: Array = _nearest_foe_squad(fp)
+			if not foe.is_empty():
+				for s in _army_sids():
+					for u in _members(s):
+						(u as Unit).command_attack(foe[0], true)
+				what = "ПКМ-атака на ближайший к броду отряд %s/%d (%d бойцов)" % [(foe[0] as Unit).stat_id, (foe[0] as Unit).faction, foe.size()]
+		6:
+			sm.set_attack_move_armed(true)
+			sm.order_at_world(_dry(fp + Vector3(-sgn * 45.0, 0.0, 10.0)), true)
+			what = "[A] через брод со сдвигом (+45 м, z +10)"
+		8:
+			sm.set_attack_move_armed(true)
+			sm.order_at_world(_dry(fp + Vector3(sgn * 22.0, 0.0, -8.0)), true)
+			what = "[A] назад на свой берег"
+		11:
+			if ((m - 5) / 12) % 2 == 1:
+				await _key(KEY_F1)
+				what = "[F1] все в замок"
+	if what != "":
+		print("  бот-брод (мин %d, отрядов %d): %s" % [m, n, what])

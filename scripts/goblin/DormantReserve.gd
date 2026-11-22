@@ -335,7 +335,7 @@ func _order_home(sid: int, post: Vector3) -> void:
 	var n: int = ms.size()
 	_OptSys.cmd_src = "reserve"
 	for k in range(n):
-		var ho: Vector2 = _GobCfg.horde_offset(k, n, sid)
+		var ho: Vector2 = _GobCfg.horde_offset_for(k, n, sid, String((GameManager.squads.get(sid, {}) as Dictionary).get("type", "")))
 		(ms[k] as Unit).command_move(GameManager.land_target(
 			Vector3(post.x + ho.x, 0.0, post.z + ho.y)))
 	_OptSys.cmd_src = ""

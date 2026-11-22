@@ -49,6 +49,10 @@ const PANIC_ALPHA_MIN := 0.15
 ## период дыхания и нижняя яркость; бойцы вспыхивают раз в этот же период
 const PANIC_SOFT_SEC := 2.4
 const PANIC_SOFT_MIN := 0.45
+## Постоянная пульсация белого «!» ошеломления и красного «?» (marker_pulse):
+## период и дно яркости — чаще и мягче паники (PANIC_SOFT_SEC 2.4, дно 0.45)
+const MARK_PULSE_SEC := 1.5
+const MARK_PULSE_MIN := 0.6
 const BOB_AMP := 0.15
 const BOB_HZ := 0.55
 ## Сглаживание точки между обновлениями (доля за кадр при 60 к/с)
@@ -68,6 +72,9 @@ const RISE_M := 0.55
 
 const KIND_ALERT := 1      # жёлтый «!»
 const KIND_STUCK := 2      # красный «?»
+const KIND_SHOCK := 3      # белый «!» без мигания: сбитые с ног встали и ошеломлены
+## «!» шока висит столько от последнего вставшего
+const SHOCK_HOLD_MS := 2000
 
 ## «?» горит от последнего события
 const STUCK_HOLD_MS := 3000
@@ -172,7 +179,18 @@ func refresh_now() -> void:
 # ─────────────────────────────────────────────────────────────────────────────
 # КАДР: сглаживание и покачивание живых слотов
 # ─────────────────────────────────────────────────────────────────────────────
+## Часы подсистемы для телеметрии партии (perf_config.sys_meter, аудит 17.11.2026):
+## выключено — одна проверка bool; тело такта — _process_body
+const _OptSys := preload("res://scripts/perf_config.gd")
 func _process(delta: float) -> void:
+	if not _OptSys.sys_meter:
+		_process_body(delta)
+		return
+	var _sys_t: int = Time.get_ticks_usec()
+	_process_body(delta)
+	_OptSys.sys_add("state_markers", Time.get_ticks_usec() - _sys_t)
+
+func _process_body(delta: float) -> void:
 	_t += delta
 	_refresh_t -= delta
 	if _refresh_t <= 0.0:
@@ -180,6 +198,7 @@ func _process(delta: float) -> void:
 		_refresh()
 	if not _leaving.is_empty():
 		_tick_leaving(delta)
+	_tip_update()
 	if _by_key.is_empty():
 		return
 	var smooth: bool = _OptSM.marker_smooth
@@ -203,7 +222,9 @@ func _process(delta: float) -> void:
 			s.fade = 1.0
 			s.cur = s.cur.lerp(s.target, k)
 			s.spr.position = s.cur + Vector3(0.0, BOB_AMP * sin((_t * BOB_HZ * TAU) + s.phase), 0.0)
-		if s.pulse and _OptSM.panic_marker_soft:
+		if s.pulse and _OptSM.panic_garland:
+			_garland_tick(s, int(key))
+		elif s.pulse and _OptSM.panic_marker_soft:
 			# Письмо 12.11.2026 (вечер): «мигает как аварийный маячок» — паника
 			# всегда БЕЛЫЙ «!» и мягкое дыхание гирляндой (жёлтый — только отход)
 			if not s.white:
@@ -223,6 +244,89 @@ func _process(delta: float) -> void:
 				s.white = want_white
 				s.spr.texture = alert_white_texture() if want_white else alert_texture()
 			s.spr.modulate = Color(1.0, 1.0, 1.0, (PANIC_ALPHA_MIN + (1.0 - PANIC_ALPHA_MIN) * a) * s.fade)
+		elif _OptSM.marker_pulse and (s.kind == KIND_SHOCK or s.kind == KIND_STUCK):
+			# ТЗ 18.11.2026 (четвёртое письмо): знак вспыхивал один раз (появление)
+			# и замирал. Теперь дышит постоянно: плавно разгорается и затухает,
+			# чуть чаще и мягче паники; у каждого значка своя фаза
+			var php: float = _t / MARK_PULSE_SEC + s.phase / TAU
+			var bp: float = 0.5 + 0.5 * cos(php * TAU)
+			bp = bp * bp * (3.0 - 2.0 * bp)
+			var ef: float = s.fade * s.fade * (3.0 - 2.0 * s.fade)
+			s.spr.modulate = Color(1.0, 1.0, 1.0, (MARK_PULSE_MIN + (1.0 - MARK_PULSE_MIN) * bp) * ef)
+
+## ── ГИРЛЯНДА ПАНИКИ (ТЗ 22.11.2026, п. Б2, ручка panic_garland) ───────────
+## Крупный скруглённый белый «!» размером со знамя мигает вместе с флагом
+## отряда: горит «!» — флаг белый, гаснет — флаг стороны. Такт общий на всех
+## паникующих (как лампочки одной гирлянды); смена флага — только на смене
+## такта, перестройки текстуры нет (SquadBanner.garland_set меняет квад)
+const GARLAND_SEC := 0.55
+const GARLAND_DIM := 0.25
+## Высота значка паники, м: со знамя (BannerArt.H × SquadBanner.PIXEL_SIZE ≈ 1.46)
+const PANIC_ICON_H := 1.35
+static var _tex_panic_round: ImageTexture = null
+
+func _garland_tick(s: Slot, sid: int) -> void:
+	var tex: ImageTexture = panic_round_texture()
+	if s.spr.texture != tex:
+		s.spr.texture = tex
+		s.spr.pixel_size = PANIC_ICON_H / float(tex.get_height())
+	var ph: float = fposmod(_t / GARLAND_SEC, 2.0)
+	var on: bool = ph < 1.0
+	# Мягкие края вспышки: 15 % такта на разгорание и угасание
+	var f: float = ph if on else ph - 1.0
+	var edge: float = clampf(minf(f, 1.0 - f) / 0.15, 0.0, 1.0)
+	var lvl: float = (GARLAND_DIM + (1.0 - GARLAND_DIM) * edge) if on else GARLAND_DIM
+	s.spr.modulate = Color(1.0, 1.0, 1.0, lvl * s.fade)
+	if on != s.white:
+		s.white = on
+		garland_flips += 1
+		var sq: Variant = GameManager.squads.get(sid)
+		if sq != null:
+			var b: Variant = (sq as Dictionary).get("banner")
+			if b != null and is_instance_valid(b) and (b as Node).has_method("garland_set"):
+				b.garland_set(on)
+
+var garland_flips: int = 0
+
+## Скруглённый белый «!» с тёмной обводкой — рисуется расстоянием до фигур
+## (капсула-черта и круг-точка), сглаженно, один раз
+static func panic_round_texture() -> ImageTexture:
+	if _tex_panic_round != null:
+		return _tex_panic_round
+	var w: int = 72
+	var h: int = 128
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var cx: float = w * 0.5
+	var ay: float = 18.0
+	var by: float = 78.0
+	var rt: float = 15.0    # полуширина черты вверху
+	var rb: float = 10.0    # полуширина черты внизу (капля)
+	var dy: float = 106.0
+	var dr: float = 12.5
+	var ol: float = 4.0     # обводка
+	for y in range(h):
+		for x in range(w):
+			var px: float = float(x) + 0.5
+			var py: float = float(y) + 0.5
+			var t: float = clampf((py - ay) / (by - ay), 0.0, 1.0)
+			var qy: float = lerpf(ay, by, t)
+			var rr: float = lerpf(rt, rb, t)
+			var d1: float = Vector2(px - cx, py - qy).length() - rr
+			var d2: float = Vector2(px - cx, py - dy).length() - dr
+			var d: float = minf(d1, d2)
+			var a_out: float = clampf(0.5 - (d - ol), 0.0, 1.0)
+			if a_out <= 0.0:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var a_in: float = clampf(0.5 - d, 0.0, 1.0)
+			# Белое тело с лёгкой тенью к низу, тёмная обводка
+			var body := Color(1.0, 1.0, 1.0).lerp(Color(0.86, 0.88, 0.92), clampf((py - ay) / float(h), 0.0, 1.0) * 0.6)
+			var c: Color = Color(0.10, 0.08, 0.07).lerp(body, a_in)
+			c.a = a_out
+			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	_tex_panic_round = ImageTexture.create_from_image(img)
+	return _tex_panic_round
 
 ## Критически затухающая пружина к s.target (SmoothDamp): шаг не зависит от
 ## частоты кадров, скорость непрерывна — ступень цели даёт разгон и торможение,
@@ -296,6 +400,7 @@ func _refresh() -> void:
 				if not panic:
 					ss.white = false
 					ss.spr.texture = alert_texture()
+					ss.spr.pixel_size = icon_h() / float(ss.spr.texture.get_height())
 					ss.spr.modulate = Color(1.0, 1.0, 1.0, 1.0)
 			if panic:
 				_panic_wink(sq, now)
@@ -341,7 +446,118 @@ func _squad_kind(sid: int, sq: Dictionary, now: int) -> int:
 		return KIND_STUCK
 	if alert:
 		return KIND_ALERT
+	var shk: Variant = sq.get("shock_ms")
+	if shk != null and now - int(shk) < SHOCK_HOLD_MS:
+		return KIND_SHOCK
+	# Знак висит, пока ошеломлён хоть один вставший (ТЗ 18.11.2026: шок 6 с)
+	if shk != null and now < int(sq.get("shock_until_ms", 0)):
+		return KIND_SHOCK
 	return 0
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ПОДСКАЗКА У БЕЛОГО «!» (ТЗ 18.11.2026, п. 3)
+# ─────────────────────────────────────────────────────────────────────────────
+const TIP_SHOCK_CAV := "Ошеломлены ударом конницы"
+const TIP_SHOCK := "Ошеломлены"
+## ТЗ 18.11.2026 (четвёртое письмо): подписи остальных значков
+const TIP_PANIC := "Паникует"
+const TIP_RETREAT := "Отступает в замок для восстановления"
+const TIP_STUCK := "Растерян"
+## Подпись «выезжает» слева направо: столько знаков в секунду
+const TIP_TYPE_CPS := 45.0
+var _tip_key: int = 0
+var _tip_chars: float = 0.0
+
+## Текст подписи значка по ключу слота ("" — значка нет)
+func tip_for(key: int) -> String:
+	var sv: Variant = _by_key.get(key)
+	if sv == null:
+		return ""
+	var s: Slot = sv
+	if s.kind == KIND_STUCK:
+		return TIP_STUCK
+	if s.kind == KIND_SHOCK:
+		var sq: Variant = GameManager.squads.get(key)
+		return TIP_SHOCK_CAV if sq != null and (sq as Dictionary).has("shock_cav_ms") else TIP_SHOCK
+	if s.kind == KIND_ALERT:
+		return TIP_PANIC if s.pulse or GameManager.squad_panicked(key) else TIP_RETREAT
+	return ""
+## Радиус наведения на значок, пикселей экрана
+const TIP_PX := 30.0
+var _tip_layer: CanvasLayer = null
+var _tip_label: Label = null
+## Над каким отрядом сейчас показана подсказка (0 — нет); стендам
+var tip_sid: int = 0
+
+func tip_text() -> String:
+	return _tip_label.text if _tip_label != null and _tip_label.visible else ""
+
+## Подсказка под курсором: значок ошеломления ближе TIP_PX к точке экрана
+func tip_at(mouse: Vector2, cam: Camera3D) -> int:
+	var best: int = 0
+	var bd: float = TIP_PX * TIP_PX
+	if cam == null:
+		return 0
+	for key in _by_key:
+		var s: Slot = _by_key[key]
+		if s.kind == 0 or s.leaving or not s.spr.visible:
+			continue
+		var wp: Vector3 = s.spr.global_position
+		if cam.is_position_behind(wp):
+			continue
+		var d2: float = cam.unproject_position(wp).distance_squared_to(mouse)
+		if d2 <= bd:
+			bd = d2
+			best = int(key)
+	return best
+
+func _tip_update() -> void:
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var sid: int = 0
+	if not _by_key.is_empty():
+		sid = tip_at(vp.get_mouse_position(), vp.get_camera_3d())
+	tip_sid = sid
+	if sid == 0:
+		if _tip_label != null:
+			_tip_label.visible = false
+		return
+	if _tip_label == null:
+		_tip_layer = CanvasLayer.new()
+		_tip_layer.layer = 90
+		add_child(_tip_layer)
+		_tip_label = Label.new()
+		_tip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_tip_label.add_theme_font_size_override("font_size", 13)
+		_tip_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+		_tip_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0))
+		_tip_label.add_theme_constant_override("outline_size", 5)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.05, 0.08, 0.82)
+		sb.set_corner_radius_all(4)
+		sb.set_content_margin_all(4)
+		_tip_label.add_theme_stylebox_override("normal", sb)
+		_tip_layer.add_child(_tip_label)
+	var txt: String = tip_for(sid)
+	if txt == "":
+		_tip_label.visible = false
+		tip_sid = 0
+		return
+	# «Бегущая строка»: подпись набирается слева направо при наведении
+	if sid != _tip_key or _tip_label.text != txt or not _tip_label.visible:
+		_tip_key = sid
+		_tip_chars = 0.0
+		_tip_label.text = txt
+		# ТЗ 22.11.2026, п. Б2: плашка по длине слова (Label сам не сжимается)
+		_tip_label.size = Vector2.ZERO
+	if _OptSM.marker_tip_instant:
+		_tip_label.visible_characters = -1
+	else:
+		_tip_chars = minf(_tip_chars + get_process_delta_time() * TIP_TYPE_CPS, float(txt.length()))
+		_tip_label.visible_characters = maxi(1, int(_tip_chars))
+	_tip_label.visible = true
+	_tip_label.position = vp.get_mouse_position() + Vector2(16.0, 18.0)
 
 ## «?»: свежее событие или стойло по прогрессу к цели
 func _stuck_fresh(sid: int, sq: Dictionary, now: int) -> bool:
@@ -442,6 +658,18 @@ const STALL_LEG_JUMP_M := 2.0
 ## тупик). Коробка в бою (_box_on) держит задние ряды намеренно — не в счёт.
 ## Не весь состав: стоящий отряд обошёлся бы в 60 проверок
 const SAMPLE_MEN := 5
+## Очередь за своими: цель не дальше этого и её отряд бьют
+const QUEUE_NEAR_M := 14.0
+## Стендам: сколько раз «?» не зажёгся из-за очереди за своими
+static var queue_skips: int = 0
+static func _queued_behind(u: Unit, tg: Unit) -> bool:
+	if tg.squad_id <= 0 or not GameManager.squad_hit_recently(tg.squad_id):
+		return false
+	var a: Vector3 = u.global_position
+	var b: Vector3 = tg.global_position
+	var dx: float = b.x - a.x
+	var dz: float = b.z - a.z
+	return dx * dx + dz * dz <= QUEUE_NEAR_M * QUEUE_NEAR_M
 static func _goal_gap(sq: Dictionary) -> float:
 	var seen := 0
 	var sum := 0.0
@@ -463,6 +691,12 @@ static func _goal_gap(sq: Dictionary) -> float:
 			if tg != null and is_instance_valid(tg) and not u._box_on:
 				if tg is Unit and (tg as Unit).moved_recently():
 					return INF   # погоня за бегущим — не тупик
+				# ОЧЕРЕДЬ ЗА СВОИМИ — НЕ ТУПИК (ТЗ 15.11.2026): вторая линия стоит
+				# у цели, которую уже рубят (отряд цели бьют), до неё рукой подать —
+				# дороги не «нет», её занимают дерущиеся. Знака нет вовсе
+				if _OptSM.stall_mark_queue and tg is Unit and _queued_behind(u, tg as Unit):
+					queue_skips += 1
+					return INF
 				want = true
 		if want:
 			var nx: Vector3 = u._unstick_next_point()
@@ -576,9 +810,11 @@ func _place(key: int, kind: int, p: Vector3, cam: Camera3D) -> void:
 		s.spr.visible = true
 	if s.kind != kind:
 		s.kind = kind
-		var tex: ImageTexture = alert_texture() if kind == KIND_ALERT else stuck_texture()
+		var tex: ImageTexture = alert_texture() if kind == KIND_ALERT else (alert_white_texture() if kind == KIND_SHOCK else stuck_texture())
+		s.pulse = false
+		s.white = kind == KIND_SHOCK
 		s.spr.texture = tex
-		s.spr.pixel_size = ICON_H / float(tex.get_height())
+		s.spr.pixel_size = icon_h() / float(tex.get_height())
 	s.target = p
 	s.seen = true
 
@@ -657,7 +893,35 @@ const GLYPH_STUCK := [
 	"............",
 ]
 
+## ── ЖЁЛТОГО «!» БОЛЬШЕ НЕТ (ТЗ 19.11.2026, п. 2, ручка marker_white_alert) ──
+## Паника — белый «!» плавно мигает; отход в крепость — тот же белый, ровный.
+## Листы — аккуратные рисунки tools/make_marker_icons.py (alert_white.png,
+## stuck.png), обрезанные до долей 3:4; значок вдвое меньше (ICON_H_SLIM)
+const ICON_H_SLIM := 0.62
+const ALERT_PNG := "res://assets/ui/markers/alert_white.png"
+const STUCK_PNG := "res://assets/ui/markers/stuck.png"
+static func _png_tex(path: String) -> ImageTexture:
+	if not ResourceLoader.exists(path):
+		return null
+	var t := load(path) as Texture2D
+	var img: Image = t.get_image() if t != null else null
+	if img == null:
+		return null
+	if img.is_compressed():
+		img.decompress()
+	var h: int = img.get_height()
+	var w: int = h * 3 / 4
+	var x0: int = maxi((img.get_width() - w) / 2, 0)
+	var out: Image = img.get_region(Rect2i(x0, 0, mini(w, img.get_width()), h))
+	out.generate_mipmaps()
+	return ImageTexture.create_from_image(out)
+
+static func icon_h() -> float:
+	return ICON_H_SLIM if _OptSM.marker_white_alert else ICON_H
+
 static func alert_texture() -> ImageTexture:
+	if _OptSM.marker_white_alert:
+		return alert_white_texture()
 	if _tex_alert == null:
 		_tex_alert = _glyph_texture(GLYPH_ALERT, Color(1.0, 0.86, 0.22),
 			Color(0.86, 0.58, 0.08), Color(1.0, 0.97, 0.70))
@@ -665,12 +929,16 @@ static func alert_texture() -> ImageTexture:
 
 ## Белый «!» — второй лист мигания паникующего отряда
 static func alert_white_texture() -> ImageTexture:
+	if _tex_alert_white == null and _OptSM.marker_white_alert:
+		_tex_alert_white = _png_tex(ALERT_PNG)
 	if _tex_alert_white == null:
 		_tex_alert_white = _glyph_texture(GLYPH_ALERT, Color(1.0, 1.0, 1.0),
 			Color(0.82, 0.84, 0.88), Color(1.0, 1.0, 1.0))
 	return _tex_alert_white
 
 static func stuck_texture() -> ImageTexture:
+	if _tex_stuck == null and _OptSM.marker_white_alert:
+		_tex_stuck = _png_tex(STUCK_PNG)
 	if _tex_stuck == null:
 		_tex_stuck = _glyph_texture(GLYPH_STUCK, Color(0.92, 0.20, 0.16),
 			Color(0.62, 0.08, 0.08), Color(1.0, 0.62, 0.55))

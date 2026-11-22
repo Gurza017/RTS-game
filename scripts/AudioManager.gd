@@ -75,7 +75,15 @@ const AMBIENCE_RIVER := DIR_MUSIC + "River Stream Loop.ogg"
 ## [4.24-4.64]; у «go go go» голос начинается с 1.14 с — тишина в начале
 ## файла пропускается
 const VOICE_GO_GO_GO := DIR_SFX + "magiaz-man_saying_go_go_go-396189.mp3"
-const VOICE_COME_ON  := DIR_SFX + "magiaz-man_saying_come_on-396180.mp3"
+## «Come on!» — ТРИ ОТДЕЛЬНЫХ ФАЙЛА (ТЗ 20.11.2026): исходный
+## magiaz-man_saying_come_on-396180.mp3 — три интонации подряд, и кусок
+## from/to держался только остановкой по позиции в _tick_voice_clips (на
+## просевшем кадре и после паузы звука договаривались все три). Нарезка —
+## по огибающей, фейды 8/40 мс; выбор — случайный из пула worker_build
+const VOICE_COME_ON_1 := DIR_SFX + "come_on_1.wav"
+const VOICE_COME_ON_2 := DIR_SFX + "come_on_2.wav"
+const VOICE_COME_ON_3 := DIR_SFX + "come_on_3.wav"
+const VOICE_COME_ON  := VOICE_COME_ON_1
 const MARCH_WALK_LOOP := DIR_VOICE + "community-marching-loop-32908.mp3"
 const MARCH_RUN_LOOP  := DIR_VOICE + "magiaz-soldiers_marching-394036.mp3"
 
@@ -175,6 +183,9 @@ const UI_BANK := {
 	# низким хвостом — защитная стойка (щит). Процедурные (_marker_stream)
 	"marker_sword":  MARKER_SWORD_ID,
 	"marker_shield": MARKER_SHIELD_ID,
+	# Всплывающий значок над отрядом — «вжух» владельца (ТЗ 18.11.2026);
+	# процедурный MARKER_POP_ID остаётся запасным
+	"marker_pop":    "marker_whoosh.mp3",
 	# ── ОТКЛИК РАБОЧЕГО, ПЕРВАЯ СТУПЕНЬ (ТЗ 24.10.2026) ──────────────────────
 	# Короткий тихий щелчок — первый клик по рабочему. Вторая ступень берёт
 	# штатное событие (pick_squad / order_move), третья — голос (worker_ack
@@ -195,6 +206,8 @@ const BALLISTA_HIT_ID := "@proc_ballista_hit"
 const BANNER_READY_ID := "@proc_banner_ready"
 const MARKER_SWORD_ID := "@proc_marker_sword"
 const MARKER_SHIELD_ID := "@proc_marker_shield"
+## Мягкий «бум» всплывшего значка: низкий удар 190 → 120 Гц и тихий колокольчик
+const MARKER_POP_ID := "@proc_marker_pop"
 ## Варварский клич свинобосса (ТЗ 28.10.2026): процедурный рык, _screech_stream
 const BOSS_SCREECH_ID := "@proc_boss_screech"
 
@@ -235,6 +248,7 @@ const UI_LIMITS := {
 	# −10 дБ (ТЗ 03.11.2026, пятое письмо: «звук значительно тише»)
 	"marker_sword":  {"gap": 0.12, "db": -21.0},
 	"marker_shield": {"gap": 0.12, "db": -20.0},
+	"marker_pop":    {"gap": 0.10, "db": -10.0},
 	# Тише кнопки: это «тик» подтверждения, а не нажатие
 	"worker_pick":   {"gap": 0.04, "db": -12.0},
 }
@@ -295,9 +309,9 @@ const VOICE_BANK := {
 const ORDER_REPLIES := [
 	{"id": "hold_line", "file": VOICE_HOLD_LINE},
 	{"id": "go_go_go",  "file": VOICE_GO_GO_GO, "from": 1.0},
-	{"id": "come_on_1", "file": VOICE_COME_ON, "from": 0.20, "to": 1.10},
-	{"id": "come_on_2", "file": VOICE_COME_ON, "from": 2.12, "to": 3.10},
-	{"id": "come_on_3", "file": VOICE_COME_ON, "from": 4.12, "to": 5.06},
+	{"id": "come_on_1", "file": VOICE_COME_ON_1},
+	{"id": "come_on_2", "file": VOICE_COME_ON_2},
+	{"id": "come_on_3", "file": VOICE_COME_ON_3},
 	# «Forward, march!» — прежний файл 5+, теперь одна из фраз массового марша
 	{"id": "forward_march", "file": VOICE_MARCH_5PLUS},
 ]
@@ -790,6 +804,9 @@ const SFX_BANK := {
 	# «щиты» — мечники встают в «Защиту» (стена щитов, on_squad_stance)
 	"speech_attack": ["speech_attack_1.wav", "speech_attack_2.wav",
 					  "speech_attack_3.wav", "speech_attack_4.wav"],
+	# Письмо 15.11.2026, п. 2: те же нарезки на приказ атаки ПКМ (свои пределы)
+	"speech_attack_order": ["speech_attack_1.wav", "speech_attack_2.wav",
+							"speech_attack_3.wav", "speech_attack_4.wav"],
 	"shields_up":    ["speech_shields_1.wav", "speech_shields_2.wav",
 					  "speech_shields_3.wav"],
 	# ТЗ 13.11.2026, кавалерия (нарезка qa_audio_env/cav_slice.py): клич
@@ -953,7 +970,7 @@ const SFX_LIMITS := {
 	# Рык тролля: редкий, тяжёлый; окно держит его от пулемёта при трёх троллях
 	"troll_growl": {"voices": 2, "gap": 1.5, "db": -4.0, "pitch": [0.92, 1.06]},
 	"troll_victory": {"voices": 1, "gap": 2.5, "db": -3.0, "pitch": [0.97, 1.03]},
-	"water_splash": {"voices": 3, "gap": 0.15, "db": -6.0, "pitch": [0.92, 1.08]},
+	"water_splash": {"voices": 3, "gap": 0.15, "db": -3.7, "pitch": [0.92, 1.08]},   # ТЗ 22.11.2026, Б1: +30 % (было −6.0)
 	# ── УДАР ДУБИНОЙ (15.09.2026) ────────────────────────────────────────────
 	# Тролль в бою бьёт КАЖДЫЙ attack_cooldown (≈1.17 с), сериями до одышки, а
 	# троллей на карте единицы (TROLL_GUARDS_MAX + разовая волна защиты) — трёх
@@ -977,6 +994,12 @@ const SFX_LIMITS := {
 	# Пуш: на 30 % тише рыка ярости (−6.7 + 20·lg 0.7 = −9.8 дБ), регулярно
 	"push_angry":     {"voices": 3, "gap": 0.6, "db": -9.8, "pitch": [0.94, 1.06], "shuffle": true},
 	"speech_attack":  {"voices": 2, "gap": 1.5, "db": -5.0, "pitch": [0.96, 1.04], "shuffle": true},
+	# Письмо 15.11.2026, п. 2: «Attack!» на приказ ПКМ — быстрее и резче
+	# (pitch ×1.17-1.23 — дубль короче на ~17 %), громче на 4 дБ, старт с
+	# from 0.05 с — срезана тишина перед словом (~60 мс во всех четырёх
+	# нарезках); шины эффектов у SFX нет — дисторшн не заводится
+	"speech_attack_order": {"voices": 2, "gap": 0.5, "db": -1.0, "pitch": [1.17, 1.23], "shuffle": true,
+							 "rng_pitch": true, "from": 0.05},
 	"shields_up":     {"voices": 2, "gap": 2.0, "db": -5.0, "pitch": [0.97, 1.03], "shuffle": true},
 	# Кавалерия (ТЗ 13.11.2026): клич на 1 дБ тише речи «Attack!» (звучит
 	# поверх галопа), пик 100 мс −19 дБ — на 4.4 дБ ниже sword_hit (−14.6);
@@ -1016,6 +1039,26 @@ const PUSH_DRIFT_GAP := 2.5
 ## «Attack!» в миг столкновения и «Shields up!» — не чаще раза в окно на отряд
 const SPEECH_ATTACK_CHANCE := 0.6
 const SPEECH_GAP := 8.0
+## ── ПИСЬМО 15.11.2026: РЫЧАНИЕ ТОЛЬКО У РЫЦАРЕЙ И ДВУРУЧНИКОВ, И РЕЖЕ ─────
+## Роды, которым дозволено рычание angry1-4 (рык схватки, пуш, рык ярости)
+const ROAR_UNIT_IDS := {"warrior": true, "swordsman": true}
+## Доля жребия, которая остаётся при perf_config.roar_rare: ~каждое второе-
+## третье окно (0.4 — в 2.5 раза реже)
+const ROAR_RARE_KEEP := 0.4
+## «Attack!» на приказ атаки ПКМ: роды, наверняка, не чаще окна на отряд
+const SPEECH_ORDER_TYPES := {"warrior": true, "swordsman": true}
+const SPEECH_ORDER_GAP := 3.0
+var speech_orders: int = 0          # стендам: сколько «Attack!» на приказ прозвучало
+
+## Шанс рычания с учётом ручки roar_rare
+static func roar_chance(base: float) -> float:
+	return base * ROAR_RARE_KEEP if _SysM.roar_rare else base
+
+## Дозволено ли рычание роду (ручка roar_knights_only); goblin — никогда
+static func roar_ok(stat_id: String, fac: int) -> bool:
+	if fac == Constants.FACTION_GOBLIN:
+		return false
+	return ROAR_UNIT_IDS.has(stat_id) if _SysM.roar_knights_only else true
 ## Кавалерия (ТЗ 13.11.2026): клич «Charge!» и удар конной массы — свои слоты
 const SLOT_CAV_CRY := 4
 const SLOT_CAV_GALLOP := 5
@@ -1707,9 +1750,30 @@ var build_ack_voices: int = 0
 func worker_build_ack() -> bool:
 	play_ui("build_door")   # ТЗ 13.11.2026, п. 7 (был щелчок click_base)
 	_build_ack_n += 1
-	if _build_ack_n % 3 != 0:
+	# ТЗ 18.11.2026: «Come on!» на каждый приказ (окно COME_ON_GAP_SEC), не на третий
+	if not _OptAM.worker_voice_often:
+		if _build_ack_n % 3 != 0:
+			return false
+		build_ack_voices += 1
+		play_voice("worker_build")
+		return true
+	return worker_come_on()
+
+## «Come on!» рабочих с собственным окном повтора (ТЗ 18.11.2026: чаще)
+const _OptAM := preload("res://scripts/perf_config.gd")
+const COME_ON_GAP_SEC := 2.0
+var _come_on_at: float = -999.0
+var _order_voice_n: int = 0
+var come_on_voices: int = 0
+func worker_come_on(now_sec: float = -1.0) -> bool:
+	var now: float = now_sec if now_sec >= 0.0 else float(Time.get_ticks_msec()) * 0.001
+	if now - _come_on_at < COME_ON_GAP_SEC:
 		return false
+	_come_on_at = now
+	# Окно банка (4 с) снимаем: «чаще» держит своё окно
+	_voice_last.erase("worker_build")
 	build_ack_voices += 1
+	come_on_voices += 1
 	play_voice("worker_build")
 	return true
 
@@ -1790,6 +1854,11 @@ func worker_ack(kind: String = "pick", now_sec: float = -1.0) -> String:
 			_wack_voice_at = now
 		_:
 			worker_ack_last = ""
+	# Приказ хода/добычи рабочим: «Come on!» на каждый второй (ТЗ 18.11.2026)
+	if kind == "order" and _OptAM.worker_voice_often:
+		_order_voice_n += 1
+		if _order_voice_n % 2 == 0:
+			worker_come_on(now)
 	return worker_ack_last
 
 ## Сброс серии (стенды, новая партия)
@@ -2597,6 +2666,10 @@ func _on_cav_charge_start(sid: int, squad_type: String, fac: int, at: Vector3) -
 ## Приказ атаки по врагу (SelectionManager, ПКМ): отряды приказа. Возвращает,
 ## сколько кличей прозвучало
 func cav_attack_order(sids: Array) -> int:
+	# «Attack!» рыцарей/двуручников (письмо 15.11.2026, п. 2) — тот же повод
+	# (ПКМ по врагу, SelectionManager), отдельной точки вызова не заводим
+	if _SysM.speech_voice and _SysM.speech_attack_order:
+		speech_attack_order(sids)
 	var n: int = 0
 	for s in sids:
 		var sid: int = int(s)
@@ -2613,6 +2686,35 @@ func cav_attack_order(sids: Array) -> int:
 				CAV_CRY_ORDER_CHANCE):
 			n += 1
 	return n
+
+## ── «ATTACK!» НА ПРИКАЗ АТАКИ (письмо 15.11.2026, п. 2) ───────────────────
+## Отряды приказа игрока: первый отряд рыцарей или двуручников кричит
+## наверняка (окно отряда SPEECH_ORDER_GAP, слот речи); один клич на приказ —
+## пять отрядов в выделении не дают пять голосов. Возвращает, прозвучал ли
+func speech_attack_order(sids: Array) -> bool:
+	for s in sids:
+		var sid: int = int(s)
+		var sv: Variant = GameManager.squads.get(sid)
+		if sv == null:
+			continue
+		var sq: Dictionary = sv
+		if int(sq.get("faction", -1)) != Constants.FACTION_PLAYER \
+				or not SPEECH_ORDER_TYPES.has(String(sq.get("type", ""))):
+			continue
+		var c: Vector2 = GameManager.squad_centre_xz(sid)
+		if not c.is_finite():
+			continue
+		var calls0: int = squad_voice_calls
+		if squad_voice("speech_attack_order", sid,
+				Vector3(c.x, GameManager.get_terrain_height(c.x, c.y), c.y),
+				1.0, SPEECH_ORDER_GAP, SLOT_SPEECH):
+			speech_orders += 1
+			return true
+		# Окно открыто, но звук не прошёл (туман, даль, предел категории) —
+		# клич приказа израсходован, следующий отряд не кричит вместо него
+		if squad_voice_calls != calls0:
+			return false
+	return false
 
 ## Столкновение отряда (GameManager._sweep_clash, первый контакт после
 ## тишины): у конницы — удар массы копыт и, у людей, клич вперемешку
@@ -3013,7 +3115,8 @@ func _marker_stream(id: String) -> AudioStream:
 		return have
 	var hz: int = 22050
 	var sword: bool = id == MARKER_SWORD_ID
-	var sec: float = 0.16 if sword else 0.20
+	var pop: bool = id == MARKER_POP_ID
+	var sec: float = 0.16 if sword else (0.42 if pop else 0.20)
 	var n: int = int(float(hz) * sec)
 	var data := PackedByteArray()
 	data.resize(n * 4)
@@ -3022,7 +3125,14 @@ func _marker_stream(id: String) -> AudioStream:
 	for i in range(n):
 		var t: float = float(i) / float(hz)
 		var v: float
-		if sword:
+		if pop:
+			var fp: float = 120.0 + 70.0 * exp(-26.0 * t)
+			ph += TAU * fp / float(hz)
+			ph2 += TAU * 660.0 / float(hz)
+			var eb: float = minf(t / 0.006, 1.0) * exp(-11.0 * t)
+			var ec: float = minf(t / 0.010, 1.0) * exp(-9.0 * t)
+			v = (sin(ph) * eb * 0.75 + (sin(ph2) + 0.4 * sin(ph2 * 1.5)) * ec * 0.16) * 0.8
+		elif sword:
 			var f: float = 420.0 + 340.0 * minf(t / 0.11, 1.0)
 			ph += TAU * f / float(hz)
 			var env: float = minf(t / 0.012, 1.0) * exp(-14.0 * t)
@@ -3237,7 +3347,7 @@ func _stream(path: String) -> AudioStream:
 			return _bell_stream(path)
 		if path == BOSS_SCREECH_ID:
 			return _screech_stream()
-		if path == MARKER_SWORD_ID or path == MARKER_SHIELD_ID:
+		if path == MARKER_SWORD_ID or path == MARKER_SHIELD_ID or path == MARKER_POP_ID:
 			return _marker_stream(path)
 		if path == BALLISTA_SHOT_ID or path == BALLISTA_HIT_ID:
 			return _ballista_stream(path)
@@ -3436,7 +3546,9 @@ func play_3d(cat: String, at: Vector3) -> bool:
 		voice.pitch_scale = randf_range(float(pr[0]), float(pr[1]))
 	if _clash_until_ms > 0 and Time.get_ticks_msec() < _clash_until_ms:
 		voice.pitch_scale *= CLASH_PITCH
-	voice.play()
+	# from (письмо 15.11.2026): старт с отступа в секундах потока — срез тишины
+	# перед словом; у категорий без ключа 0.0, как было
+	voice.play(float(lim.get("from", 0.0)))
 	sfx_played += 1
 	return true
 

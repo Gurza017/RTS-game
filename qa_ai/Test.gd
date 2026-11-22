@@ -56,6 +56,10 @@ func _run() -> void:
 	GameManager.world_bounds_enabled = false
 	await frames(2)
 	ai = main.enemy_ai
+	# Ответный удар (TOTAL_RETALIATION) — не переменная этого стенда: на 60
+	# потерях он на 120 с ставит ВСЕМ отрядам ROLE_ASSAULT, и блок 5 судит
+	# оборону посреди удара
+	ai._retal_next_ok = 1.0e12
 
 	_test_config()
 	await _test_start()
@@ -373,6 +377,13 @@ func _test_training_to_limits() -> void:
 	await flush(_enemy_bld("stable"), 400)
 	await flush(_enemy_bld("siege_workshop"), 400)
 	await ai_tick()
+	# Раздача планов — очередью с бюджетом времени на кадр: блок 5 судит стойку
+	# после того, как очередь опустела (свой такт ИИ на это время придержан)
+	var qg := 0
+	while ai._order_at < ai._order_queue.size() and qg < 600:
+		ai._think_timer = 0.0
+		await get_tree().process_frame
+		qg += 1
 	print("  ИТОГ: %s" % ai.report())
 	print("  максимум заказов в одной очереди: %d (лимит MAX_QUEUED_ORDERS=%d)" % [
 		max_queue, _AICfg.MAX_QUEUED_ORDERS])

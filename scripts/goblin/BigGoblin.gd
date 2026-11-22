@@ -36,6 +36,7 @@ extends Unit
 const _SSParser := preload("res://scripts/SpriteSheetParser.gd")
 const _GobCfgB  := preload("res://scripts/goblin/goblin_config.gd")
 const _OptBG    := preload("res://scripts/perf_config.gd")
+const _UStatsBG := preload("res://scripts/unit_stats_config.gd")
 
 ## Ленты — ГОБЛИНСКИЕ, просто крупнее. Отдельного арта у туши нет и не нужно
 const SHEET_DIR := "res://assets/factions/Goblin/"
@@ -82,6 +83,22 @@ func _ready() -> void:
 	var wmin: float = move_speed * _GobCfgB.BIG_WALK_ANIM_FRAC
 	_walk_min2 = wmin * wmin
 
+## ── ШАГ ПО ЗЕМЛЕ (ТЗ 20.11.2026, ручка big_walk_stride) ─────────────────
+## Лента — бег гоблина на его 10 к/с, а лист втрое крупнее при скорости
+## 0.7 гоблинской: ступни проходили за кадр втрое больше земли, чем тело, —
+## туша «буксовала» на месте и выглядела тормозящей. Темп ленты — по
+## отношению шага к шагу гоблина, с полом BIG_WALK_FPS_MIN (ниже — рывками)
+const BIG_WALK_FPS_MIN := 0.5
+func walk_anim_mult() -> float:
+	if not _OptBG.big_walk_stride:
+		return super.walk_anim_mult()
+	var gob: float = float(_UStatsBG.STATS["goblin_spearman"].get("movement_speed", 2.2))
+	var k: float = _GobCfgB.BIG_PIXEL_SIZE / _GobCfgB.PIXEL_SIZE
+	return clampf(_effective_walk() / maxf(gob * k, 0.1), BIG_WALK_FPS_MIN, 1.0)
+
+func _effective_walk() -> float:
+	return move_speed * (_OptBG.big_walk_speed_mult if _OptBG.big_walk_stride else 1.0)
+
 ## Стендам: подхваты чужой цели у пехоты орды и подходы к своей пехоте
 var escorts_taken: int = 0
 var follows_issued: int = 0
@@ -122,6 +139,16 @@ func _apply_big_scale(asp: AnimatedSprite3D) -> void:
 # ─────────────────────────────────────────────────────────────────────────────
 func sep_radius() -> float:
 	return SEP_MIN_DIST * _GobCfgB.BIG_SIZE_SCALE * _GobCfgB.BIG_SEP_MULT / 3.0
+
+## Туша к туше — не ближе big_gap_m (ТЗ 20.11.2026, четвёртое письмо, п. 6);
+## пехоту (свою и чужую) туша по-прежнему держит на sep_radius()
+func giant_gap() -> float:
+	return _OptBG.big_gap_m if _OptBG.big_spacing else 0.0
+
+## Зеркало идущей туши меняется, только если новая сторона хода держится
+## big_flip_hold_ms подряд (ТЗ 20.11.2026, четвёртое письмо, п. 6)
+func look_flip_hold_ms() -> int:
+	return _OptBG.big_flip_hold_ms if _OptBG.big_flip_steady else 0
 
 ## Радар охоты — часы в тике: туша по физике не спит (BigStand, этап 3)
 func may_sleep_physics() -> bool:
@@ -282,6 +309,30 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 ##   • на охоте поводок BIG_PURSUIT_LIMIT (pursuit_limit), кайт не спасает;
 ##   • цель кончилась — ближайший чужой в BIG_HUNT_RADIUS; никого —
 ##     возврат на прерванную точку (command_move), охота снята
+## ── ДАЛЬНИЙ ВЫСТРЕЛ ТУШУ НЕ ТОРМОЗИТ (ТЗ 21.11.2026, третье письмо, п. 3,
+## ручка big_no_brake) ── стрелок из гарнизона/с крыши (вне карты, достать
+## нельзя) и дальний обстрел на марше разворачивали тушу на стрелка: она
+## вставала у башни и «тормозила». Удар в упор — по-прежнему ответ
+const BIG_FAR_BLOW_PAD := 2.0
+var far_blows_ignored: int = 0
+func _far_blow(attacker: Node3D) -> bool:
+	if not _OptBG.big_no_brake or not (attacker is Unit):
+		return false
+	var au := attacker as Unit
+	if au.garrisoned:
+		return true
+	if state != State.MOVING:
+		return false
+	var mp: Vector3 = position if _local_xform else global_position
+	var d: Vector3 = au.global_position - mp
+	var r: float = attack_range + _pad_of(attacker) + BIG_FAR_BLOW_PAD
+	return d.x * d.x + d.z * d.z > r * r
+
+func _march_ignores_blow(attacker: Node3D) -> bool:
+	if _far_blow(attacker):
+		return true
+	return super._march_ignores_blow(attacker)
+
 func _engage(foe: Node3D) -> void:
 	if foe == null or not is_instance_valid(foe) or _panicked or retreating:
 		return
@@ -455,6 +506,9 @@ func take_damage(amount: float, attacker: Node3D = null) -> void:
 		return
 	if not (attacker is Unit):
 		return
+	if _far_blow(attacker):
+		far_blows_ignored += 1
+		return
 	var t := attack_target
 	var alive: bool = t != null and is_instance_valid(t) \
 		and not (t is Unit and (t as Unit).is_dead())
@@ -565,7 +619,7 @@ func _sweep_now(loud: bool) -> void:
 		# ── ОТБРОС: ТОТ ЖЕ КАНАЛ, ЧТО У КОННИЦЫ ───────────────────────────
 		# Своей механики отбрасывания не заводится: apply_knockback уже умеет
 		# и затухающую скорость, и метку для картинки, и проверку чужих тел
-		if is_instance_valid(u) and not u.is_dead():
+		if not _OptBG.goblin_no_knockback and is_instance_valid(u) and not u.is_dead():
 			var away := Vector3(u.global_position.x - mp.x, 0.0,
 				u.global_position.z - mp.z)
 			if away.length_squared() < 1e-4:

@@ -19,6 +19,8 @@ var _fail := 0
 var _log: Array = []
 
 func _ready() -> void:
+	# Стенд стережёт ПРЕЖНИЙ штаб орды; простой штаб (ТЗ 21.11.2026) — qa_horde_simple
+	preload("res://scripts/perf_config.gd").horde_hq_simple = false
 	call_deferred("_run")
 
 func verdict(t: String, ok: bool, d: String = "") -> void:

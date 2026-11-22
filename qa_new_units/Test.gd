@@ -736,8 +736,9 @@ func _check_catapult_flip() -> void:
 				break
 		if int(c.get("shots_fired")) > sf0:
 			shots += 1
-		# Лист смотрит влево: зеркало — когда цель справа по экрану
-		if bool(c._flip_h_state) != (sgn > 0.0):
+		# Разворот 16.11.2026 («едут задом наперёд»): передок рамы на листе справа,
+		# зеркало — когда цель слева по экрану
+		if bool(c._flip_h_state) != (sgn < 0.0):
 			ok_side = false
 		if not is_nan(c.turn_angle()):
 			ok_turn = false
@@ -752,7 +753,7 @@ func _check_catapult_flip() -> void:
 		_kill_all([c])
 		await pframes(4)
 	verdict("N1 бросок состоялся в обе стороны без доворота", shots == 2, "бросков %d из 2" % shots)
-	verdict("N2 цель справа — зеркало, цель слева — без зеркала", ok_side)
+	verdict("N2 цель слева — зеркало, цель справа — без зеркала", ok_side)
 	verdict("N3 угла поворота нет ни у бойца, ни в базисе слота", ok_turn)
 	verdict("N4 при падении ядра показан раскол", _Stone.impacts_shown - imp0 >= 2,
 		"расколов %d" % (_Stone.impacts_shown - imp0))

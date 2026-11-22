@@ -307,7 +307,8 @@ func _block_b(auto: Node) -> void:
 	# статуса) не меняет размер окна
 	var frame := _find(hud._overlay, "ModalPanel") as Control
 	var size0: Vector2 = frame.size if frame != null else Vector2.ZERO
-	var b3 := _find(hud._overlay, "SaveSlot3") as Button
+	# ТЗ 21.11.2026 (п. 10): слоты без предела — сохранение кнопкой в новый слот
+	var b3 := _find(hud._overlay, "SaveConfirm") as Button
 	if b3 != null:
 		b3.pressed.emit()
 	await get_tree().process_frame

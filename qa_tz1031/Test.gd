@@ -315,8 +315,14 @@ func _block_b() -> void:
 	var off: Dictionary = await _am_def(false, false)
 	var fo: Dictionary = await _am_def(true, true)
 	print("    вкл: %s; выкл: %s; со встречным: %s" % [str(on), str(off), str(fo)])
-	verdict("B1 на марше [A] стойка «Защита» не снимается", bool(on["march_def"]))
-	verdict("B2 по прибытии отряд стоит в «Защите»", bool(on["arrived"]) and bool(on["arr_def"]))
+	# РАЗВОРОТ 20.11.2026 (четвёртое письмо, п. 5, ручка am_drop_defense): [A]
+	# снимает «Защиту» в «вольно», по прибытии стойка не возвращается
+	if _Opt.am_drop_defense:
+		verdict("B1 (am_drop_defense) на марше [A] «Защита» снята", not bool(on["march_def"]))
+		verdict("B2 (am_drop_defense) по прибытии «Защита» не возвращается", bool(on["arrived"]) and not bool(on["arr_def"]))
+	else:
+		verdict("B1 на марше [A] стойка «Защита» не снимается", bool(on["march_def"]))
+		verdict("B2 по прибытии отряд стоит в «Защите»", bool(on["arrived"]) and bool(on["arr_def"]))
 	verdict("B3 встречного отряд в «Защите» бьёт", bool(fo["fought"]) and int(fo.get("foe_hurt", 0)) > 0, "задето врагов %d" % int(fo.get("foe_hurt", 0)))
 	verdict("B0 без ручки — на марш «Защита» снимается (прежнее)", not bool(off["march_def"]))
 

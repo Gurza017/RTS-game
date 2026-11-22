@@ -119,7 +119,18 @@ func income_per_sec() -> float:
 func _needs_tick() -> bool:
 	return true
 
+## Часы подсистемы для телеметрии партии (perf_config.sys_meter, аудит 17.11.2026):
+## выключено — одна проверка bool; тело такта — _process_body
+const _OptSys := preload("res://scripts/perf_config.gd")
 func _process(delta: float) -> void:
+	if not _OptSys.sys_meter:
+		_process_body(delta)
+		return
+	var _sys_t: int = Time.get_ticks_usec()
+	_process_body(delta)
+	_OptSys.sys_add("mine", Time.get_ticks_usec() - _sys_t)
+
+func _process_body(delta: float) -> void:
 	super._process(delta)
 	if _dead:
 		return
@@ -218,6 +229,22 @@ func _capture(f: int) -> void:
 	_refresh_name()
 	if f != Constants.FACTION_PLAYER and _rally_visible:
 		set_selected(false)
+	# ── ЗАХВАЧЕН — БИТЬ ЕГО БОЛЬШЕ НЕКОМУ (ТЗ 21.11.2026, п. 7) ──────────────
+	# Новый хозяин продолжал рубить свой же рудник: цель и замок атакующих
+	# снимаются, отряд встаёт на месте
+	if _Opt.mine_capture_no_hit:
+		for n in GameManager.unit_grid.query_radius(global_position, 30.0):
+			if n == null or not is_instance_valid(n):
+				continue
+			var u := n as Unit
+			if u == null or u.is_dead() or int(u.faction) != f:
+				continue
+			if u.attack_target == self or u._atk_pending_target == self:
+				if u.target_lock:
+					u.release_target_lock("mine_captured")
+				u._atk_pending = false
+				u._atk_pending_target = null
+				u.set_attack_target(null)
 	captured.emit(f)
 
 ## ── ФЛАЖОК ВЛАДЕЛЬЦА ───────────────────────────────────────────────────────
@@ -401,6 +428,11 @@ func _raise_alarm(by: int) -> void:
 func take_damage(amount: float, attacker: Node = null) -> void:
 	if broken:
 		return
+	# Свои по своему руднику не бьют (ТЗ 21.11.2026, п. 7)
+	if _Opt.mine_capture_no_hit and attacker != null and is_instance_valid(attacker):
+		var sf: Variant = attacker.get("faction")
+		if sf != null and int(sf) == faction:
+			return
 	if not _dead and faction == Constants.FACTION_GOBLIN and attacker != null \
 			and is_instance_valid(attacker):
 		var afv: Variant = attacker.get("faction")

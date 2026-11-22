@@ -109,7 +109,7 @@ func _run() -> void:
 	print("\n═════ A. ПУЛ ═════")
 	var n0: int = fm.pool_nodes()
 	verdict("A1 узлов ровно POOL_SIZE", n0 == _FM.POOL_SIZE, "узлов %d" % n0)
-	var tex: Texture2D = load(_FM.ICON_SWORD)
+	var tex: Texture2D = load(fm.ICON_DIR + "sword.png")
 	for i in range(200):
 		# Разные места и роды (слияние не мешает), все в кадре — у фокуса
 		var p := f + Vector3(float(i % 20) * 0.5 - 5.0, 3.0, float(i / 20) * 0.5 - 2.5)
@@ -188,7 +188,7 @@ func _run() -> void:
 	await frames(1)
 	var shown: int = int(fm.spawned) - s0
 	verdict("E1 30 отрядов тремя кучами — три иконки", shown == 3, "иконок %d" % shown)
-	verdict("E2 звук меча", AudioManager.ui_last == "marker_sword", "ui_last=%s" % AudioManager.ui_last)
+	verdict("E2 звук значка", AudioManager.ui_last == "marker_pop", "ui_last=%s" % AudioManager.ui_last)
 	await wait_sec(1.7)
 	var sm = main.selection_manager
 	var men: Array = []
@@ -201,9 +201,73 @@ func _run() -> void:
 	sm._order_marker(false)
 	await frames(1)
 	verdict("E3 [S] — щит над выделенным",
-		int(fm.spawned) == s1 + 1 and AudioManager.ui_last == "marker_shield",
+		int(fm.spawned) == s1 + 1 and AudioManager.ui_last == "marker_pop",
 		"значков +%d, ui_last=%s" % [int(fm.spawned) - s1, AudioManager.ui_last])
 	await wait_sec(1.7)
+
+	print("\n═════ G. ЗНАЧОК ЕДЕТ ВМЕСТЕ С ОТРЯДОМ (ТЗ 20.11.2026) ═════")
+	# Идущий отряд, значок приказа над ним: смещение значка от средней
+	# НАРИСОВАННОЙ точки отряда в каждом кадре отрисовки должно быть
+	# постоянным — без «догонялок» (отставания) и рывков
+	var gsid: int = _mk_squad(Constants.FACTION_PLAYER, f + Vector3(-6.0, 0.0, -1.0), 9)
+	await pframes(6)
+	for gk in range(20):
+		await get_tree().process_frame
+	print("    G: точка %s, в кадре %s" % [str(fm.squad_point(gsid)), str(fm._in_view(fm.squad_point(gsid))) if fm.squad_point(gsid).is_finite() else "-"])
+	fm.squads_order([gsid], fm.KIND_SWORD)
+	var gslot = null
+	for a in fm._active:
+		if int(a.sid) == gsid:
+			gslot = a
+	verdict("G0 значок над отрядом заведён", gslot != null)
+	if gslot != null:
+		var gm: Array = []
+		for m in GameManager.squads[gsid]["members"]:
+			gm.append(m)
+		for m in gm:
+			(m as Unit).command_move((m as Unit).global_position + Vector3(14.0, 0.0, 0.0))
+		var offs: Array = []
+		var lag_max := 0.0
+		var jerk_max := 0.0
+		var prev_off := Vector3.INF
+		var moved0: Vector3 = Vector3.ZERO
+		var fcount := 0
+		while fcount < 110 and fm.active_count() > 0 and bool(gslot.active):
+			await get_tree().process_frame
+			fcount += 1
+			var acc := Vector3.ZERO
+			for m in gm:
+				acc += (m as Unit).draw_position()
+			acc /= float(gm.size())
+			if fcount == 1:
+				moved0 = acc
+			var mp: Vector3 = (gslot.root as Node3D).position
+			var off := Vector3(mp.x - acc.x, 0.0, mp.z - acc.z)
+			if prev_off.is_finite():
+				jerk_max = maxf(jerk_max, off.distance_to(prev_off))
+			prev_off = off
+			offs.append(off)
+		var mean := Vector3.ZERO
+		for o in offs:
+			mean += o
+		mean /= float(maxi(1, offs.size()))
+		for o in offs:
+			lag_max = maxf(lag_max, (o as Vector3).distance_to(mean))
+		var travel: float = Vector2(prev_off.x, prev_off.z).length() if false else 0.0
+		var acc2 := Vector3.ZERO
+		for m in gm:
+			acc2 += (m as Unit).draw_position()
+		acc2 /= float(gm.size())
+		travel = Vector2(acc2.x - moved0.x, acc2.z - moved0.z).length()
+		verdict("G1 отряд прошёл заметный путь", travel > 1.5, "%.2f м за %d кадров" % [travel, fcount])
+		var follow_on: bool = preload("res://scripts/perf_config.gd").marker_follow_draw
+		if follow_on:
+			verdict("G2 смещение значка от отряда постоянно (≤ 0.15 м)", lag_max <= 0.15,
+				"разброс %.3f м" % lag_max)
+			verdict("G3 нет рывков кадр к кадру (≤ 0.05 м)", jerk_max <= 0.05, "рывок %.3f м" % jerk_max)
+		else:
+			print("    пружина: разброс %.3f м, рывок %.3f м" % [lag_max, jerk_max])
+	await wait_sec(2.5)
 
 	print("\n═════ F. ТУМБЛЕР ВЫКЛЮЧЕН ═════")
 	_GS._float_markers = false

@@ -77,6 +77,8 @@ const SCAN_MIN_GAP_MS := 300
 const ORDER_BUDGET_USEC := 1500
 const ORDER_MIN_PER_FRAME := 1
 const OQ_MOVE := 0
+var am_move_n: int = 0
+var _mv_tag: String = ""
 const OQ_ATTACK := 1
 var _oq_ids: Array = []             # порядок (instance_id), без повторов
 var _oq: Dictionary = {}            # instance_id -> [unit, kind, sid, a, b, c]
@@ -92,7 +94,23 @@ var oq_wait_max: int = 0
 var oq_issue_max_us: int = 0
 var tick_max_us: int = 0
 
+## Без качелей по тушам (am_foe_sticky): держим свою цель, если она не
+## дальше новой на AM_FOE_KEEP_M; ту же цель тому же бойцу — не чаще
+## AM_FOE_REGIVE_MS (id бойца → [id цели, game_ms])
+const AM_FOE_KEEP_M := 4.0
+const AM_FOE_REGIVE_MS := 2500
+var _foe_given: Dictionary = {}
+var foe_regive_skips: int = 0
+
 func _enqueue(u: Unit, sid: int, kind: int, a, b, c) -> void:
+	if _OptSC.cmd_other_stacks and kind == OQ_MOVE:
+		am_move_n += 1
+		if am_move_n % 7 == 0:
+			_OptSC.stack_sample("AMMOVE:" + _mv_tag)
+	elif _OptSC.cmd_other_stacks:
+		am_move_n += 1
+		if am_move_n % 7 == 0:
+			_OptSC.stack_sample("AMATK:" + (String(a.get("stat_id")) if a is Unit else "bld"))
 	if not _OptSC.am_order_queue:
 		_issue(u, kind, a, b, c)
 		return
@@ -109,8 +127,10 @@ func _enqueue(u: Unit, sid: int, kind: int, a, b, c) -> void:
 	_oq[id] = [u, kind, sid, a, b, c, f0]
 	if Unit.dbg_order_src:
 		var stk: Array = get_stack()
-		_dbg_enq[id] = "%s@%d" % [String((stk[1] as Dictionary).get("function", "?")) if stk.size() > 1 else "?",
-			Engine.get_physics_frames()]
+		var where: PackedStringArray = PackedStringArray()
+		for k in range(1, mini(stk.size(), 4)):
+			where.append("%s:%d" % [String((stk[k] as Dictionary).get("function", "?")), int((stk[k] as Dictionary).get("line", 0))])
+		_dbg_enq[id] = "%s@%d" % ["<".join(where) if not where.is_empty() else "?", Engine.get_physics_frames()]
 	oq_queued += 1
 	oq_depth_max = maxi(oq_depth_max, _oq.size())
 
@@ -208,7 +228,7 @@ func stat_reset() -> void:
 ## ТЗ просит 0.2-0.4 с. Взято 0.3: на 0.2 отряд дёргается между целями в
 ## свалке (цель меняется чаще, чем боец успевает до неё дойти), на 0.4
 ## лучник успевает пройти мимо цели, стоящей на краю его дальности
-const AM_TICK_SEC := 0.3
+const AM_TICK_SEC := 0.5    # два такта в секунду (ТЗ 18.11.2026; было 0.3)
 
 ## ═══════════════════════════════════════════════════════════════════════════
 ## РАДИУС ВСТУПЛЕНИЯ В БОЙ — ЭТО ДЛИНА ОРУЖИЯ, А НЕ «СКОЛЬКО ВИДНО»
@@ -277,6 +297,13 @@ const PACE_SLOW := 0.75
 const PACE_FAST := 1.25
 ## Просвет вдоль хода, с которого колонна считается разорванной (м)
 const PACE_GAP := 2.5
+## ТЗ 21.11.2026 вечер (tail_catch_up): хвост догоняет авангард раньше и быстрее
+const PACE_BEHIND_TAIL := 4.0
+const PACE_FAST_TAIL := 1.4
+func _pace_behind() -> float:
+	return PACE_BEHIND_TAIL if _OptSC.tail_catch_up else PACE_BEHIND
+func _pace_fast() -> float:
+	return PACE_FAST_TAIL if _OptSC.tail_catch_up else PACE_FAST
 ## Пост дальше этого от точки назначения (сверх габарита строя) — боец «потерян»
 const LOST_SLACK := 12.0
 var lost_reissued: int = 0
@@ -391,12 +418,42 @@ func prepare_attack_move(sm: Node) -> void:
 ## режима (_register_am идёт следом за prepare_attack_move / attack_move)
 var _stance0: Dictionary = {}
 var stance_restores: int = 0
+var defense_drops: int = 0
 
 func _drop_defense(sids: Dictionary) -> void:
 	# ── [A] — НАДСТРОЙКА НАД СТОЙКОЙ (ТЗ 31.10.2026) ───────────────────────
 	# «В Защите через атаку он должен идти, как если бы стоял, а я кликнул по
 	# ближнему отряду, — и фаланга пошла». Стойка не меняется; встреченного
 	# фаланга бьёт прямым приказом (_def_forced) — переносом стены
+	# ── [A] СНИМАЕТ «ЗАЩИТУ» (ТЗ 20.11.2026, четвёртое письмо, п. 5; ручка
+	# am_drop_defense — РАЗВОРОТ am_keep_defense 31.10) ─────────────────────
+	# «При move-атаке сбрасывай жёсткий режим удержания позиции в пользу
+	# свободного боя/наступления, чтобы бойцы не замирали и не зажимались».
+	# Отряд переводится в «вольно» так же, как кнопкой стойки, и стойка по
+	# прибытии НЕ возвращается: игрок видит на панели, в какой он стойке
+	if _OptSC.am_drop_defense:
+		for sid_d in sids:
+			var sq_d: Variant = GameManager.squads.get(int(sid_d))
+			if sq_d == null:
+				continue
+			var ch := false
+			for m_d in ((sq_d as Dictionary)["members"] as Array):
+				if m_d != null and is_instance_valid(m_d) and m_d.has_method("set_stance") 						and not (m_d as Unit).is_dead() 						and String((m_d as Unit).stance) == _UCfgSC.STANCE_DEFENSE:
+					(m_d as Unit).set_stance(_UCfgSC.STANCE_ATTACK)
+					ch = true
+			# ТЗ 21.11.2026 вечер (am_defense_return — РАЗВОРОТ 20.11): «Защита»
+			# возвращается, когда отряд дошёл и задача выполнена (_restore_stance
+			# в cancel_squad), а на время хода и боя — «вольно»
+			if ch and _OptSC.am_defense_return and not _stance0.has(int(sid_d)):
+				var old_d: Variant = _am.get(int(sid_d))
+				var s0d: String = String((old_d as Dictionary).get("stance0", "")) if old_d != null else ""
+				_stance0[int(sid_d)] = s0d if s0d != "" else _UCfgSC.STANCE_DEFENSE
+			elif _OptSC.am_defense_return and not ch and _am.has(int(sid_d)) and not _stance0.has(int(sid_d)):
+				_stance0[int(sid_d)] = String((_am[int(sid_d)] as Dictionary).get("stance0", ""))
+			if ch:
+				GameManager.on_squad_stance(int(sid_d), _UCfgSC.STANCE_ATTACK)
+				defense_drops += 1
+		return
 	if _OptSC.am_keep_defense:
 		return
 	# Отряд, которому велели идти с боем, обязан быть вправе идти: в стойке
@@ -449,13 +506,32 @@ func _restore_stance(sid: int, st: Dictionary) -> void:
 ## по линии с боем). Общая середина линии делала крайние отряды «потерянными»
 ## (_keep_column: пост дальше разброса от точки) — их переводили маршем в
 ## центр линии, и строй собирался кучей (зонд qa_tz1012/FormProbe am=1)
+const AM_RUSH_PAD := 1.0
 func _register_am(sids: Dictionary, dest: Vector3, run: bool, own_dest: bool = false) -> int:
 	# Номер клика: отряды одного [A] идут ФРОНТОМ и делят чужую линию между
 	# собой (см. _front_target), отряды разных кликов друг другу не соседи
 	_group_seq += 1
+	# ТЗ 21.11.2026 вечер: отряды штаба красного и орды тоже снимают «Защиту»
+	# на ход с боем и возвращают её по приходу (у игрока это делает
+	# prepare_attack_move перед кликом)
+	if _OptSC.am_defense_return:
+		var npc: Dictionary = {}
+		for sid_n in sids:
+			var sqn: Variant = GameManager.squads.get(int(sid_n))
+			if sqn != null and int((sqn as Dictionary).get("faction", 0)) != Constants.FACTION_PLAYER:
+				npc[int(sid_n)] = true
+		if not npc.is_empty():
+			_drop_defense(npc)
 	for sid2 in sids:
 		var d: Vector3 = dest
-		if own_dest:
+		# Марш отряда ещё в очереди раздачи клика (order_batch): постов нет,
+		# их середина — место, где отряд стоит, и режим снимался «по прибытии».
+		# До раздачи точка — сам клик, своя — в am_order_landed
+		var pend: bool = false
+		if own_dest and _OptSC.am_dest_after_queue:
+			var smn: Node = get_parent()
+			pend = smn != null and smn.has_method("order_pending") and bool(smn.call("order_pending", int(sid2)))
+		if own_dest and not pend:
 			d = _posts_centre(int(sid2), dest)
 		# Повторный [A]: остаток очереди и темп прежнего режима — долой
 		if _am.has(int(sid2)):
@@ -482,6 +558,8 @@ func _register_am(sids: Dictionary, dest: Vector3, run: bool, own_dest: bool = f
 			var cv := Vector2(d.x - c0.x, d.z - c0.y)
 			if cv.length() > 1.0:
 				(_am[int(sid2)] as Dictionary)["course0"] = cv.normalized()
+		if pend:
+			(_am[int(sid2)] as Dictionary)["dest_pending"] = true
 		GameManager.squad_note_order(int(sid2), GameManager.ORDER_MOVE, d)
 		GameManager.am_group_of[int(sid2)] = _group_seq
 		GameManager.am_marching[int(sid2)] = d
@@ -489,6 +567,26 @@ func _register_am(sids: Dictionary, dest: Vector3, run: bool, own_dest: bool = f
 	active_count = _am.size()
 	_update_group_centres()
 	return sids.size()
+
+## Отложенный марш отряда роздан (SelectionManager._ob_drain): точка [A] —
+## середина его постов, курс — заново
+var am_dest_late: int = 0
+func am_order_landed(sid: int) -> void:
+	var e: Variant = _am.get(sid)
+	if e == null or not (e as Dictionary).has("dest_pending"):
+		return
+	var st: Dictionary = e
+	st.erase("dest_pending")
+	var d: Vector3 = _posts_centre(sid, st["dest"])
+	st["dest"] = d
+	var c0: Vector2 = GameManager.squad_centre_xz(sid)
+	if c0 != Vector2.INF:
+		var cv := Vector2(d.x - c0.x, d.z - c0.y)
+		if cv.length() > 1.0:
+			st["course0"] = cv.normalized()
+	GameManager.squad_note_order(sid, GameManager.ORDER_MOVE, d)
+	GameManager.am_marching[sid] = d
+	am_dest_late += 1
 
 ## Центр каждой группы [A] — медиана центров её отрядов; читает
 ## GameManager.squad_leg (одна дорога на группу, ручка am_group_route)
@@ -546,6 +644,8 @@ func _posts_centre(sid: int, fallback: Vector3) -> Vector3:
 ## SelectionManager: ПКМ и клавиши стоек зовут cancel_squad)
 func cancel_squad(sid: int) -> void:
 	_drop_orders(sid)
+	if not _watch.is_empty():
+		_watch.erase(sid)
 	var e: Variant = _am.get(sid)
 	if e != null:
 		_am.erase(sid)
@@ -564,9 +664,22 @@ func _pace_reset(sid: int) -> void:
 		if m != null and is_instance_valid(m):
 			(m as Unit).pace_mult = 1.0
 
+## Стрелок ли боец для командира: по роду войск (am_ranged_by_kind), а не по
+## pursues_target() — тот ложен и у копейщика в «Защите» (стойка держит место)
+func _ranged(u: Unit) -> bool:
+	if _OptSC.am_ranged_by_kind:
+		return u.ranged_kind()
+	return not u.pursues_target()
+
 ## Отряд держит «Защиту» под [A] (am_keep_defense): приказ атаки ему — прямой
 func _def_forced(lead: Unit) -> bool:
-	return _OptSC.am_keep_defense and lead.stance == _UCfgSC.STANCE_DEFENSE and lead.is_combatant() and lead.pursues_target()
+	if not _OptSC.am_keep_defense or _OptSC.am_drop_defense 			or lead.stance != _UCfgSC.STANCE_DEFENSE or not lead.is_combatant():
+		return false
+	# Прежде здесь стояло pursues_target() — в «Защите» оно ложно всегда, и
+	# прямой приказ фаланге не выдавался НИ РАЗУ (am_ranged_by_kind)
+	if _OptSC.am_ranged_by_kind:
+		return not lead.ranged_kind()
+	return lead.pursues_target()
 
 func is_attack_moving(sid: int) -> bool:
 	return _am.has(sid)
@@ -598,6 +711,8 @@ func _physics_process(delta: float) -> void:
 	_SysM.sys_add("squad_cmd", Time.get_ticks_usec() - _t0)
 
 func _physics_process_sysm(delta: float) -> void:
+	if not _watch.is_empty():
+		_watch_tick()
 	if _am.is_empty() and _oq_ids.is_empty():
 		if not _queue.is_empty():
 			_queue.clear()
@@ -657,6 +772,12 @@ func _tick_squad(sid: int, _delta: float) -> void:
 	if sq == null:
 		cancel_squad(sid)
 		return
+	# Марш ещё в очереди клика — командир ждёт (потолок: очередь пуста)
+	if st.has("dest_pending"):
+		var smp: Node = get_parent()
+		if smp != null and smp.has_method("order_pending") and bool(smp.call("order_pending", sid)):
+			return
+		am_order_landed(sid)
 	# СОСТАВ ЧИТАЕТСЯ НАПРЯМУЮ: squad_members() не читатель — опустевший отряд
 	# он РАСПУСКАЕТ прямо в геттере (см. CLAUDE.md)
 	var members: Array = (sq as Dictionary)["members"]
@@ -813,6 +934,35 @@ func _tick_squad(sid: int, _delta: float) -> void:
 			foe = cf
 			far_threat = true
 			_grp_threat[grp] = {"foe": cf, "t": Unit.game_ms()}
+	# ── 2д. СТРЕЛКИ ПОДДЕРЖИВАЮТ БОЙ СВОИХ ВПЕРЕДИ (жалоба 20.11.2026, ручка
+	# am_archer_support) ─────────────────────────────────────────────────────
+	# Скан идёт от центра на 1.15 дальности + 2 м. Отряд лучников, получивший
+	# [A] в точку за своим фронтом (у себя под ногами, в 25-45 м от свалки),
+	# врага не видел: «дошёл», режим снимался, и отряд вставал в покой за
+	# дальностью лука — «не подходят и не стреляют» (qa_am_archers_save A:
+	# 0 из 120 выстрелили за 20 с при своих копейщиках в рубке в 18 м впереди).
+	# Свой отряд дерётся в (дальность + AM_SUPPORT_R) — его противник и есть
+	# цель подхода: строем на рубеж стрельбы, дальше — обычная линия стрельбы
+	# за тылом своих. На марше — только в секторе хода; у своей точки сектора нет
+	if foe == null and _OptSC.am_archer_support and lead.is_combatant() \
+			and _ranged(lead) and lead.stat_id != "catapult":
+		var sf: Unit = _support_foe(sid, st, lead, cpos)
+		if sf != null:
+			if not bool(st["fighting"]):
+				support_joins += 1
+			foe = sf
+			far_threat = true
+	# ── БЕГУЩИЙ ПОД БЕЛЫМ ФЛАГОМ — НЕ ЦЕЛЬ МАРША (ТЗ 20.11.2026, четвёртое
+	# письмо, п. 5; ручка am_no_panic_chase) ─────────────────────────────
+	# Угроза группы, сцепка, удар издали и поддержка своих сектор марша не
+	# проверяют, и паникующий, разбежавшийся по полю, разворачивал отряд
+	# назад: стрелки шли «добивать» бегущих вместо движения по приказу
+	if foe != null and _flee_skip(st, lead, cpos, foe):
+		foe = null
+		far_threat = false
+		st.erase("foe")
+		if int(st.get("csid", 0)) > 0 and GameManager.squad_panicked(int(st["csid"])):
+			st.erase("csid")
 	if foe != null and far_threat:
 		st["leash"] = AM_ASSIST_LEASH
 		# ДАЛЬНЯЯ УГРОЗА — ПОДХОД СТРОЕМ, А НЕ ПРИКАЗ АТАКИ. Несфорсированный
@@ -826,12 +976,14 @@ func _tick_squad(sid: int, _delta: float) -> void:
 		# а не всей группой в одну точку угрозы: иначе фронт сжимался
 		# (qa_tz0925 C4: 57 из 108 м)
 		var fsid0: int = _front_target(sid, st, cpos, foe)
+		if _OptSC.am_assist_pair_hold:
+			fsid0 = _assist_pair(st, cpos, fsid0)
 		if fsid0 > 0:
 			var fc: Vector2 = GameManager.squad_centre_xz(fsid0)
 			if fc != Vector2.INF:
 				fpos = Vector3(fc.x, 0.0, fc.y)
 		var reach: float = _scan_radius(lead)
-		var stand: float = lead.attack_range * 0.8 if not lead.pursues_target() else 1.0
+		var stand: float = lead.attack_range * 0.8 if _ranged(lead) else 1.0
 		if cpos.distance_to(fpos) > reach:
 			st["clear"] = 0
 			st["wait"] = AM_RESUME_GAP
@@ -846,13 +998,25 @@ func _tick_squad(sid: int, _delta: float) -> void:
 			var now_a: int = Unit.game_ms()
 			var last_p: Variant = st.get("assist_p")
 			if last_p == null or (last_p as Vector3).distance_to(fpos) > 6.0 					or now_a - int(st.get("assist_t", 0)) > 2000:
+				if _OptSC.cmd_other_stacks:
+					_as_why = "первый" if last_p == null else (("сдвиг%d" % (int((last_p as Vector3).distance_to(fpos) / 5.0) * 5)) if (last_p as Vector3).distance_to(fpos) > 6.0 else "срок")
+					_as_why += "/фронт" if fsid0 > 0 else "/враг"
+					if int(st.get("as_fsid", 0)) != fsid0: _as_why += "/смена"
+					st["as_fsid"] = fsid0
 				st["assist_p"] = fpos
 				st["assist_t"] = now_a
-				_assist_move(sid, alive, cpos, fpos, stand)
+				if _OptSC.am_assist_busy and _busy_frac(alive) >= AM_BUSY_FRAC:
+					assist_busy_skips += 1
+				else:
+					_assist_move(sid, alive, cpos, fpos, stand)
 			return
 	elif foe != null:
 		st["leash"] = maxf(float(st.get("leash", AM_LEASH)), AM_LEASH) \
 			if bool(st["fighting"]) else AM_LEASH
+		# Конница: разгон, таран и прорыв уносят отряд дальше пехотных 8 м —
+		# поводок стычки у неё свой (ТЗ 18.11.2026, п. 4)
+		if lead.charge_range > 0.0 and lead.charge_push_mult > 1.0 and _OptSC.am_cav_scan_pad > 0.0:
+			st["leash"] = maxf(float(st["leash"]), lead.chase_leash())
 	if foe != null:
 		st["clear"] = 0
 		st["wait"] = AM_RESUME_GAP
@@ -862,6 +1026,8 @@ func _tick_squad(sid: int, _delta: float) -> void:
 			st["fighting"] = true
 			engagements += 1
 			_pace_reset(sid)
+			if _OptSC.wall_charge_am:
+				_am_rush(sid)
 		# Приказ ОДИН на отряд и не «forced»: замок цели игрока здесь не
 		# ставится намеренно. Замок снимается только новым приказом, а отряд
 		# обязан ВЕРНУТЬСЯ к маршу сам, как только врага не станет.
@@ -886,6 +1052,10 @@ func _tick_squad(sid: int, _delta: float) -> void:
 				GameManager.squad_attack_squad(sid, fsid, dforced, _atk_sink)
 				var k := 0
 				while k + 1 < _atk_sink.size():
+					if _OptSC.am_keep_engaged and _engaged_at_reach(_atk_sink[k] as Unit):
+						keep_engaged_skips += 1
+						k += 2
+						continue
 					_enqueue(_atk_sink[k] as Unit, sid, OQ_ATTACK, _atk_sink[k + 1], dforced, null)
 					k += 2
 			else:
@@ -906,9 +1076,33 @@ func _tick_squad(sid: int, _delta: float) -> void:
 							continue
 						if us.global_position.distance_to((ct as Node3D).global_position) <= ur + 1.0:
 							continue
-					if not dforced and not us.pursues_target() \
+					if not dforced and _ranged(us) \
 							and us.global_position.distance_to(fpos_s) > ur:
 						continue
+				# ── БЕЗ КАЧЕЛЕЙ ПО ТУШАМ (ТЗ 19.11.2026, п. 9) ───────────────
+				# Зонд qa_lair_route: у пня три тролля и туша, приказ шёл каждый
+				# такт — боец с соседним троллем за досягаемостью перецеливался
+				# на «ближайшего» (два равных менялись местами), а бросивший цель
+				# поводком тут же получал её снова (≈ 4 тыс. постановок за бой).
+				# Живой чужой боец не дальше нового + AM_FOE_KEEP_M — свой; ту же
+				# цель тому же бойцу — не чаще AM_FOE_REGIVE_MS
+				if _OptSC.am_foe_sticky and us != null:
+					var ct2 = us.attack_target
+					if ct2 != null and is_instance_valid(ct2) and ct2 is Unit and not (ct2 as Unit).is_dead() \
+							and (ct2 as Unit).faction != us.faction \
+							and us.global_position.distance_to((ct2 as Node3D).global_position) \
+								<= us.global_position.distance_to(fpos_s) + AM_FOE_KEEP_M:
+						continue
+					var uid2: int = us.get_instance_id()
+					var gv: Variant = _foe_given.get(uid2)
+					var now_g: int = Unit.game_ms()
+					if gv != null and int((gv as PackedInt64Array)[0]) == foe.get_instance_id() \
+							and now_g - int((gv as PackedInt64Array)[1]) < AM_FOE_REGIVE_MS:
+						foe_regive_skips += 1
+						continue
+					if _foe_given.size() > 6000:
+						_foe_given.clear()
+					_foe_given[uid2] = PackedInt64Array([foe.get_instance_id(), now_g])
 				_enqueue(us, sid, OQ_ATTACK, foe, dforced, null)
 		GameManager.squad_note_order(sid, GameManager.ORDER_ATTACK,
 			foe.global_position, foe)
@@ -918,7 +1112,7 @@ func _tick_squad(sid: int, _delta: float) -> void:
 		# цели до следующего такта: задние ряды и дальний фланг замирали, не
 		# стреляя. Кому до цели дальше дальности — шаг на 0.8 дальности (вместо
 		# приказа атаки в очереди), кто достаёт — стреляет, не сходя с места
-		if _OptSC.am_archer_standoff and not lead.pursues_target() and lead.is_combatant():
+		if _OptSC.am_archer_standoff and _ranged(lead) and lead.is_combatant():
 			_archers_close_in(sid, st, alive, fsid, foe)
 		return
 	# ── 2г. ПОСТРОЙКИ ПО ХОДУ (ТЗ 22.10.2026) ────────────────────────────
@@ -929,10 +1123,18 @@ func _tick_squad(sid: int, _delta: float) -> void:
 	if _OptSC.am_buildings and lead.is_combatant():
 		var bld: Building = null
 		var rb: Variant = st.get("bld")
+		var goal_b: Building = _goal_of(st) if _OptSC.am_building_goal else null
 		if rb != null and is_instance_valid(rb) and not (rb as Building).is_dead():
 			bld = rb
 		elif do_scan or rb != null:
 			bld = _scan_building(st, lead, cpos)
+		# Цель группы — только в свою очередь (ёмкость кольца), а не сканом
+		if goal_b != null and bld == goal_b and not _goal_dosed(st, goal_b) \
+				and not _goal_turn(sid, st, lead, cpos, goal_b):
+			bld = null
+		if bld == null and goal_b != null and _goal_turn(sid, st, lead, cpos, goal_b):
+			bld = goal_b
+			goal_engages += 1
 		if bld != null:
 			st["bld"] = bld
 			st["clear"] = 0
@@ -974,8 +1176,10 @@ func _tick_squad(sid: int, _delta: float) -> void:
 		# не видит, а ветка «кто-то ещё рубится» возвращала такт — стрелки
 		# второй кучи стояли IDLE вне дальности весь бой (лог партии: отряд 171,
 		# 10 IDLE в 39 м от 9 стреляющих). Цель отряда берётся у стреляющего
-		if _OptSC.am_archer_regroup and lead.is_combatant() and not lead.pursues_target():
+		if _OptSC.am_archer_regroup and lead.is_combatant() and _ranged(lead):
 			var ef: Unit = _engaged_foe(alive)
+			if ef != null and _flee_skip(st, lead, cpos, ef):
+				ef = null
 			if ef != null:
 				_archers_close_in(sid, st, alive, ef.squad_id, ef)
 		return
@@ -995,6 +1199,14 @@ func _tick_squad(sid: int, _delta: float) -> void:
 	# ── 4. ДОШЛИ? ──────────────────────────────────────────────────────────
 	var dest: Vector3 = st["dest"]
 	var fought: bool = bool(st["fighting"])
+	# Стрелки, поднятые ДОЗОРОМ (точки приказа уже нет — режим взведён «где
+	# стою»), после боя остаются на рубеже стрельбы. Под обычным [A] точка
+	# игрока в силе: унесённый дальше AM_PASSED_MAX возвращается к ней
+	# (ТЗ 17.11.2026, qa_tz1111 B6/B7)
+	if fought and bool(st.get("sup_stay", false)):
+		st.erase("sup_stay")
+		dest = cpos
+		st["dest"] = cpos
 	# ── ГРУППА ПРИБЫВАЕТ ЦЕЛИКОМ (ТЗ 23.10.2026, к am_own_dest) ──────────────
 	# У каждого отряда своя точка, и первый дошедший снимал режим раньше
 	# соседей: дальше обычные правила (ответ на обстрел) уводили его за
@@ -1015,6 +1227,14 @@ func _tick_squad(sid: int, _delta: float) -> void:
 		var md0: Variant = st.get("mdir")
 		if md0 != null:
 			passed = (dest.x - cpos.x) * (md0 as Vector2).x + (dest.z - cpos.z) * (md0 as Vector2).y <= 0.0
+			# «Прошёл точку» — это проскочил её в бою на шаг-другой, а не унесён
+			# на полкарты вбок: отряд, которого стычка увела дальше AM_PASSED_MAX
+			# от точки (всадники после прорыва — 80 м, лучники — 30 м), считался
+			# дошедшим и оставался стоять там, где кончился бой (ТЗ 17.11.2026,
+			# qa_tz1111 B6/B7). Такой возвращается к своей точке маршем с боем
+			if passed and _OptSC.am_passed_near and cpos.distance_to(dest) > AM_PASSED_MAX:
+				passed = false
+				passed_far += 1
 	if _OptSC.am_own_dest and (bool(st.get("arrived", false)) or cpos.distance_to(dest) <= AM_ARRIVE or passed):
 		st["fighting"] = false
 		# ── ПОСЛЕ БОЯ — К ИСХОДНОЙ ТОЧКЕ, ЕСЛИ ОНА ВПЕРЕДИ (ТЗ 05.11.2026, п. 2а) ──
@@ -1024,7 +1244,8 @@ func _tick_squad(sid: int, _delta: float) -> void:
 		# 29.10/31.10 «строимся по месту боя» писано против марша НАЗАД; точка
 		# впереди по курсу приказа — это марш вперёд, и отряд возвращается к ней
 		if fought and _OptSC.am_return_forward and bool(st.get("arrived", false)) \
-				and _short_of_dest(st, cpos, dest):
+				and (_short_of_dest(st, cpos, dest) \
+					or (_OptSC.am_passed_near and cpos.distance_to(dest) > AM_PASSED_MAX)):
 			st["arrived"] = false
 			GameManager.am_marching[sid] = dest
 			returns_fwd += 1
@@ -1040,12 +1261,16 @@ func _tick_squad(sid: int, _delta: float) -> void:
 			_pace_reset(sid)
 			GameManager.squad_close_ranks(sid, true)
 		var grp_a: int = int(st.get("grp", 0))
+		# Цель группы жива — дошедший ждёт строем своей очереди к стене
+		if _OptSC.am_building_goal and _goal_of(st) != null:
+			return
 		if not _group_arrived(grp_a):
 			return
 		for sid_g in _am.keys():
 			if int((_am[sid_g] as Dictionary).get("grp", -1)) == grp_a:
 				GameManager.squad_clear_order(int(sid_g))
 				cancel_squad(int(sid_g))
+				_watch_arm(int(sid_g))
 		return
 	if cpos.distance_to(dest) <= AM_ARRIVE or passed:
 		# ПРИБЫЛИ — СМЫКАЕМ СТРОЙ И СНИМАЕМ РЕЖИМ. Смыкание, а не новая
@@ -1058,6 +1283,7 @@ func _tick_squad(sid: int, _delta: float) -> void:
 		GameManager.squad_close_ranks(sid, fought)
 		GameManager.squad_clear_order(sid)
 		cancel_squad(sid)
+		_watch_arm(sid)
 		return
 
 	# ── 5. НЕ ДОШЛИ — ПРОДОЛЖАЕМ МАРШ ──────────────────────────────────────
@@ -1193,6 +1419,8 @@ var rear_assists: int = 0
 ## ── ПОСТРОЙКИ ПО ХОДУ ─────────────────────────────────────────────────────
 ## Радиус от центра отряда до СТЕНЫ постройки, в котором [A] её сносит
 const AM_BLD_R := 12.0
+const AM_BLD_R_WIDE := 20.0
+const AM_BLD_SIDE_WIDE := 14.0
 var bld_engages: int = 0
 var _bld_list: Array = []
 var _bld_list_f: int = -1
@@ -1227,13 +1455,126 @@ func _scan_building(st: Dictionary, lead: Unit, cpos: Vector3) -> Building:
 		var bp: Vector3 = b.global_position
 		var half: float = maxf(b.build_size.x, b.build_size.z) * 0.5
 		var d: float = Vector2(bp.x - cpos.x, bp.z - cpos.z).length() - half
-		if d > AM_BLD_R or d >= bd:
+		# Стрелки замечают постройку с дальности лука и в любую сторону от хода
+		# (ТЗ 17.11.2026: «идут и расстреливают всё в округе»); прежде — с 12 м
+		# и в секторе марша, то есть уже под огнём чужой башни
+		var ranged: bool = _OptSC.am_archer_bld_range and _ranged(lead)
+		# ТЗ 21.11.2026 вечер (am_bld_wide): рукопашные под [A] шли мимо красных
+		# построек в 13-20 м сбоку — замечаем с AM_BLD_R_WIDE, вбок — с AM_BLD_SIDE_WIDE
+		var mr: float = AM_BLD_R_WIDE if _OptSC.am_bld_wide else AM_BLD_R
+		var side_r: float = AM_BLD_SIDE_WIDE if _OptSC.am_bld_wide else AM_SIDE_CONTACT
+		if d > (maxf(mr, lead.attack_range * 0.95) if ranged else mr) or d >= bd:
 			continue
-		if d > AM_SIDE_CONTACT and not _in_march_cone(st, cpos, b):
+		if not ranged and d > side_r and not _in_march_cone(st, cpos, b):
 			continue
 		bd = d
 		best = b
 	return best
+
+## ── ЦЕЛЬ ГРУППЫ [A]: ПОСТРОЙКА ПОД КУРСОРОМ (ТЗ 14.11.2026, узел 3) ──────
+## [A] по постройке — марш с боем к точке перед стеной (SelectionManager.
+## _am_goal_dest), а постройка — цель всей группы клика. Пока до стены далеко,
+## отряды идут маршем ядра (бойцы не тикают в GDScript), скан — отрядный, как у
+## любого [A]; враг по дороге — бой обычным порядком. У стены бьют ПОРЦИЕЙ:
+## рукопашных отрядов на постройке не больше, чем вмещает кольцо в два ряда
+## (_goal_cap), остальные встают строем на своих местах и ждут (дремлют — это
+## и есть экономия: прежде 1300 бойцов с целью-стеной гоняли полный автомат
+## боя за кольцом). Выбыл отряд порции — его место берёт ближайший из ждущих.
+## Стрелки бьют с дальности без очереди. Ручка perf_config.am_building_goal
+## Рукопашный отряд берёт цель группы ближе этого от центра до стены, м
+const GOAL_ENGAGE_R := 16.0
+## Ждущий (дошедший) отряд группы встаёт в порцию не дальше этого от стены, м
+const GOAL_WAIT_R := 90.0
+## Кольцо у стены: интервал бойца и число рядов, на которые считается ёмкость
+const GOAL_RING_STEP := 0.75
+const GOAL_RING_ROWS := 2
+## Штат отряда для счёта ёмкости (отряды 30, ТЗ 11.11)
+const GOAL_SQUAD_MEN := 30.0
+var goal_engages: int = 0
+
+func set_group_goal(sm: Node, b: Building) -> void:
+	if b == null or not is_instance_valid(b):
+		return
+	for sid in _selected_squads(sm):
+		var e: Variant = _am.get(int(sid))
+		if e == null:
+			continue
+		(e as Dictionary)["goal"] = b
+		GameManager.squad_note_order(int(sid), GameManager.ORDER_ATTACK, b.global_position, b)
+
+## Живая цель группы записи или null (мёртвую снимает)
+func _goal_of(st: Dictionary) -> Building:
+	var g: Variant = st.get("goal")
+	if g == null:
+		return null
+	if not is_instance_valid(g) or (g as Building).is_dead():
+		st.erase("goal")
+		return null
+	return g as Building
+
+func _goal_half(b: Building) -> float:
+	return maxf(b.build_size.x, b.build_size.z) * 0.5
+
+## Сколько рукопашных отрядов вмещает кольцо постройки
+func _goal_cap(b: Building) -> int:
+	var half: float = _goal_half(b)
+	var men: float = 0.0
+	for r in range(GOAL_RING_ROWS):
+		men += TAU * (half + 1.0 + float(r) * GOAL_RING_STEP) / GOAL_RING_STEP
+	return maxi(1, int(ceil(men / GOAL_SQUAD_MEN)))
+
+## Рукопашный отряд в порции у стены?
+func _goal_dosed(st: Dictionary, b: Building) -> bool:
+	var rb: Variant = st.get("bld")
+	return rb != null and is_instance_valid(rb) and rb == b
+
+## Вправе ли отряд взять цель группы сейчас (дальность, ёмкость, очередь)
+func _goal_turn(sid: int, st: Dictionary, lead: Unit, cpos: Vector3, b: Building) -> bool:
+	var bp: Vector3 = b.global_position
+	var half: float = _goal_half(b)
+	var dw: float = Vector2(bp.x - cpos.x, bp.z - cpos.z).length() - half
+	if _ranged(lead):
+		# Стрелки — с дальности, без очереди: кольцо им не нужно; дошедший и
+		# ждущий отряд стрелков подходит на дальность сам (приказ форсированный)
+		return dw <= lead.attack_range + 2.0 			or (bool(st.get("arrived", false)) and dw <= GOAL_WAIT_R)
+	var arrived: bool = bool(st.get("arrived", false))
+	if dw > GOAL_ENGAGE_R and not (arrived and dw <= GOAL_WAIT_R):
+		return false
+	var grp: int = int(st.get("grp", 0))
+	var dosed := 0
+	var best_sid: int = -1
+	var best_d: float = INF
+	for s2 in _am.keys():
+		var e2: Dictionary = _am[s2]
+		if int(e2.get("grp", -1)) != grp or e2.get("goal") != b:
+			continue
+		if _goal_dosed(e2, b):
+			dosed += 1
+			continue
+		var sq2: Variant = GameManager.squads.get(int(s2))
+		if sq2 == null:
+			continue
+		var l2: Unit = _first_alive(sq2 as Dictionary)
+		if l2 == null or _ranged(l2) or not l2.is_combatant():
+			continue
+		var c2: Vector2 = GameManager.squad_centre_xz(int(s2))
+		if c2 == Vector2.INF:
+			continue
+		var d2: float = Vector2(bp.x - c2.x, bp.z - c2.y).length() - half
+		if d2 > GOAL_ENGAGE_R and not (bool(e2.get("arrived", false)) and d2 <= GOAL_WAIT_R):
+			continue
+		if d2 < best_d:
+			best_d = d2
+			best_sid = int(s2)
+	if dosed >= _goal_cap(b):
+		return false
+	return best_sid == sid
+
+func _first_alive(sq: Dictionary) -> Unit:
+	for m in (sq["members"] as Array):
+		if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+			return m as Unit
+	return null
 
 ## ── ОТРЯД ПОДДЕРЖКИ В [A] (монахи) ────────────────────────────────────────
 ## Группа дерётся (угроза группы свежая) — отряд встаёт там, где он есть
@@ -1366,7 +1707,7 @@ func _keep_column(sid: int, alive: Array, cpos: Vector3, dest: Vector3, run: boo
 			lost = true
 			break
 		var rel: Vector3 = un.global_position - cpos
-		if rel.x * course.x + rel.z * course.z < -PACE_BEHIND:
+		if rel.x * course.x + rel.z * course.z < -_pace_behind():
 			behind = true
 	# Не чаще раза в LOST_GAP_MS на отряд: пост, сдвинутый от точки (вода,
 	# фундамент, занятое место), иначе переиздавал бы марш каждый такт
@@ -1439,13 +1780,14 @@ func _keep_column(sid: int, alive: Array, cpos: Vector3, dest: Vector3, run: boo
 		var want := 1.0
 		if paced and un2.state == Unit.State.MOVING:
 			if gap > PACE_GAP:
-				want = PACE_SLOW if along[i2] >= split else PACE_FAST
+				want = PACE_SLOW if along[i2] >= split else _pace_fast()
 			elif along[i2] > PACE_AHEAD:
 				want = PACE_SLOW
-			elif along[i2] < -PACE_BEHIND:
-				want = PACE_FAST
+			elif along[i2] < -_pace_behind():
+				want = _pace_fast()
 		if un2.pace_mult != want:
 			un2.pace_mult = want
+		un2._pace_until_ms = (now_r + Unit.PACE_TTL_MS) if want != 1.0 else 0
 
 ## Интервал следующего скана по состоянию отряда, с разбросом ×(1±JITTER)
 func _scan_interval_ms(st: Dictionary, lead: Unit, found: bool) -> int:
@@ -1501,8 +1843,13 @@ func _front_target(sid: int, st: Dictionary, cpos: Vector3, foe: Node3D) -> int:
 					lead = m
 					break
 		var reach: float = _scan_radius(lead) if lead != null else 10.0
+		# ТЗ 21.11.2026 вечер: сторона — ОТРЯДА, а не игрока. Командир [A] теперь
+		# ведёт и красный штаб (red_hq_simple), и орду (horde_hq_simple); с
+		# жёстким FACTION_PLAYER «чужими» для красного отряда были СВОИ красные —
+		# раскладка выдавала ему свой же отряд, и красные рубили и расстреливали
+		# друг друга (сейв «qwerty»: ~200 лучников и до 140 копейщиков с целью-своим)
 		var pairs: Dictionary = GameManager.front_pairs(sids, mid, span + reach + 6.0,
-			Constants.FACTION_PLAYER)
+			lead.faction if lead != null else Constants.FACTION_PLAYER)
 		cache = {"t": now, "pairs": pairs}
 		_grp_pairs[grp] = cache
 	var got: Variant = ((cache as Dictionary)["pairs"] as Dictionary).get(sid)
@@ -1583,7 +1930,12 @@ func _resume_march(sid: int, alive: Array, dest: Vector3, run: bool) -> void:
 		var md_r: Variant = (e_r as Dictionary).get("mdir")
 		# «Позади» — и «почти здесь»: точка ближе AM_REGROUP_AHEAD по ходу
 		# раздала бы передним места за спиной (строй глубже этого запаса)
-		if md_r != null and shift.x * (md_r as Vector2).x + shift.z * (md_r as Vector2).y <= AM_REGROUP_AHEAD:
+		var back45: bool = false
+		if _OptSC.am_resume_back45 and md_r != null:
+			var sl: float = Vector2(shift.x, shift.z).length()
+			back45 = sl > 0.1 and sl <= AM_BACK45_MAX_M \
+				and shift.x * (md_r as Vector2).x + shift.z * (md_r as Vector2).y < AM_RESUME_BACK_COS * sl
+		if md_r != null and (back45 or shift.x * (md_r as Vector2).x + shift.z * (md_r as Vector2).y <= AM_REGROUP_AHEAD):
 			(e_r as Dictionary)["arrived"] = true
 			(e_r as Dictionary)["fighting"] = false
 			GameManager.am_marching.erase(sid)
@@ -1640,8 +1992,42 @@ func _resume_march(sid: int, alive: Array, dest: Vector3, run: bool) -> void:
 var regrouped: int = 0
 ## Отрядов, построенных на месте: бой унёс их за свою точку (ТЗ 31.10.2026)
 var passed_dest: int = 0
+const AM_PASSED_MAX := 16.0
+var passed_far: int = 0
 ## Точка ближе этого по ходу, м, — строимся на месте, а не маршем к ней
 const AM_REGROUP_AHEAD := 4.0
+## ТЗ 21.11.2026 (am_resume_back45): своя точка не в секторе ±45° по ходу и
+## ближе AM_BACK45_MAX_M — марш назад/вбок не ведётся, отряд строится на месте
+const AM_RESUME_BACK_COS := 0.7071
+const AM_BACK45_MAX_M := 15.0
+## ТЗ 21.11.2026 (am_keep_engaged / am_assist_busy)
+const AM_BUSY_FRAC := 0.3
+var keep_engaged_skips: int = 0
+var assist_busy_skips: int = 0
+
+## Боец уже бьёт живого врага на длине оружия + 1 м — не трогать
+func _engaged_at_reach(u: Unit) -> bool:
+	if u == null or not is_instance_valid(u):
+		return false
+	var at = u.attack_target
+	if at == null or not is_instance_valid(at) or not (at is Unit):
+		return false
+	var au := at as Unit
+	if au.is_dead() or au.faction == u.faction:
+		return false
+	var d: Vector3 = au.global_position - u.global_position
+	var r: float = u.attack_range + 1.0
+	return d.x * d.x + d.z * d.z <= r * r
+
+## Доля бойцов отряда, у которых враг на длине оружия + 1 м
+func _busy_frac(alive: Array) -> float:
+	if alive.is_empty():
+		return 0.0
+	var n: int = 0
+	for u in alive:
+		if _engaged_at_reach(u as Unit):
+			n += 1
+	return float(n) / float(alive.size())
 func _march_to_slots(alive: Array, slots: Array, course: Vector3, run: bool) -> void:
 	var n: int = alive.size()
 	var px := PackedFloat32Array()
@@ -1794,16 +2180,320 @@ func _assist_move(sid: int, alive: Array, cpos: Vector3, fpos: Vector3, stand_of
 				var mt: Vector3 = un._march_target
 				if Vector2(mt.x - p.x, mt.z - p.z).length() <= AM_ASSIST_REISSUE_M:
 					continue
+				# Идёт в район той же точки (отряд растянут, место в строю
+				# уехало): 11.6 тыс. переизданий за бой — идущим без цели
+				if _OptSC.am_assist_area:
+					var up0: Vector3 = un.global_position
+					var off: float = Vector2(up0.x - cpos.x, up0.z - cpos.z).length()
+					if Vector2(mt.x - goal.x, mt.z - goal.z).length() <= off + AM_ASSIST_REISSUE_M + AM_ASSIST_FAR_K * shift.length():
+						continue
+				if _OptSC.am_move_quiet_dir and _same_heading(un, p):
+					continue
+		if _OptSC.cmd_other_stacks:
+			var at2 = un.attack_target
+			var vo: Vector3 = un._march_target - un.global_position
+			var vn: Vector3 = p - un.global_position
+			vo.y = 0.0; vn.y = 0.0
+			var cs: float = vo.normalized().dot(vn.normalized()) if vo.length() > 0.1 and vn.length() > 0.1 else 1.0
+			_mv_tag = _as_why + "|" + un.stat_id + "/" + str(un.state) + ("/цель" if at2 != null and is_instance_valid(at2) else "/без") + ("/mp" if un._march_pending else "/nomp") + "/ост" + str(int(vo.length() / 4.0) * 4) + "/нов" + str(int(vn.length() / 4.0) * 4) + "/cos" + str(int(cs * 5.0))
 		_enqueue(un, sid, OQ_MOVE, p, dir / dist, false)
 	GameManager.squad_note_order(sid, GameManager.ORDER_MOVE, goal)
 
+var _as_why: String = ""
+
+## ── ПАРА ПОДХОДА ДЕРЖИТСЯ (ТЗ 19.11.2026, ручка am_assist_pair_hold) ───────
+## Штурм под [A] на сейве владельца (130-240 приказов хода копейщикам в
+## секунду): угроза у группы ОДНА (_grp_threat), а группа — вся армия в 133
+## отряда; её переписывает любой отряд, увидевший врага, и отряды в 40-80 м
+## раз в 2-6 с разворачивались всем составом на нового противника (трасса
+## отряда 160: всадники → копейщики → тролль → копейщики… за 40 с, каждый раз
+## 60 приказов). Повтор в ту же точку уже гасится (am_assist_area); шёл поток
+## СМЕН цели подхода. Пара, взятая для подхода, держится до AM_PAIR_HOLD_MS:
+## смена раньше — только если прежний отряд выбит (меньше AM_PAIR_MIN_ALIVE),
+## уходит (дальше, чем был при взятии, на AM_PAIR_FLEE_M) или новый вдвое
+## ближе. Раскладку В БОЮ (ветка скана) это не трогает: там переток по чужому
+## фронту замерен и нужен (qa_am_front_guard A4)
+const AM_PAIR_HOLD_MS := 12000
+const AM_PAIR_MIN_ALIVE := 3
+const AM_PAIR_CLOSER_K := 0.5
+const AM_PAIR_FLEE_M := 15.0
+var pair_holds: int = 0
+
+func _assist_pair(st: Dictionary, cpos: Vector3, fresh: int) -> int:
+	var now: int = Unit.game_ms()
+	var held: int = int(st.get("ap_sid", 0))
+	if held > 0 and held != fresh and now - int(st.get("ap_t", 0)) < AM_PAIR_HOLD_MS:
+		var q: Variant = GameManager.squads.get(held)
+		if q != null:
+			var n := 0
+			for m in ((q as Dictionary)["members"] as Array):
+				if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+					n += 1
+					if n >= AM_PAIR_MIN_ALIVE:
+						break
+			if n >= AM_PAIR_MIN_ALIVE:
+				var hc: Vector2 = GameManager.squad_centre_xz(held)
+				if hc != Vector2.INF:
+					var hd: float = Vector2(hc.x - cpos.x, hc.y - cpos.z).length()
+					if hd <= minf(AM_ASSIST_R, float(st.get("ap_d", AM_ASSIST_R)) + AM_PAIR_FLEE_M):
+						var keep := true
+						if fresh > 0:
+							var fc: Vector2 = GameManager.squad_centre_xz(fresh)
+							if fc != Vector2.INF and Vector2(fc.x - cpos.x, fc.y - cpos.z).length() < hd * AM_PAIR_CLOSER_K:
+								keep = false
+						if keep:
+							pair_holds += 1
+							return held
+	if fresh != held:
+		st["ap_sid"] = fresh
+		st["ap_t"] = now
+		st["ap_d"] = AM_ASSIST_R
+		if fresh > 0:
+			var nc: Vector2 = GameManager.squad_centre_xz(fresh)
+			if nc != Vector2.INF:
+				st["ap_d"] = Vector2(nc.x - cpos.x, nc.y - cpos.z).length()
+	return fresh
+
+## ── ИДУЩЕМУ ТЕМ ЖЕ КУРСОМ ПРИКАЗ НЕ ПЕРЕИЗДАЁТСЯ (ручка am_move_quiet_dir) ──
+## Точка подхода едет вместе с врагом, а курс идущего от этого не меняется:
+## пока до прежней точки дальше AM_QUIET_LEFT_M и новая лежит в том же
+## направлении, новый command_move (дорога, скан билета, сброс цели) не нужен —
+## бойца поправит переиздание у самой точки
+const AM_QUIET_LEFT_M := 6.0
+const AM_QUIET_COS := 0.9
+
+func _same_heading(un: Unit, p: Vector3) -> bool:
+	var up: Vector3 = un.global_position
+	var mt: Vector3 = un._march_target
+	var ox: float = mt.x - up.x
+	var oz: float = mt.z - up.z
+	var nx: float = p.x - up.x
+	var nz: float = p.z - up.z
+	var ol: float = sqrt(ox * ox + oz * oz)
+	var nl: float = sqrt(nx * nx + nz * nz)
+	if ol < AM_QUIET_LEFT_M or nl < AM_QUIET_LEFT_M:
+		return false
+	return ox * nx + oz * nz >= AM_QUIET_COS * ol * nl
 ## Идущему к точке ближе этого от новой переиздание подхода не нужно, м
 const AM_ASSIST_REISSUE_M := 4.0
+## Угроза далеко и идёт навстречу: точка подхода уезжает на метры за такт, а
+## курс идущего от этого не меняется — допуск растёт с дистанцией подхода
+const AM_ASSIST_FAR_K := 0.3
+
+## ── ЛИНИЯ СТРЕЛЬБЫ ОТРЯДА (ТЗ 13.11.2026, ночь, ручка archer_fire_line) ──
+## Прежде (_archers_close_in) каждый не достающий стрелок шёл к БЛИЖАЙШЕМУ к
+## нему врагу на 0.8 дальности — по прямой и сам по себе. Все точки ложились
+## на дугу вокруг чужого фронта, а перед дугой стояла своя пехота: стрелки
+## упирались ей в спины, вставали «забором» по одному, толкались и глохли
+## (скриншоты 13.11). Теперь отряд встаёт СВОИМ строем: кирпич cols×rows
+## лицом к врагу, передняя шеренга — позади тыла своего ближнего фронта
+## (коробки/строя, стоящего между нами и врагом), но не дальше 0.9 дальности
+## от ближайшей чужой модели. Место проверяется на занятость своими
+## (free_squad_spot) — две роты лучников не встают друг на друга.
+## Строится одним приказом всем и держится FIRE_LINE_HOLD_MS (пауза
+## «встали — сомкнулись — стреляют»), стреляющий в упор к своей ячейке не
+## трогается. Разметка отряда переезжает на линию: после боя строй
+## собирается здесь, а не там, где его застал марш
+const FIRE_LINE_HOLD_MS := 4000
+const FIRE_LINE_OUT_FRAC := 0.25   # доля не достающих, с которой строимся
+const FIRE_LINE_FRONT_MIN := 0.72  # передняя шеренга не ближе 0.72 дальности
+const FIRE_LINE_FRONT_MAX := 0.9   # и не дальше 0.9 дальности от врага
+const FIRE_LINE_LAST_MAX := 0.95   # последняя шеренга не дальше 0.95 дальности
+const FIRE_LINE_FRIEND_PAD := 1.6  # зазор до тыла своего фронта, м
+const FIRE_LINE_KEEP_M := 1.2      # средний уход от ячеек меньше — строй цел
+const FIRE_LINE_SAME_M := 1.0      # идущему в ячейку ближе этого от новой приказ не повторяется
+var archer_lines: int = 0          # стендам: сколько раз отряд строил линию
+
+func _archers_fire_line(sid: int, st: Dictionary, alive: Array, fsid: int, foe: Node3D) -> bool:
+	var now_l: int = Unit.game_ms()
+	if now_l - int(st.get("line_t", -100000)) < FIRE_LINE_HOLD_MS:
+		return true                  # строимся — поштучных подходов нет
+	var sq_raw: Variant = GameManager.squads.get(sid)
+	if sq_raw == null:
+		return false
+	var sq: Dictionary = sq_raw
+	# Точки врага: живой состав отряда-цели, иначе сам враг
+	var fx := PackedFloat32Array()
+	var fz := PackedFloat32Array()
+	if fsid > 0:
+		var fsq: Variant = GameManager.squads.get(fsid)
+		if fsq != null:
+			for f0 in ((fsq as Dictionary)["members"] as Array):
+				if f0 != null and is_instance_valid(f0) and not (f0 as Unit).is_dead():
+					var fp0: Vector3 = (f0 as Node3D).global_position
+					fx.append(fp0.x)
+					fz.append(fp0.z)
+	if fx.is_empty():
+		var fp: Vector3 = foe.global_position
+		fx.append(fp.x)
+		fz.append(fp.z)
+	var men: Array = []
+	var cx := 0.0
+	var cz := 0.0
+	var rng := INF
+	var out := 0
+	for u in alive:
+		var un := u as Unit
+		if un.retreating or un._panicked:
+			continue
+		men.append(un)
+		var mp: Vector3 = un.global_position
+		cx += mp.x
+		cz += mp.z
+		rng = minf(rng, un.attack_range)
+		var bd2 := INF
+		for k in range(fx.size()):
+			bd2 = minf(bd2, (fx[k] - mp.x) * (fx[k] - mp.x) + (fz[k] - mp.z) * (fz[k] - mp.z))
+		if bd2 > un.attack_range * un.attack_range * 0.9025:
+			out += 1
+	var n: int = men.size()
+	if n < 3 or rng == INF or float(out) < float(n) * FIRE_LINE_OUT_FRAC:
+		return false
+	cx /= float(n)
+	cz /= float(n)
+	# Ближайшая к центру отряда чужая модель — «передний край» врага
+	var bi := 0
+	var bdc := INF
+	for k in range(fx.size()):
+		var dd: float = (fx[k] - cx) * (fx[k] - cx) + (fz[k] - cz) * (fz[k] - cz)
+		if dd < bdc:
+			bdc = dd
+			bi = k
+	var F := Vector3(fx[bi], 0.0, fz[bi])
+	var dir := Vector3(cx - F.x, 0.0, cz - F.z)
+	if dir.length_squared() < 0.01:
+		return false
+	dir = dir.normalized()                     # от врага к нам
+	var across := Vector3(-dir.z, 0.0, dir.x)
+	# Кирпич: до 12 в шеренге, 1-4 шеренги
+	var rows: int = clampi(int(ceil(float(n) / 12.0)), 1, 4)
+	var cols: int = int(ceil(float(n) / float(rows)))
+	var step: float = GameManager._block_slot_step(men)
+	var depth: float = maxf(GameManager.BLOCK_ROW_DEPTH, step) * 1.25
+	var half_w: float = float(cols - 1) * 0.5 * step
+	# Тыл своего ближнего фронта между нами и врагом
+	var fac: int = (men[0] as Unit).faction
+	var rear := 0.0
+	for k2 in GameManager.squads.keys():
+		var s2: int = int(k2)
+		if s2 == sid:
+			continue
+		var q2: Dictionary = GameManager.squads[s2]
+		if int(q2.get("faction", -1)) != fac:
+			continue
+		var m2: Array = q2["members"]
+		if m2.is_empty() or not is_instance_valid(m2[0]) or _ranged(m2[0] as Unit):
+			continue                           # стрелки и пустые — не фронт
+		var c2: Vector2 = GameManager.squad_centre_xz(s2)
+		if c2 == Vector2.INF:
+			continue
+		var t2: float = (c2.x - F.x) * dir.x + (c2.y - F.z) * dir.z
+		if t2 < -2.0 or t2 > rng:
+			continue
+		var l2: float = (c2.x - F.x) * across.x + (c2.y - F.z) * across.z
+		if absf(l2) > half_w + 6.0:
+			continue
+		rear = maxf(rear, t2 + 3.0)
+	var d_front: float = clampf(maxf(rng * FIRE_LINE_FRONT_MIN, rear + FIRE_LINE_FRIEND_PAD),
+		rng * FIRE_LINE_FRONT_MIN, rng * FIRE_LINE_FRONT_MAX)
+	# ── ЗАДНЯЯ ШЕРЕНГА ТОЖЕ ДОСТАЁТ (жалоба 20.11.2026, ручка fire_line_rows_reach) ─
+	# Свой фронт между нами и врагом отодвигает переднюю шеренгу к 0.9 дальности,
+	# а вторая-третья (шаг depth) ложились ЗА дальность лука: «задние лучники
+	# упираются во впереди стоящих, не могут подойти и не стреляют» — до трети
+	# отряда в покое в 0.5-1 м за дальностью. Шеренг — сколько помещается до
+	# FIRE_LINE_LAST_MAX дальности (строй шире, но не уже двух шеренг), передняя
+	# подаётся вперёд ровно настолько, чтобы последняя доставала
+	if _OptSC.fire_line_rows_reach:
+		var last_max: float = rng * FIRE_LINE_LAST_MAX
+		var fit: int = int(floor((last_max - d_front) / depth)) + 1
+		if fit < rows:
+			rows = maxi(fit, mini(rows, 2))
+			cols = int(ceil(float(n) / float(rows)))
+			d_front = clampf(d_front, rng * FIRE_LINE_FRONT_MIN,
+				maxf(last_max - depth * float(rows - 1), rng * FIRE_LINE_FRONT_MIN))
+	var mid: Vector3 = F + dir * (d_front + depth * float(rows - 1) * 0.5)
+	var spot: Vector3 = GameManager.free_squad_spot(sid, mid)
+	# Свободное место — не ближе к врагу, чем позволяет передняя шеренга
+	var toward: float = (spot - mid).dot(dir)
+	if toward < 0.0 and d_front + toward < rng * FIRE_LINE_FRONT_MIN:
+		spot -= dir * toward
+	var shift: Vector3 = Vector3(spot.x - mid.x, 0.0, spot.z - mid.z)
+	var slots: Array = []
+	var tail_from: int = (n / cols) * cols
+	for i in range(n):
+		var col: int = i % cols
+		var row: int = i / cols
+		var row_n: int = cols if i < tail_from else n - tail_from
+		var off_x: float = (float(col) - float(row_n - 1) * 0.5) * step
+		var p: Vector3 = F + shift + dir * (d_front + float(row) * depth) + across * off_x
+		if not GameManager.is_passable(p.x, p.z):
+			var np: Vector2 = GameManager.nearest_passable(p.x, p.z)
+			if np.is_finite():
+				p = Vector3(np.x, 0.0, np.y)
+		p.y = GameManager.get_terrain_height(p.x, p.z)
+		slots.append(p)
+	# Раздача: передняя шеренга первой, каждой ячейке — ближайший свободный
+	var taken := PackedByteArray()
+	taken.resize(n)
+	var pick: Array = []
+	pick.resize(n)
+	var drift := 0.0
+	for i in range(n):
+		var sp: Vector3 = slots[i]
+		var bj := -1
+		var bdj := INF
+		for j in range(n):
+			if taken[j] != 0:
+				continue
+			var mj: Vector3 = (men[j] as Node3D).global_position
+			var dj: float = (mj.x - sp.x) * (mj.x - sp.x) + (mj.z - sp.z) * (mj.z - sp.z)
+			if dj < bdj:
+				bdj = dj
+				bj = j
+		taken[bj] = 1
+		pick[i] = bj
+		drift += sqrt(bdj)
+	if drift / float(n) < FIRE_LINE_KEEP_M:
+		return false                           # строй уже стоит — стреляют сами
+	var face: Vector3 = -dir
+	for i in range(n):
+		var un2: Unit = men[int(pick[i])]
+		var sp2: Vector3 = slots[i]
+		var mp2: Vector3 = un2.global_position
+		var d_slot: float = Vector2(sp2.x - mp2.x, sp2.z - mp2.z).length()
+		if d_slot < 0.6:
+			continue
+		# Стреляющий по цели в дальности — только если ячейка далеко
+		# (ТЗ 15.11.2026, ручка fire_line_keep_shooters: стреляющего не снимаем
+		# с цели вовсе — прежде ячейка дальше 2.5 м уводила его со стрельбы, и
+		# до 3/4 отряда замолкали на время перестроения по врагу, идущему на них)
+		if un2.state == Unit.State.ATTACKING and (d_slot < 2.5 or _OptSC.fire_line_keep_shooters):
+			var at = un2.attack_target
+			if at != null and is_instance_valid(at):
+				var ap: Vector3 = (at as Node3D).global_position
+				if Vector2(ap.x - mp2.x, ap.z - mp2.z).length() <= un2.attack_range:
+					continue
+		# Уже идёт в эту ячейку (линия сдвинулась меньше чем на шаг) или тем же
+		# курсом — приказ не повторяется (ТЗ 19.11.2026, am_move_quiet_dir)
+		if _OptSC.am_move_quiet_dir and un2.state == Unit.State.MOVING and un2._march_pending:
+			var mt2: Vector3 = un2._march_target
+			if Vector2(mt2.x - sp2.x, mt2.z - sp2.z).length() <= FIRE_LINE_SAME_M or _same_heading(un2, sp2):
+				continue
+		if _OptSC.cmd_other_stacks: _mv_tag = "line|" + un2.stat_id + "/" + str(un2.state)
+		_enqueue(un2, sid, OQ_MOVE, sp2, face, false)
+	sq["slots"] = slots
+	sq["course"] = face
+	st["line_t"] = now_l
+	st["adv_t"] = now_l
+	archer_lines += 1
+	return true
 
 ## Стрелки отряда, не достающие до цели, идут к ней на 0.8 своей дальности
 ## (ручка am_archer_standoff). Точка цели — центр чужого отряда-цели (fsid) или
 ## сам враг. Не чаще раза в 2 с на отряд: приказ будит бойца и метит позу
 func _archers_close_in(sid: int, st: Dictionary, alive: Array, fsid: int, foe: Node3D) -> void:
+	if _OptSC.archer_fire_line and _archers_fire_line(sid, st, alive, fsid, foe):
+		return
 	var now_a: int = Unit.game_ms()
 	if now_a - int(st.get("adv_t", -100000)) < 2000:
 		return
@@ -1877,7 +2567,40 @@ func _any_engaged(alive: Array) -> bool:
 			continue
 		var t = un.attack_target
 		if t != null and is_instance_valid(t) and not t.is_dead():
+			# Добивание бегущего в панике отряд в бою не держит (am_no_panic_chase):
+			# стрелок, стреляющий по разбежавшимся, иначе стоял весь бой
+			if _OptSC.am_no_panic_chase and t is Unit and (t as Unit).is_panicked():
+				continue
 			return true
+	return false
+
+## Бегущий в панике — не повод сворачивать с марша [A] (ручка am_no_panic_chase):
+## никому — если он позади по курсу приказа; стрелкам — и если он за дальностью
+## лука от центра (подходить к бегущему незачем, в дальности бьют с места)
+var panic_skips: int = 0
+func _flee_skip(st: Dictionary, lead: Unit, cpos: Vector3, foe: Node3D) -> bool:
+	if not _OptSC.am_no_panic_chase or foe == null or not (foe is Unit):
+		return false
+	var fu := foe as Unit
+	if not fu.is_panicked() and not GameManager.squad_panicked(fu.squad_id):
+		return false
+	var fp: Vector3 = fu.global_position
+	if _ranged(lead) and Vector2(fp.x - cpos.x, fp.z - cpos.z).length() > lead.attack_range:
+		panic_skips += 1
+		return true
+	var cv: Variant = st.get("course0")
+	if cv == null:
+		cv = st.get("mdir")
+	if cv == null:
+		return false
+	# Рукопашный отряд, сам сцепившийся с этим отрядом (csid), добивает его
+	# бегущих рядом (am_squad_engage, ENGAGE_KEEP_R); чужих бегущих позади — нет
+	if not _ranged(lead) and int(st.get("csid", 0)) == fu.squad_id \
+			and Vector2(fp.x - cpos.x, fp.z - cpos.z).length() <= ENGAGE_KEEP_R:
+		return false
+	if (fp.x - cpos.x) * (cv as Vector2).x + (fp.z - cpos.z) * (cv as Vector2).y < 0.0:
+		panic_skips += 1
+		return true
 	return false
 
 ## Цель бойца, который РЕАЛЬНО рубится: ATTACKING, цель — живой чужой боец в
@@ -1929,6 +2652,178 @@ func _contact_foe(alive: Array) -> Unit:
 			return tu
 	return null
 
+## ── ПОДДЕРЖКА СТРЕЛКАМИ (ручка am_archer_support) ─────────────────────────
+## Противник ближайшего СВОЕГО дерущегося отряда не дальше (дальность лука +
+## AM_SUPPORT_R) от центра отряда стрелков. Перебор отрядов — раз в
+## AM_SUPPORT_MS на отряд, между переборами держится прежний ответ (пока жив
+## и в радиусе). Глухой лес на прямой — не видим (правило forest_scan_los).
+## Идущий к далёкой точке — только в секторе марша; у своей точки (или уже
+## дошедший) помогает в любую сторону: «сектор последнего хода» у приказа в
+## точку под ногами — случайный шаг на место в сетке группы
+const AM_SUPPORT_R := 28.0
+const AM_SUPPORT_MS := 1000
+## Дошедшие под [A] стрелки помогают своим не дальше дальности + столько (Б3)
+const AM_SUPPORT_R_DEST := 10.0
+var support_joins: int = 0
+
+func _support_foe(sid: int, st: Dictionary, lead: Unit, cpos: Vector3) -> Unit:
+	var r: float = lead.attack_range + AM_SUPPORT_R
+	var now_u: int = Unit.game_ms()
+	# Уже вышедший на поддержку сектором не проверяется: точка [A] осталась за
+	# спиной, и «сектор хода к ней» вернул бы отряд назад с полдороги (качели
+	# подход ↔ возврат: 10 м за 20 с и ни одного выстрела)
+	var on: bool = bool(st.get("sup_on", false))
+	var was_at: bool = bool(st.get("arrived", false)) \
+			or cpos.distance_to(st["dest"] as Vector3) < AM_ARRIVE * 2.0
+	# Решение владельца 21.11.2026 (am_archer_hold_at_dest): дошли — стоим и
+	# бьём тех, кто в дальности; подход к бою своих — только на марше
+	if _OptSC.am_archer_hold_at_dest and was_at:
+		# ТЗ 22.11.2026, п. Б3 (am_archer_dest_scan): дошедшие стрелки не
+		# стоят, когда свои дерутся в нескольких метрах за дальностью лука —
+		# подходят на короткий шаг (дальность + AM_SUPPORT_R_DEST), а не на 28 м
+		if not _OptSC.am_archer_dest_scan:
+			st.erase("sup_foe")
+			st.erase("sup_on")
+			return null
+		r = lead.attack_range + AM_SUPPORT_R_DEST
+	var at_dest: bool = on or bool(st.get("arrived", false)) \
+		or cpos.distance_to(st["dest"] as Vector3) < AM_ARRIVE * 2.0
+	if now_u < int(st.get("sup_next", 0)):
+		var raw: Variant = st.get("sup_foe")
+		if typeof(raw) == TYPE_OBJECT and is_instance_valid(raw) and not (raw as Unit).is_dead():
+			var rp: Vector3 = (raw as Unit).global_position
+			if Vector2(rp.x - cpos.x, rp.z - cpos.z).length() <= r + 4.0 \
+					and (at_dest or _in_march_cone(st, cpos, raw as Unit)):
+				return raw as Unit
+			st.erase("sup_foe")       # прежний ушёл/пал — перебор вне очереди
+		else:
+			st.erase("sup_foe")
+			return null
+	st["sup_next"] = now_u + AM_SUPPORT_MS
+	var fac: int = lead.faction
+	var best: Unit = null
+	var bd: float = r + (4.0 if on else 0.0)
+	for k in GameManager.squads:
+		var s2: int = int(k)
+		if s2 == sid:
+			continue
+		var q2: Dictionary = GameManager.squads[k]
+		if int(q2.get("faction", -1)) != fac or not GameManager.squad_in_combat(s2):
+			continue
+		var c2: Vector2 = GameManager.squad_centre_xz(s2)
+		if c2 == Vector2.INF or Vector2(c2.x - cpos.x, c2.y - cpos.z).length() > r + 12.0:
+			continue
+		# Ближайший к нам противник этого отряда: цель того, кто реально бьётся
+		for m in (q2["members"] as Array):
+			if m == null or not is_instance_valid(m):
+				continue
+			var mu := m as Unit
+			if mu == null or mu.is_dead() or mu.state != Unit.State.ATTACKING:
+				continue
+			var t = mu.attack_target
+			if t == null or not is_instance_valid(t) or not (t is Unit) or (t as Unit).is_dead():
+				continue
+			var tu := t as Unit
+			if tu.is_panicked() or tu.retreating:
+				continue
+			var tp: Vector3 = tu.global_position
+			var d: float = Vector2(tp.x - cpos.x, tp.z - cpos.z).length()
+			if d < bd:
+				bd = d
+				best = tu
+	if best != null:
+		if not at_dest and not _in_march_cone(st, cpos, best):
+			best = null
+		elif _OptSC.forest_scan_los and GameManager.forest_between(cpos, best.global_position):
+			best = null
+	if best != null:
+		st["sup_foe"] = best
+		st["sup_on"] = true
+		if was_at and not on and bool(st.get("watch", false)):
+			st["sup_stay"] = true
+	else:
+		st.erase("sup_foe")
+		st.erase("sup_on")
+	return best
+
+## ── ДОЗОР СТРЕЛКОВ ПОСЛЕ [A] (жалоба 20.11.2026, ручка am_archer_watch) ────
+## Режим [A] снимается по прибытии. Если в этот миг своих никто не бил (пауза
+## между эшелонами волны), отряд лучников оставался в покое за дальностью лука
+## и в бой, начавшийся через минуту в 30-40 м впереди, уже не шёл: в покое
+## стрелок с места не сходит (ТЗ 17.09.2026). Отряд ИГРОКА, дошедший по [A],
+## остаётся в дозоре до следующего приказа игрока (любой приказ зовёт
+## cancel_squad): раз в AM_WATCH_MS тот же поиск, что у поддержки; нашёлся бой
+## своих в радиусе — режим [A] взводится заново с точкой «где стою», дальше
+## работает обычный такт (подход → линия стрельбы → после боя стоим там же).
+## «Защита» ([S]) с места не сходит; отряд, где почти все уже стреляют, не трогаем
+const AM_WATCH_MS := 1000
+var _watch: Dictionary = {}        # sid -> запись в форме режима (dest, arrived, sup_*)
+var _watch_t: int = 0
+var watch_rearms: int = 0
+
+func _watch_arm(sid: int) -> void:
+	if not _OptSC.am_archer_watch or not _OptSC.am_archer_support:
+		return
+	var sq: Variant = GameManager.squads.get(sid)
+	if sq == null or int((sq as Dictionary).get("faction", -1)) != Constants.FACTION_PLAYER:
+		return
+	var lead: Unit = _first_alive(sq as Dictionary)
+	if lead == null or not _ranged(lead) or not lead.is_combatant() or lead.stat_id == "catapult":
+		return
+	_watch[sid] = {"dest": Vector3.ZERO, "arrived": true}
+
+func _watch_tick() -> void:
+	var now_w: int = Unit.game_ms()
+	if now_w < _watch_t:
+		return
+	_watch_t = now_w + AM_WATCH_MS
+	for k in _watch.keys():
+		var sid: int = int(k)
+		var sq: Variant = GameManager.squads.get(sid)
+		if sq == null or _am.has(sid):
+			_watch.erase(k)
+			continue
+		var lead: Unit = _first_alive(sq as Dictionary)
+		if lead == null:
+			_watch.erase(k)
+			continue
+		if lead.stance == _UCfgSC.STANCE_DEFENSE:
+			continue
+		var c2: Vector2 = GameManager.squad_centre_xz(sid)
+		if c2 == Vector2.INF:
+			continue
+		# Почти все уже ведут огонь по цели в дальности — строй не трогаем
+		var n := 0
+		var busy := 0
+		for m in ((sq as Dictionary)["members"] as Array):
+			if m == null or not is_instance_valid(m):
+				continue
+			var mu := m as Unit
+			if mu == null or mu.is_dead():
+				continue
+			n += 1
+			if mu.target_lock or mu.player_order_active() or mu.retreating or mu._panicked:
+				busy = 100000
+				break
+			var t = mu.attack_target
+			if t != null and is_instance_valid(t) \
+					and mu.global_position.distance_to((t as Node3D).global_position) <= mu.attack_range:
+				busy += 1
+		if n == 0 or busy * 4 >= n * 3:
+			continue
+		var cpos := Vector3(c2.x, 0.0, c2.y)
+		var st: Dictionary = _watch[k]
+		st["dest"] = cpos
+		st["sup_next"] = 0
+		if _support_foe(sid, st, lead, cpos) == null:
+			continue
+		_watch.erase(k)
+		_register_am({sid: true}, cpos, false, false)
+		var ne: Variant = _am.get(sid)
+		if ne != null:
+			(ne as Dictionary)["watch"] = true
+		watch_rearms += 1
+
 ## Живая цель-боец первого из отряда, кто в бою (для подтягивания стрелков)
 var archer_regroups: int = 0
 func _engaged_foe(alive: Array) -> Unit:
@@ -1944,8 +2839,43 @@ func _engaged_foe(alive: Array) -> Unit:
 		return t as Unit
 	return null
 
+## ── [A]: МЕЧНИКИ И ДВУРУЧНИКИ СРЫВАЮТСЯ В РЫВОК (ТЗ 18.11.2026, письмо 12) ──
+## Марш с боем выдавал цель за 5 м и не «forced»: рывка не было, отряд доходил
+## шагом и упирался нос к носу. Враг замечается с рубежа рывка, и в миг, когда
+## отряд сворачивает к нему, весь отряд срывается: «Ярость», если куплена и
+## готова, иначе облегчённая серия (тот же срыв, что из стены щитов)
+var am_rushes: int = 0
+func _am_rush(sid: int) -> void:
+	var sqv: Variant = GameManager.squads.get(sid)
+	if sqv == null:
+		return
+	var ty: String = String((sqv as Dictionary).get("type", ""))
+	if ty != "warrior" and ty != "swordsman":
+		return
+	var full: bool = GameManager.squad_start_rage(sid, true)
+	if not full and _OptSC.ability_cd_strict:
+		# ТЗ 19.11.2026, п. 5: облегчённая серия — с тем же откатом 30 с, что у
+		# «Ярости»: без него каждый новый враг на марше [A] снова срывал отряд,
+		# и он «висел в ярости» весь бой
+		var sq: Dictionary = sqv
+		var now: int = Unit.game_ms()
+		if now < int(sq.get("rage_ready_ms", 0)):
+			return
+		sq["rage_ready_ms"] = now + int(GameManager.RAGE_ABILITY_COOLDOWN_SEC * 1000.0)
+	am_rushes += 1
+	for m in ((sqv as Dictionary)["members"] as Array):
+		if m != null and is_instance_valid(m) and not (m as Unit).is_dead() and m.has_method("start_wall_charge"):
+			m.call("start_wall_charge", full)
+
 func _scan_radius(lead: Unit) -> float:
 	var r: float = lead.attack_range * AM_SCAN_MULT + AM_ENGAGE_MARGIN
+	if _OptSC.wall_charge_am and (lead.stat_id == "warrior" or lead.stat_id == "swordsman"):
+		r = maxf(r, lead.rush_dist() + AM_RUSH_PAD)
+	# ── КОННИЦА ЗАМЕЧАЕТ ВРАГА С МЕСТОМ ДЛЯ РАЗГОНА (ТЗ 18.11.2026, п. 4) ─────
+	# Пехотные 5 м выдавали цель ближе рубежа разгона: натиск не взводился,
+	# отряд упирался «нос к носу» и рубился. С рубежа + запас — разгон, таран, прорыв
+	if lead.charge_range > 0.0 and lead.charge_push_mult > 1.0 and _OptSC.am_cav_scan_pad > 0.0:
+		r = maxf(r, lead.charge_range + _OptSC.am_cav_scan_pad)
 	return clampf(maxf(r, lead.aggro_radius()), 1.0, AM_SCAN_MAX)
 
 ## ОДИН СКАН НА ОТРЯД. Ищем ближайшего живого чужого к центру отряда.

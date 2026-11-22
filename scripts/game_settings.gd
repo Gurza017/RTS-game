@@ -171,7 +171,7 @@ static var _sandbox: bool = false
 ## Экспериментальный режим: над отрядом всплывают «+XP Level» со знаменем,
 ## меч приказа атаки и щит защитной стойки (scripts/fx/FloatMarkers.gd).
 ## Выключен по умолчанию — режим экспериментальный
-static var _float_markers: bool = false
+static var _float_markers: bool = true
 ## ── ПЫЛЬ И ОГОНЬ (ТЗ 03.11.2026, четвёртое письмо) ───────────────────────────
 ## Пыль из-под ног при ускорении, беге и марше толпой, огонь на повреждённых
 ## постройках (scripts/fx/GroundFX.gd). Включены по умолчанию: заказ владельца
@@ -192,6 +192,9 @@ static var _state_markers: bool = true
 ## Код Monk.gd не удалён — галочка снята, и монах возвращается со всеми
 ## механиками. Читается вживую: смена в паузе действует на следующий заказ
 static var _no_monk: bool = true
+## Подсказки новичку (ТЗ 14.11.2026, п. 10, scripts/ui/TutorialTips.gd): каждая
+## — один раз за партию по своей ситуации. Включены
+static var _tutorial_tips: bool = true
 
 static func load_view_settings() -> void:
 	_view_loaded = true
@@ -202,12 +205,13 @@ static func load_view_settings() -> void:
 	_edge_pan = bool(cfg.get_value("view", "edge_pan", _edge_pan))
 	_armistice = bool(cfg.get_value("game", "armistice", _armistice))
 	_sandbox = bool(cfg.get_value("game", "sandbox", _sandbox))
-	_float_markers = bool(cfg.get_value("view", "float_markers", _float_markers))
+	_float_markers = bool(cfg.get_value("view", "float_markers2", _float_markers))
 	_dust_fx = bool(cfg.get_value("view", "dust_fx", _dust_fx))
 	_fire_fx = bool(cfg.get_value("view", "fire_fx", _fire_fx))
 	_ballistae = bool(cfg.get_value("game", "ballistae", _ballistae))
 	_state_markers = bool(cfg.get_value("view", "state_markers", _state_markers))
 	_no_monk = bool(cfg.get_value("game", "no_monk", _no_monk))
+	_tutorial_tips = bool(cfg.get_value("view", "tutorial_tips", _tutorial_tips))
 
 static func save_view_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -215,12 +219,13 @@ static func save_view_settings() -> void:
 	cfg.set_value("view", "edge_pan", _edge_pan)
 	cfg.set_value("game", "armistice", _armistice)
 	cfg.set_value("game", "sandbox", _sandbox)
-	cfg.set_value("view", "float_markers", _float_markers)
+	cfg.set_value("view", "float_markers2", _float_markers)
 	cfg.set_value("view", "dust_fx", _dust_fx)
 	cfg.set_value("view", "fire_fx", _fire_fx)
 	cfg.set_value("game", "ballistae", _ballistae)
 	cfg.set_value("view", "state_markers", _state_markers)
 	cfg.set_value("game", "no_monk", _no_monk)
+	cfg.set_value("view", "tutorial_tips", _tutorial_tips)
 	cfg.save(VIEW_CFG)
 
 ## Читатели ЛЕНИВО подхватывают файл: партия может запуститься и без меню
@@ -314,6 +319,15 @@ static func no_monk() -> bool:
 
 static func set_no_monk(on: bool) -> void:
 	_no_monk = on
+	save_view_settings()
+
+static func tutorial_tips() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _tutorial_tips
+
+static func set_tutorial_tips(on: bool) -> void:
+	_tutorial_tips = on
 	save_view_settings()
 
 ## Монах доступен в этой партии (обратная сторона no_monk — читать удобнее)

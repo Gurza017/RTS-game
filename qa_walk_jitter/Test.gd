@@ -134,10 +134,24 @@ func _oscillate(u: Unit, at: Vector3, sec: float, amp: float = 0.3, period: floa
 	var t0: float = Unit.game_sec
 	var shown := 0
 	var total := 0
+	# Копейщик (окно замера GDScript, MOVE_ANIM_SAMPLE_MS): синус с периодом в
+	# два окна попадает в фазу замера — смещение между замерами от 0 до 2·amp
+	# по случаю. Тело переставляется ПО ЗАМЕРУ бойца, по вершинам треугольника:
+	# каждое окно видит сдвиг на сторону, три окна подряд — нулевое смещение
+	var keyed: bool = not u._look_bound()
+	var side: float = amp * 4.0 / 3.0
+	var tri: Array = [Vector3(-side * 0.5, 0.0, 0.0), Vector3(side * 0.5, 0.0, 0.0), Vector3(0.0, 0.0, side * 0.866)]
+	var k := 0
+	var seen_ms: int = u._mv_sample_ms
 	while Unit.game_sec - t0 < sec:
 		var t: float = Unit.game_sec - t0
-		var x: float = at.x + amp * sin(TAU * t / period)
-		u.global_position = Vector3(x, GameManager.get_terrain_height(x, at.z), at.z)
+		var p: Vector3 = at + Vector3(amp * sin(TAU * t / period), 0.0, 0.0)
+		if keyed:
+			if u._mv_sample_ms != seen_ms:
+				seen_ms = u._mv_sample_ms
+				k = (k + 1) % 3
+			p = at + tri[k]
+		u.global_position = Vector3(p.x, GameManager.get_terrain_height(p.x, p.z), p.z)
 		u.sync_row()
 		await get_tree().physics_frame
 		await get_tree().process_frame

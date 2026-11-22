@@ -38,6 +38,7 @@ const _UCfgB := preload("res://scripts/unit_stats_config.gd")
 const _BBUtilB := preload("res://scripts/BillboardUtil.gd")
 const _RoofB := preload("res://scripts/RoofGarrison.gd")
 const _GSB := preload("res://scripts/game_settings.gd")
+const _UIAB := preload("res://scripts/UIAssets.gd")
 
 ## ── РИСУНОК ─────────────────────────────────────────────────────────────────
 const SPRITE_PX := 48
@@ -62,8 +63,16 @@ const IDLE_PERIOD := 9.0
 const IDLE_BASE := 0.55
 
 ## ── КРУГ ПЕРЕЗАРЯДКИ НАД КРЫШЕЙ ────────────────────────────────────────────
-const RING_PX := 32
-const RING_M := 1.25
+## ТЗ 13.11.2026 («Визуал защитной вышки»): круг вдвое меньше прежних 1.25 м
+## и стоит НАД полоской жизни постройки, а не поверх неё; вид — тонкое кольцо
+## с мягкой альфой на полупрозрачной тёмной подложке. Сдвиг от полоски — по
+## оси «вверх» КАМЕРЫ (оба квада — билборды, мировая вертикаль на крутой
+## камере сплющивается и круг снова наезжал бы на полоску)
+const RING_PX := 48
+const RING_M := 0.62
+## Зазор между верхней кромкой рамки полоски и кругом, м экрана-плоскости
+const RING_GAP := 0.07
+## Запасной подъём над рисунком, если у хозяина нет точки полоски
 const RING_LIFT := 0.55
 const RING_HZ := 8.0
 
@@ -108,6 +117,8 @@ var _ring_img: Image = null
 var _ring_tex: ImageTexture = null
 var _ring_frac: float = -1.0
 var _ring_next_ms: int = 0
+var _ring_base: Vector3 = Vector3.ZERO  # точка полоски жизни (локально хозяина)
+var _ring_up: float = 0.0               # подъём центра круга над ней, м
 var ring_redraws: int = 0           # стендам: сколько раз перерисован круг
 var _bolts: Array = []              # {node, from, to, k, dur, arc, dir, hit, dry}
 var _pos_t: float = 0.0
@@ -166,7 +177,9 @@ func tick(dt: float, reload_sec: float) -> void:
 	# BALLISTA_GIANT_SCAN_SEC ищется крупная цель в дальности — один скан
 	# сетки на вышку в секунду и только у заряженного арбалета; нет туш —
 	# прежняя цель (ближайший)
-	if reload_left <= _UCfgB.BALLISTA_GIANT_SCAN_SEC and _target != null:
+	if _manual and (_target == null or _target != _manual_ref):
+		_manual = false          # назначенная игроком цель выбыла — снова сама
+	if reload_left <= _UCfgB.BALLISTA_GIANT_SCAN_SEC and _target != null and not _manual:
 		_giant_t -= dt
 		if _giant_t <= 0.0:
 			_giant_t = _UCfgB.BALLISTA_GIANT_SCAN_SEC
@@ -241,6 +254,20 @@ func _pick_giant() -> Node3D:
 			best_d2 = d2
 			best = u
 	return best
+
+## ── ЦЕЛЬ ОТ ИГРОКА (ТЗ 15.11.2026, п. 3-4: «башню можно навести вручную») ──
+## Выделенная башня, ПКМ по врагу в дальности: арбалет берёт его и не меняет
+## на тушу, пока цель жива и в дальности; потом — снова сам. Вне дальности —
+## отказ (курсор над такой целью красный)
+var _manual: bool = false
+var _manual_ref = null
+func order_target(t) -> bool:
+	if not _target_ok(t):
+		return false
+	_target = t
+	_manual = true
+	_manual_ref = t
+	return true
 
 func has_target() -> bool:
 	return _target_ok(_target)
@@ -534,10 +561,30 @@ func _place_nodes() -> void:
 		_mat.set_shader_parameter("depth_anchor", host.global_position
 			+ Vector3(float(host.get("_draw_cx")), 0.0, float(host.get("_draw_z"))))
 	if _ring != null and is_instance_valid(_ring):
-		var top: float = float(host.get("_draw_top_y"))
-		if top <= 0.0:
-			top = feet.y + SPRITE_M
-		_ring.position = Vector3(feet.x, maxf(top, feet.y + SPRITE_M) + RING_LIFT, feet.z)
+		if host.has_method("hp_bar_local_pos"):
+			# Опора — точка полоски жизни; подъём над ней — в _ring_follow_cam
+			_ring_base = host.call("hp_bar_local_pos")
+			_ring_up = _bar_half_h() + RING_GAP + RING_M * 0.5
+		else:
+			var top: float = float(host.get("_draw_top_y"))
+			if top <= 0.0:
+				top = feet.y + SPRITE_M
+			_ring_base = Vector3(feet.x, maxf(top, feet.y + SPRITE_M) + RING_LIFT, feet.z)
+			_ring_up = 0.0
+		_ring.position = _ring_base + Vector3(0.0, _ring_up, 0.0)
+
+## Половина высоты рамки полоски жизни постройки (м): заливка × доля рамки
+func _bar_half_h() -> float:
+	var share: float = _UIAB.bar_fill_share("BigBar_Base", "BigBar_Fill")
+	return Building.HP_BAR_THICKNESS / maxf(share, 0.05) * 0.5
+
+## Круг — над полоской по оси «вверх» камеры: на экране зазор один и тот же
+## при любом наклоне и зуме
+func _ring_follow_cam(cam: Camera3D) -> void:
+	if cam == null or _ring_up <= 0.0:
+		return
+	var up: Vector3 = cam.global_transform.basis.y.normalized()
+	_ring.global_position = host.global_transform * _ring_base + up * _ring_up
 
 ## Угол ложа на экране: план поворачивается вместе с камерой
 func _screen_angle(world_a: float) -> float:
@@ -603,12 +650,13 @@ func _update_ring() -> void:
 		_ring.visible = busy
 	if not busy:
 		return
+	var cam: Camera3D = host.get_viewport().get_camera_3d() if host.is_inside_tree() else null
+	_ring_follow_cam(cam)
 	var frac: float = clampf(1.0 - reload_left / maxf(_reload_total, 0.05), 0.0, 1.0)
 	var now: int = Time.get_ticks_msec()
 	if now < _ring_next_ms or absf(frac - _ring_frac) < 0.01:
 		return
 	# Только в кадре: вне экрана перерисовывать нечего
-	var cam: Camera3D = host.get_viewport().get_camera_3d() if host.is_inside_tree() else null
 	if cam != null and not cam.is_position_in_frustum(_ring.global_position):
 		return
 	_ring_next_ms = now + int(1000.0 / RING_HZ)
@@ -616,36 +664,44 @@ func _update_ring() -> void:
 	_draw_ring(frac)
 
 func _draw_ring(frac: float) -> void:
-	# «Пирог»: тёмный диск, выполненная доля — золотой сектор от «двенадцати
-	# часов» по часовой стрелке, светлый луч на кромке, тёмная обводка
+	# Аккуратный таймер (ТЗ 13.11.2026): полупрозрачная тёмная подложка,
+	# тусклая дорожка кольца и тонкая золотая дуга выполненной доли от
+	# «двенадцати часов» по часовой стрелке; под дугой — едва заметный сектор.
+	# Края сглажены по расстоянию (линейная фильтрация квада доводит остальное)
 	var n := RING_PX
 	var c: float = float(n) * 0.5
-	var r_out: float = c - 1.0
+	var r_out: float = c - 1.5           # внешняя кромка кольца, px
+	var r_in: float = r_out * 0.70       # внутренняя кромка кольца
 	var a_done: float = TAU * frac
-	var gold := Color(1.0, 0.82, 0.30, 1.0)
-	var gold_dk := Color(0.82, 0.56, 0.16, 1.0)
-	var dim := Color(0.10, 0.08, 0.07, 0.80)
-	var rim := Color(0.05, 0.03, 0.02, 1.0)
-	var rim_hi := Color(0.98, 0.90, 0.62, 1.0)
+	var base := Color(0.06, 0.05, 0.04, 0.50)   # подложка
+	var track := Color(0.55, 0.44, 0.30, 0.45)  # дорожка кольца (тон рамки полоски)
+	var gold := Color(1.0, 0.84, 0.38, 0.92)    # дуга
+	var wedge := Color(1.0, 0.84, 0.38, 0.16)   # сектор под дугой
+	var edge := Color(0.04, 0.03, 0.02, 0.55)   # тонкая обводка
 	for y in range(n):
 		for x in range(n):
 			var dx: float = float(x) + 0.5 - c
 			var dy: float = float(y) + 0.5 - c
 			var d: float = sqrt(dx * dx + dy * dy)
-			var col := Color(0, 0, 0, 0)
-			if d <= r_out + 0.5:
-				if d > r_out - 1.2:
-					col = rim
-				elif d > r_out - 2.4:
-					col = rim_hi
-				else:
-					var a: float = fposmod(atan2(dx, -dy), TAU)
-					if a <= a_done:
-						col = gold if (dx + dy) < 0.0 else gold_dk
-					else:
-						col = dim
-					if absf(a - a_done) * d < 0.9 and frac > 0.01:
-						col = rim_hi
+			# Покрытие пикселя диском (сглаженная кромка в 1 px)
+			var cov: float = clampf(r_out + 1.0 - d, 0.0, 1.0)
+			if cov <= 0.0:
+				_ring_img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var a: float = fposmod(atan2(dx, -dy), TAU)
+			var done: bool = a <= a_done and frac > 0.0
+			var col: Color = base
+			if done and d < r_in:
+				col = base.blend(wedge)
+			# Доля кольца в пикселе (мягкие края дорожки)
+			var ring_k: float = clampf(d - r_in + 0.5, 0.0, 1.0) * clampf(r_out - 0.5 - d + 0.5, 0.0, 1.0)
+			if ring_k > 0.0:
+				var rc: Color = gold if done else track
+				col = col.lerp(rc, ring_k)
+			# Тонкая обводка по внешней кромке
+			if d > r_out - 0.8:
+				col = col.lerp(edge, clampf(d - (r_out - 0.8), 0.0, 1.0))
+			col.a *= cov
 			_ring_img.set_pixel(x, y, col)
 	_ring_tex.update(_ring_img)
 	ring_redraws += 1

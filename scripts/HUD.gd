@@ -22,6 +22,8 @@ const _TipCfg   := preload("res://scripts/tooltip_config.gd")
 ## Древо технологий кузницы: форма сетки, узлы, цены (см. панель кузницы ниже)
 const _Forge    := preload("res://scripts/forge_config.gd")
 const _CooldownRadialS := preload("res://scripts/ui/CooldownRadial.gd")
+const CHARGE_CD_ICON := "icon_trap_spears.png"
+const CHARGE_CD_TEXT := "Таран с разгона. После удара — перезарядка %d с: тёмный сектор и секунды на плитке"
 
 # ── ЖЁСТКАЯ СЕТКА НИЖНЕЙ ПАНЕЛИ ──────────────────────────────────────────────
 # Все колонки имеют ФИКСИРОВАННУЮ ширину, а подписи в них — autowrap.
@@ -519,7 +521,7 @@ const WORKER_PANEL_W_BOOST := 1.0
 ## не тронуто: оно про читаемость мелких картинок зданий, а не про рост
 ## панели, и высоту задаёт уже само содержимое
 const WORKER_PANEL_H_BOOST := 1.0
-const WORKER_ICON_BOOST    := 1.25
+const WORKER_ICON_BOOST    := 1.10   # 19.11.2026: 1.25 → 1.10 — панель вровень с окошком строя
 var _worker_boost: bool = false
 
 ## Обёртка портрета — нужна отдельной ссылкой, чтобы менять её размер
@@ -585,9 +587,18 @@ var _forge_nodes: Dictionary = {}
 # (доисследованный слот должен позеленеть, зависимые — открыться)
 var _last_research_id: String = ""
 
+## Узел подсказок новичку (scripts/ui/TutorialTips.gd); null — ручка снята
+var tutorial_tips: Control = null
+
 func _ready() -> void:
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# История численности армий для графика в окне дома (ТЗ 13.11.2026)
+	add_child(preload("res://scripts/ui/ArmyHistory.gd").new())
+	# Подсказки новичку (ТЗ 14.11.2026, п. 10; тумблер — настройки)
+	if _OptSys.tutorial_tips_node:
+		tutorial_tips = preload("res://scripts/ui/TutorialTips.gd").new()
+		add_child(tutorial_tips)
 	_build_drag_rect()
 	ResourceManager.resources_changed.connect(_on_resources_changed)
 	GameManager.keep_vet_changed.connect(_on_keep_vet_changed)
@@ -724,7 +735,8 @@ func _update_squad_card(card: Node, sid: int) -> void:
 		badge.text = str(alive)
 		var btn: Button = badge.get_parent() as Button
 		if btn != null:
-			btn.tooltip_text = "%s — %d бойцов (%d%%). Клик — выделить только этот отряд" \
+			# Подсказка «Клик — выделить только этот отряд» снята (ТЗ 20.11.2026)
+			btn.tooltip_text = "" if _OptSys.squad_card_tip_off else "%s — %d бойцов (%d%%). Клик — выделить только этот отряд" \
 				% [_squad_title_ranked(GameManager.squad_type(sid), GameManager.squad_level(sid)),
 					alive, int(round(frac * 100.0))]
 	var fill: Control = card.find_child("HpFill", true, false) as Control
@@ -2341,6 +2353,19 @@ func _set_progress_text(t: String) -> void:
 # появление/исчезновение строки производства), а не каждый кадр: панель, меняющая
 # высоту 60 раз в секунду, — это и есть та самая «дрожащая панель»
 # ─────────────────────────────────────────────────────────────────────────────
+## Верх окошка строя [1][2][3] над мини-картой, экранные px; 0 — нет его
+func _preset_bar_top() -> float:
+	var main := GameManager.main
+	if main == null or main.get("minimap") == null:
+		return 0.0
+	var mm = main.minimap
+	if mm == null or not is_instance_valid(mm):
+		return 0.0
+	var fp = mm.get("formation_panel")
+	if fp == null or not is_instance_valid(fp) or not (fp as Control).is_visible_in_tree():
+		return 0.0
+	return (fp as Control).get_global_rect().position.y
+
 func _sync_panel_height() -> void:
 	if _bottom_panel == null or not is_instance_valid(_bottom_panel):
 		return
@@ -2410,6 +2435,15 @@ func _sync_panel_height() -> void:
 	if _worker_boost:
 		need_w *= WORKER_PANEL_W_BOOST
 		need   *= WORKER_PANEL_H_BOOST
+		# ── ВЕРХ ПАНЕЛИ РАБОЧИХ — ВРОВЕНЬ С ОКОШКОМ СТРОЯ НАД КАРТОЙ (ТЗ 19.11.2026) ──
+		# Скриншот владельца: артель выступала над полосой пресетов [1][2][3]
+		# на 15 px. Иконки построек ужаты (WORKER_ICON_BOOST 1.25 → 1.10), а
+		# остаток добирается воздухом до ровной нижней полосы
+		var fp_top: float = _preset_bar_top()
+		if _OptSys.worker_panel_align and fp_top > 0.0:
+			var tgt: float = get_viewport().get_visible_rect().size.y - float(PANEL_BOTTOM_GAP) - fp_top
+			if tgt > 0.0 and need < tgt:
+				need = tgt
 	# ОБЩАЯ ШИРИНА ЛЕВОГО СТОЛБЦА (см. _panel_w): пока карточка статов на
 	# экране, обе панели тянутся до одного числа. Без карточки навязывать
 	# нижней панели ширину в 320 px незачем — «Ничего не выбрано» осталось бы
@@ -2504,6 +2538,10 @@ func _fix_label(lbl: Label, w: float, lines: int = 1) -> void:
 	var font: Font = lbl.get_theme_font("font")
 	if font != null:
 		line_h = maxf(font.get_height(int(fs)), line_h)
+	# Плюс межстрочный интервал темы (ТЗ 15.11.2026, «Улучшить баллисту:...»):
+	# без него двухстрочный заголовок карточки не вмещал вторую строку, и она
+	# срезалась многоточием прямо после двоеточия
+	line_h += float(maxi(lbl.get_theme_constant("line_spacing"), 0))
 	lbl.custom_minimum_size    = Vector2(w, float(lines) * line_h + 2.0)
 	lbl.autowrap_mode          = TextServer.AUTOWRAP_WORD_SMART
 	lbl.max_lines_visible      = lines
@@ -2555,6 +2593,7 @@ func _skin_bottom_panel() -> void:
 func show_selection(units: Array) -> void:
 	if button_container == null:
 		return
+	_wpack_sync(units)
 	_sel_units = units.duplicate()
 	_sel_sid_set.clear()
 	for sid0 in _selected_squad_ids():
@@ -2570,6 +2609,7 @@ func show_selection(units: Array) -> void:
 	if _selected_node != null and is_instance_valid(_selected_node) \
 			and _selected_node is Building and units.is_empty():
 		AudioManager.play_ui("menu_close")
+	var prev_et: String = _expanded_type
 	_expanded_type = ""
 	# Родительский набор живёт, только пока выделение остаётся ЕГО частью
 	# (разворот рода, клик по карточке отряда); иначе — новое выделение
@@ -2587,6 +2627,27 @@ func show_selection(units: Array) -> void:
 				break
 		if not keep_par:
 			_parent_clear()
+	# ── КУРСОР РОДА НЕ ТЕРЯЕТСЯ (ТЗ 21.11.2026, третье письмо, п. 2) ──────
+	# Любой пересчёт выделения (гибель бойца, тихое обновление панели) снимал
+	# развёрнутый род при живом родителе: панель лучников оставалась, жёлтая
+	# рамка с ярлыка пропадала, а кнопка Tab всплывала поверх детальной панели
+	if _OptSys.tab_keep_cursor and prev_et != "" and not _parent_sids.is_empty():
+		var same_t: bool = true
+		if prev_et == WORKER_GROUP:
+			same_t = not units.is_empty()
+			for u_t in units:
+				if not (is_instance_valid(u_t) and u_t is Worker):
+					same_t = false
+					break
+		else:
+			var cs_t: Array = _selected_squad_ids()
+			same_t = not cs_t.is_empty()
+			for s_t in cs_t:
+				if GameManager.squad_type(int(s_t)) != prev_et:
+					same_t = false
+					break
+		if same_t:
+			_expanded_type = prev_et
 	_rebuild_overbar(not _parent_sids.is_empty())
 	_refresh_panel()
 	_sync_market_panel(units)
@@ -2701,7 +2762,7 @@ func goblin_forge_panel() -> Control:
 
 func _sync_goblin_forge_panel(units: Array) -> void:
 	var fg: Node = null
-	if units.size() == 1 and units[0] is Building \
+	if units.size() == 1 and is_instance_valid(units[0]) and units[0] is Building \
 			and String((units[0] as Building).building_id) == "goblin_forge" \
 			and (units[0] as Building).faction == Constants.FACTION_PLAYER:
 		fg = units[0]
@@ -2843,6 +2904,7 @@ func _refresh_panel() -> void:
 	_refresh_squad_cmd_bar()   # ряд [S]/[C]/[A] — ТЗ 23.09.2026
 	_train_badges.clear()   # кнопки пересобираются — старые ярлыки уже мертвы
 	_afford_watch.clear()   # и реестр живой доступности вместе с ними
+	_cap_watch.clear()
 	_keep_rank_ui.clear()   # и кнопка ранга рыцарей с её радаром
 	_tower_fort_ui.clear()
 	_shelter_ui.clear()
@@ -2866,7 +2928,7 @@ func _refresh_panel() -> void:
 	# целиком, и гонять её содержимое через _sync_panel_height бессмысленно.
 	# Гасится безусловно, иначе древо осталось бы висеть поверх следующего
 	# выделения
-	if units.size() == 1 and units[0] is Smithy \
+	if units.size() == 1 and is_instance_valid(units[0]) and units[0] is Smithy \
 			and (units[0] as Smithy).faction == Constants.FACTION_PLAYER:
 		_selected_node = units[0]
 		_selected_iid  = (units[0] as Object).get_instance_id()
@@ -2953,8 +3015,14 @@ func _refresh_panel() -> void:
 			_castle_boost = true
 			# Обзор и гарнизон — второй строкой шапки, а не в info_label: та
 			# ложилась поверх шапки (ТЗ 20.10.2026)
-			_update_castle_caption(info_label.text + "\n"
-				+ _tower_info_text(u as Castle).replace("\n", " · "))
+			# Компактная панель (ТЗ 15.11.2026, ручка tower_panel_compact): в
+			# шапке — только HP, обзор/гарнизон/статы — в карточке портрета
+			if _OptSys.tower_panel_compact:
+				_update_castle_caption(info_label.text)
+			else:
+				_update_castle_caption(info_label.text + "\n"
+					+ _tower_info_text(u as Castle).replace("\n", " · ")
+					+ _tower_stats_line(u as Castle))
 			info_label.text = ""
 			if _portrait_wrap != null and is_instance_valid(_portrait_wrap):
 				_portrait_wrap.custom_minimum_size = Vector2(
@@ -2969,9 +3037,7 @@ func _refresh_panel() -> void:
 				var g_n: int = (u as Castle).garrison.size()
 				var rb: Button = _cmd("Выпустить", Color(0.20, 0.28, 0.16),
 					func(): _on_tower_release(u as Castle),
-					String(UNIT_ICONS.get("archer", "")), {"title": "Выпустить лучников",
-					"lines": ["Гарнизон: %d/%d" % [g_n, (u as Castle).garrison_limit()],
-						"Отряд выходит из башни к воротам"]},
+					String(UNIT_ICONS.get("archer", "")), _tower_release_card(u as Castle, g_n),
 					tsz, tib)
 				rb.name = "TowerReleaseBtn"
 			# Укрепление прочности (ТЗ 20.10.2026, блок 4) — у КАЖДОЙ башни
@@ -2979,7 +3045,12 @@ func _refresh_panel() -> void:
 				_tower_fort_cmd(u as Castle, tsz, tib)
 			# Баллиста вместо лучников (ТЗ 05.11.2026, второе письмо, п. 8);
 			# тумблер «Баллисты на башнях» выключен — кнопки нет
-			if u.has_method("ballista_start") and _GSHud.ballistae():
+			# ТЗ 19.11.2026, п. 7: в башне лучники — значка заказа арбалета нет
+			# (вышли — вернулся); стоящую баллисту и её улучшение не прячем
+			var bal_hide: bool = _OptSys.ballista_hide_garrison \
+				and not bool(u.call("ballista_installed")) and not bool(u.call("ballista_busy")) \
+				and (not (u as Castle).garrison.is_empty() or not (u as Castle)._incoming.is_empty())
+			if u.has_method("ballista_start") and _GSHud.ballistae() and not bal_hide:
 				_tower_ballista_cmd(u as Castle, tsz, tib)
 
 		elif u is Castle and (u as Castle).is_stronghold() 				and u.faction == Constants.FACTION_PLAYER:
@@ -3015,7 +3086,7 @@ func _refresh_panel() -> void:
 			_train_cmd(u, "worker",  Color(0.18, 0.32, 0.18), big, CASTLE_ICON_BOOST)
 			# РЫЦАРЬ — РОВНО ОДНА ИКОНКА, с лычками на ней; под ней кнопка ранга
 			# [ I ] с радаром исследования (разбор — у _knight_column)
-			var knight := _train_cmd(u, "warrior", Color(0.30, 0.14, 0.28), big, CASTLE_ICON_BOOST)
+			var knight := _train_cmd(u, "warrior", Color(0.18, 0.32, 0.18) if _OptSys.keep_knight_green else Color(0.30, 0.14, 0.28), big, CASTLE_ICON_BOOST)
 			# Монах — только при снятой галочке «Играть без монаха» (ТЗ 09.11.2026)
 			if _GSHud.monk_enabled():
 				_train_cmd(u, "monk",    Color(0.22, 0.26, 0.14), big, CASTLE_ICON_BOOST)
@@ -3076,7 +3147,7 @@ func _refresh_panel() -> void:
 			# стрелы-вниз, узкая, как кнопка ранга Крепости, — ряд не растёт
 			_show_garrison(u as Castle)
 			_garrison_vet_menu(u as Castle)
-			if (u as Castle).has_roof_garrison():
+			if (u as Castle).has_roof_garrison() and not _OptSys.barracks_panel_v2:
 				_cmd("Выгрузить", Color(0.20, 0.28, 0.16),
 					func(): _on_tower_release(u as Castle),
 					"icon_rain_of_arrows.png", {"title": "Выгрузить лучников с крыши",
@@ -3311,6 +3382,10 @@ func _portrait_icon_path(units: Array) -> String:
 	if units.is_empty():
 		return ""
 	var u = units[0]
+	# Первый в выделении мог погибнуть: `is` на освобождённом — SCRIPT ERROR,
+	# в .exe — вылет (масс-прогон 15.11.2026)
+	if not is_instance_valid(u):
+		return ""
 	if u is Barracks:
 		return _bld_icon("barracks")
 	if u is Castle and not (u as Castle).is_stronghold():
@@ -3336,6 +3411,11 @@ func _portrait_icon_path(units: Array) -> String:
 			return unit_figure_path("warrior", uf)
 		if (u as Unit).stat_id == "monk":
 			return unit_figure_path("monk", uf)
+		# Новые рода (двуручник, всадник, катапульта): портрет по роду —
+		# раньше ветки не было, и ячейка портрета оставалась пустой
+		var sp: String = unit_figure_path(String((u as Unit).stat_id), uf)
+		if sp != "":
+			return sp
 	return ""
 
 ## Иконка + бейджи портрета: количество (группа > 1) и значок ранга
@@ -3358,7 +3438,7 @@ func _update_portrait_badges(units: Array) -> void:
 
 	if _portrait_rank_lbl != null and is_instance_valid(_portrait_rank_lbl):
 		var lvl := 0
-		if units.size() == 1 and units[0] is Unit:
+		if units.size() == 1 and is_instance_valid(units[0]) and units[0] is Unit:
 			var uu := units[0] as Unit
 			if uu.squad_id > 0:
 				lvl = GameManager.squad_level(uu.squad_id)
@@ -3453,6 +3533,29 @@ func _maybe_add_stance_buttons(units: Array) -> void:
 		info_label.text = "" if _OptSys.army_count_badge \
 			else "Отрядов: %d — %d бойцов" % [ids.size(), units.size()]
 		_update_xp_bar(0)
+		# ЕДИНЫЙ ГАБАРИТ ПАНЕЛИ (ТЗ 20.11.2026): несколько отрядов ОДНОГО рода —
+		# та же панель, что у одного: заголовок рода и шкала опыта (наименее
+		# опытного отряда — до ранга ему дальше всех); иначе плашка ужималась
+		# до портрета и трёх кнопок
+		if _OptSys.squad_panel_uniform and _OptSys.army_count_badge:
+			var t0: String = ""
+			var mixed := false
+			var low_sid: int = 0
+			var low_k: int = 1 << 30
+			for q in ids:
+				var tq: String = GameManager.squad_type(int(q))
+				if t0 == "":
+					t0 = tq
+				elif tq != t0:
+					mixed = true
+					break
+				var kq: int = GameManager.squad_kills(int(q))
+				if kq < low_k:
+					low_k = kq
+					low_sid = int(q)
+			if not mixed and t0 != "":
+				info_label.text = "%s  (%d отр.)" % [_squad_title(t0), ids.size()]
+				_update_xp_bar(low_sid)
 
 	# ВЫБОР ВЕТЕРАНСКОГО БОНУСА важнее стоек: пока игрок не выбрал улучшение,
 	# панель показывает пять кнопок выбора ВМЕСТО [АТАКА]/[ЗАЩИТА].
@@ -3760,6 +3863,7 @@ func _player_squad_ids(units: Array) -> Array:
 
 func _maybe_add_ability_buttons(units: Array) -> void:
 	var sids: Array = _player_squad_ids(units)
+	_maybe_add_charge_cd(units, sids)
 	# ── ПРИЁМЫ — ТОЛЬКО У ОДНОГО ОТРЯДА (ТЗ 12.10.2026, второе письмо) ──────
 	# В общем окне армии («Залп», «Снайпер» на двенадцать отрядов разом) иконки
 	# приёмов загромождали панель; их место — при выделении одного отряда
@@ -3808,7 +3912,7 @@ func _maybe_add_ability_buttons(units: Array) -> void:
 			lines.append("Способность рода войск — открыта в кузнице для всех отрядов")
 		# ── «ЯРОСТНАЯ АТАКА»: КНОПКА ВЫЗОВА С КРУГОМ ОТКАТА (ТЗ 23.10.2026, п. 6)
 		if GameManager.is_rage_node(nid) and need.is_empty():
-			lines.append("Вызов: кнопка, двойной ПКМ или [R]; сама — на первом ударе в ближнем бою")
+			lines.append("Вызов: кнопка на панели отряда; сама — на первом ударе в ближнем бою")
 			lines.append("Откат %d с на отряд" % int(GameManager.RAGE_ABILITY_COOLDOWN_SEC))
 			var mine_r: Array = mine.duplicate()
 			var on_rage := func():
@@ -3845,6 +3949,36 @@ func _maybe_add_ability_buttons(units: Array) -> void:
 			btn.disabled = not blocker.is_empty()
 			btn.tooltip_text = "%s — %s" % [title, blocker] if not blocker.is_empty() \
 				else "%s — купить этому отряду за %d з" % [title, int(cost)]
+
+## -- CHARGE COOLDOWN TILE (TZ 20.11.2026, knob charge_cd_icon) --
+## Cavalry squads selected: a tile with the charge icon; while the squad
+## charge cooldown runs - dark sector and seconds (CooldownRadial "charge").
+## Ready - the tile is lit. Not clickable: charge starts by itself on contact
+func _maybe_add_charge_cd(units: Array, sids: Array) -> void:
+	if not _OptSys.charge_cd_icon or not _OptSys.charge_cd or sids.is_empty():
+		return
+	var cav: Array = []
+	for s in sids:
+		for m in (GameManager.squads.get(int(s), {}) as Dictionary).get("members", []):
+			if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+				if (m as Unit).is_cavalry():
+					cav.append(int(s))
+				break
+	if cav.is_empty():
+		return
+	var title: String = "Разгон"
+	var lines: Array = [CHARGE_CD_TEXT % int(_OptSys.charge_cd_sec)]
+	var cb: Button = _cmd(title, Color(0.30, 0.22, 0.10), func(): pass,
+		CHARGE_CD_ICON, {"title": title, "lines": lines})
+	if cb == null:
+		return
+	cb.name = "ChargeCdTile"
+	cb.focus_mode = Control.FOCUS_NONE
+	cb.clip_contents = true
+	var rad = _CooldownRadialS.new()
+	rad.mode = "charge"
+	rad.sids = cav
+	cb.add_child(rad)
 
 ## Включён ли режим хоть у одного из выделенных отрядов. «Хоть у одного», а не
 ## «у всех», по той же причине, что и у стены щитов: смешанное состояние надо
@@ -3952,9 +4086,17 @@ func _on_send_to_castle(sm: SelectionManager) -> void:
 	# сразу бежит к воротам в режиме отхода и садится по мере мест
 	# (GameManager.squad_to_castle)
 	var accepted: bool = false
+	var gone: Array = []
 	for s1 in sids:
-		if GameManager.squad_to_castle(int(s1)):
+		GameManager.probes.ctx = "player_to_castle"   # источник отхода зонду
+		var ok_c: bool = GameManager.squad_to_castle(int(s1))
+		GameManager.probes.ctx = ""
+		if ok_c:
 			accepted = true
+			gone.append(int(s1))
+	# Панель Tab открыта — ушедшие лечиться выпадают из списка сразу
+	if _OptSys.castle_drop_from_tab and not gone.is_empty() and not _parent_sids.is_empty():
+		_drop_sent_squads(sm, gone)
 	# ЗДЕСЬ БЫЛ САМОСАБОТАЖ. После request_garrison() шёл цикл
 	#   for m in men: m.command_move(best.global_position)
 	# без keep_retreat — а такой приказ ПЕРВЫМ ДЕЛОМ зовёт end_retreat()
@@ -3969,6 +4111,60 @@ func _on_send_to_castle(sm: SelectionManager) -> void:
 	# обычным приказом игрока, чтобы кнопка хотя бы не молчала
 	for m in men:
 		(m as Unit).command_move(best.global_position, false, Vector3.ZERO, false, true)
+
+## ── УШЕДШИЕ В КРЕПОСТЬ ВЫПАДАЮТ ИЗ ПАНЕЛИ TAB (ТЗ 18.11.2026, третье письмо) ──
+## Игрок раскрыл панель отрядов, сузил выделение до части и нажал «В замок»:
+## эти отряды ему больше не подчиняются, а в списке и в выделении оставались.
+## Теперь они снимаются и из родительского набора панели, и из выделения;
+## если в выделении никого не осталось — возвращается остаток набора
+var castle_drops: int = 0            # стендам
+func _drop_sent_squads(sm: SelectionManager, gone: Array) -> void:
+	var et: String = _expanded_type
+	var parent: Array = []
+	for s in _parent_sids:
+		if not gone.has(int(s)):
+			parent.append(int(s))
+	var parw: Array = _parent_workers.duplicate()
+	var keep: Array = []
+	for u in sm.selected_units:
+		if u == null or not is_instance_valid(u):
+			continue
+		if u is Unit and gone.has((u as Unit).squad_id):
+			continue
+		keep.append(u)
+	castle_drops += gone.size()
+	# Выделение опустело (ушли все выбранные) — под управлением остаток набора
+	if keep.is_empty():
+		for s3 in parent:
+			var sq3: Variant = GameManager.squads.get(int(s3))
+			if sq3 == null:
+				continue
+			for m3 in ((sq3 as Dictionary)["members"] as Array):
+				if m3 != null and is_instance_valid(m3) and not (m3 as Unit).is_dead():
+					keep.append(m3)
+		for w3 in parw:
+			if w3 != null and is_instance_valid(w3) and not (w3 as Worker).is_dead():
+				keep.append(w3)
+	sm._clear_selection()
+	for u2 in keep:
+		sm._select_one(u2)
+	_parent_sids = parent
+	_parent_workers = parw
+	GameManager.on_selection_changed(sm.selected_units)
+	_parent_sids = parent
+	_parent_workers = parw
+	if keep.is_empty():
+		_parent_clear()
+		return
+	var still := false
+	for s2 in parent:
+		if GameManager.squad_type(int(s2)) == et and _squad_alive(int(s2)):
+			still = true
+			break
+	if et != "" and still:
+		_expanded_type = et
+	_rebuild_overbar(not _parent_sids.is_empty())
+	_refresh_panel()
 
 ## Карточка стойки: множители читаются из конфига стоек, а Defense —
 ## ЖИВОЙ пересчёт для образца бойца из текущего выделения (defense_bonus
@@ -4101,6 +4297,14 @@ func _on_type_filter_pressed(unit_id: String) -> void:
 	AudioManager.play_ui("menu_tab")
 	_parent_init()
 	# ПОВТОРНЫЙ КЛИК ПО ТОМУ ЖЕ РОДУ ЗАКРЫВАЕТ ДЕТАЛЬНУЮ ПАНЕЛЬ (ТЗ 10.10.2026)
+	# ЛЕНТА РАБОЧИХ — ТОЛЬКО ПО ЛКМ НА ЯРЛЫКЕ РАБОЧИХ (ТЗ 21.11.2026, третье
+	# письмо, п. 2): клик ставит курсор на рабочих и раскладывает ленту;
+	# повторный клик собирает её обратно. Tab ленту не открывает
+	if _OptSys.worker_ribbon_click and _OptSys.worker_tab_pack and unit_id == WORKER_GROUP:
+		if _expanded_type != WORKER_GROUP:
+			_expand_type_from_parent(unit_id)
+		wpack_tab()
+		return
 	if _expanded_type == unit_id:
 		_restore_parent_selection()
 		return
@@ -4108,6 +4312,11 @@ func _on_type_filter_pressed(unit_id: String) -> void:
 
 ## Tab: следующий род родительского набора (или первый)
 func cycle_expanded_type() -> bool:
+	# ТЗ 21.11.2026 (п. 3): из панели одного отряда Tab возвращает общее выделение
+	if _expanded_type == "" and _in_sub_selection():
+		AudioManager.play_ui("menu_tab")
+		_restore_parent_selection()
+		return true
 	_parent_init()
 	var order: Array = []
 	var gw: Array = _group_workers()
@@ -4134,6 +4343,11 @@ func cycle_expanded_type() -> bool:
 		return false
 	AudioManager.play_ui("menu_tab")
 	var i: int = order.find(_expanded_type)
+	# ТЗ 20.11.2026 (п. 2, ручка tab_cycle_close): после последнего рода Tab
+	# опускает верхнюю панель — вся армия снова, а не круг заново
+	if _OptSys.tab_cycle_close and i >= 0 and i == order.size() - 1:
+		_restore_parent_selection()
+		return true
 	_expand_type_from_parent(String(order[(i + 1) % order.size()]))
 	return true
 
@@ -4326,7 +4540,7 @@ func _squad_card(sid: int) -> Control:
 	btn.add_theme_stylebox_override("normal", sn)
 	btn.add_theme_stylebox_override("hover",  sh)
 	btn.add_theme_stylebox_override("pressed", sn)
-	btn.tooltip_text = "%s — %d бойцов (%d%%). Клик — выделить только этот отряд" \
+	btn.tooltip_text = "" if _OptSys.squad_card_tip_off else "%s — %d бойцов (%d%%). Клик — выделить только этот отряд" \
 		% [_squad_title_ranked(uid, GameManager.squad_level(sid)), alive,
 			int(round(frac * 100.0))]
 	var ipath: String = unit_figure_path(uid, Constants.FACTION_PLAYER)
@@ -4465,14 +4679,21 @@ func _show_garrison(castle: Castle) -> void:
 	col.add_theme_constant_override("separation", 2)
 	col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var cap := Label.new()
-	cap.name = "GarrisonCaption"
-	cap.text = "Гарнизон"
-	cap.add_theme_font_size_override("font_size", 11)
-	cap.add_theme_color_override("font_color", Color(0.78, 0.84, 0.68))
-	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(cap)
+	# БАРАКИ (ТЗ 14.11.2026, п. 12, ручка barracks_panel_v2): без подписи —
+	# «Гарнизон» живёт в подсказке слота; секция прижата к верху ряда, к углу
+	# колокола и «В замок»
+	var bar_v2: bool = _OptSys.barracks_panel_v2 and castle is Barracks
+	if bar_v2:
+		col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	else:
+		var cap := Label.new()
+		cap.name = "GarrisonCaption"
+		cap.text = "Гарнизон"
+		cap.add_theme_font_size_override("font_size", 11)
+		cap.add_theme_color_override("font_color", Color(0.78, 0.84, 0.68))
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(cap)
 	var grid := GridContainer.new()
 	grid.name = "GarrisonSlots"
 	grid.columns = GARRISON_MINI_COLS
@@ -4551,13 +4772,110 @@ func _garrison_mini(castle: Castle, squad_id: int, unit_type: String, inside: bo
 	var want: int = _UCfg.squad_size(unit_type)
 	btn.tooltip_text = ("%d/%d" % [have, want]) if inside else "идёт…"
 	if inside:
-		btn.pressed.connect(func(): _on_garrison_release(castle, squad_id))
-		btn.mouse_entered.connect(func(): _show_card(btn,
-			{"title": "Гарнизон: %d/%d" % [have, want],
-			 "lines": ["Клик — выпустить отряд наружу"]}))
+		# Бараки: слот — единственная кнопка выпуска (кнопка «Выгрузить» снята,
+		# ТЗ 14.11.2026, п. 12) — уходит тем же путём, что и она (крыша)
+		if _OptSys.barracks_panel_v2 and castle is Barracks:
+			btn.pressed.connect(func(): _on_tower_release(castle))
+		else:
+			btn.pressed.connect(func(): _on_garrison_release(castle, squad_id))
+		if _OptSys.garrison_heal_card:
+			btn.tooltip_text = ""
+			btn.mouse_entered.connect(func(): _show_card(btn, _garrison_card(castle, squad_id)))
+		else:
+			btn.mouse_entered.connect(func(): _show_card(btn,
+				{"title": "Гарнизон: %d/%d" % [have, want],
+				 "lines": ["Клик — выпустить отряд наружу"]}))
 		btn.mouse_exited.connect(_hide_card)
 		btn.tree_exiting.connect(_hide_card)
 	return btn
+
+## ── КАРТОЧКА ОТРЯДА В ГАРНИЗОНЕ (ТЗ 20.11.2026, третье письмо, п. 2) ────────
+## Вместо «Гарнизон: 30/30»: название отряда со званием, иконка, состав и
+## шкала лечения — красная часть (уже залечено) переходит в синюю (осталось),
+## под ней остаток времени. Шкала живая: пересчёт раз в 0.3 с, пока карточка открыта
+func _tower_release_card(c: Castle, g_n: int) -> Dictionary:
+	if _OptSys.garrison_heal_card and g_n > 0:
+		var d: Dictionary = _garrison_card(c, int((c.garrison[0] as Dictionary)["sid"]))
+		d["lines"] = ["Клик — отряд выходит из башни к воротам"]
+		return d
+	return {"title": "Выпустить лучников",
+		"lines": ["Гарнизон: %d/%d" % [g_n, c.garrison_limit()], "Отряд выходит из башни к воротам"]}
+
+func _garrison_card(castle: Castle, squad_id: int) -> Dictionary:
+	var t: String = GameManager.squad_type(squad_id)
+	var data := {"title": _squad_title_ranked(t, GameManager.squad_level(squad_id)),
+		"subtitle": "В гарнизоне: %s" % String(castle.display_name),
+		"heal": {"castle": castle, "sid": squad_id},
+		"lines": ["Клик — выпустить отряд наружу"]}
+	var ipath: String = String(UNIT_ICONS.get(t, ""))
+	if ipath != "" and ResourceLoader.exists(ipath):
+		data["icon_tex"] = load(ipath)
+	return data
+
+const HEAL_BAR_DONE := Color(0.82, 0.20, 0.18)
+const HEAL_BAR_LEFT := Color(0.22, 0.42, 0.86)
+
+static func heal_eta_text(sec: float) -> String:
+	var s: int = int(ceil(sec))
+	return "%d:%02d" % [s / 60, s % 60]
+
+func _card_heal_bar(h: Dictionary, w: float) -> Control:
+	var vb := VBoxContainer.new()
+	vb.name = "HealBlock"
+	vb.add_theme_constant_override("separation", 3)
+	var men := Label.new()
+	men.name = "HealMen"
+	men.add_theme_font_size_override("font_size", 12)
+	men.add_theme_color_override("font_color", CARD_TEXT_COL)
+	vb.add_child(men)
+	var frame := PanelContainer.new()
+	var fs := StyleBoxFlat.new()
+	fs.bg_color = Color(0.02, 0.02, 0.04)
+	_borders(fs, 1); _corners(fs, 2)
+	fs.border_color = Color(0.52, 0.44, 0.24)
+	frame.add_theme_stylebox_override("panel", fs)
+	frame.custom_minimum_size = Vector2(w, 12)
+	vb.add_child(frame)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 0)
+	frame.add_child(bar)
+	var done := ColorRect.new()
+	done.name = "HealDone"
+	done.color = HEAL_BAR_DONE
+	done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(done)
+	var left := ColorRect.new()
+	left.name = "HealLeft"
+	left.color = HEAL_BAR_LEFT
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(left)
+	var eta := Label.new()
+	eta.name = "HealEta"
+	eta.add_theme_font_size_override("font_size", 11)
+	eta.add_theme_color_override("font_color", CARD_LABEL_COL)
+	vb.add_child(eta)
+	var upd := func():
+		var c: Variant = h.get("castle")
+		if c == null or not is_instance_valid(c):
+			return
+		var info: Dictionary = (c as Castle).garrison_heal_info(int(h["sid"]))
+		var fr: float = float(info["frac"])
+		men.text = "Бойцов: %d / %d" % [int(info["have"]), int(info["want"])]
+		done.size_flags_stretch_ratio = maxf(fr, 0.001)
+		left.size_flags_stretch_ratio = maxf(1.0 - fr, 0.001)
+		left.visible = fr < 0.999
+		if float(info["eta"]) <= 0.05 and fr >= 0.999:
+			eta.text = "Отряд здоров и в полном составе"
+		else:
+			eta.text = "Залечено %d %%, осталось %d %% — ещё ~%s" % [
+				int(round(fr * 100.0)), 100 - int(round(fr * 100.0)), heal_eta_text(float(info["eta"]))]
+	upd.call()
+	var tm := Timer.new()
+	tm.wait_time = 0.3
+	tm.autostart = true
+	tm.timeout.connect(upd)
+	vb.add_child(tm)
+	return vb
 
 ## Прежняя плавающая полоса (56 px, над панелью). Не зовётся: заменена
 ## секцией выше. Оставлена целиком — механизм рабочий, и если крупные слоты
@@ -4674,6 +4992,38 @@ func _tower_info_text(tower: Castle) -> String:
 	else:
 		s += "\nПусто — ПКМ лучниками"
 	return s
+
+## СТАТЫ БАШНИ (ТЗ 14.11.2026, п. 3, ручка tower_stats_line): третьей строкой
+## шапки — защита укрепления, оружие арбалета (дальность, перезарядка, по кому
+## и сколько), лучники гарнизона. Пусто — у башни нечего сказать сверх обзора
+func _tower_stats_line(tower: Castle) -> String:
+	if not _OptSys.tower_stats_line or tower == null or not is_instance_valid(tower):
+		return ""
+	var parts: Array = []
+	if "fort_level" in tower and int(tower.get("fort_level")) > 0:
+		var fl: int = int(tower.get("fort_level"))
+		var fm: float = float(tower.call("fort_damage_mult"))
+		parts.append("Укрепление %d/%d: урон по башне −%d %%" % [fl,
+			int(tower.call("fort_max")), int(round((1.0 - fm) * 100.0))])
+	if tower.has_method("ballista_installed") and bool(tower.call("ballista_installed")):
+		var lvl: int = int(tower.get("ballista_level"))
+		parts.append("Арбалет ур. %d: дальность %d м, перезарядка %.1f с, крупным −%d %% HP, пехоте — до %d за выстрел" % [
+			lvl, int(round(float(tower.call("ballista_range")))),
+			float(tower.call("ballista_reload_sec")),
+			int(round(_UCfg.BALLISTA_GIANT_FRAC * 100.0)), int(_UCfg.BALLISTA_INFANTRY_MAX)])
+	else:
+		var sid: int = int(tower.call("garrison_squad_id")) if tower.has_method("garrison_squad_id") else 0
+		if sid > 0:
+			var sq: Variant = GameManager.squads.get(sid)
+			var ms: Array = (sq as Dictionary)["members"] if sq != null else []
+			if not ms.is_empty() and is_instance_valid(ms[0]) and ms[0] is Unit:
+				var a: Unit = ms[0]
+				parts.append("Лучники: урон %d, дальность %d м, интервал %.1f с" % [
+					int(round(a.attack_damage)), int(round(a.attack_range)),
+					float(a._effective_cooldown())])
+	if parts.is_empty():
+		return ""
+	return "\n" + " · ".join(parts)
 
 ## Строка панели дома: слоты лимита и еда (заказ 09.09.2026)
 ## Подпись загона для овец: запас жизни и вместимость стада
@@ -5063,7 +5413,44 @@ func _set_stat_hover_portrait(on: bool) -> void:
 	if _stat_hover_portrait == on:
 		return
 	_stat_hover_portrait = on
+	# Башня: вся справка — карточкой над портретом (ТЗ 15.11.2026, п. 3)
+	if _OptSys.tower_panel_compact and _is_player_tower(_selected_node):
+		if on:
+			_show_card(_portrait_wrap, _tower_card(_selected_node as Castle))
+		else:
+			_hide_card()
+		return
 	_refresh_stat_visibility()
+
+static func _is_player_tower(n) -> bool:
+	return n != null and is_instance_valid(n) and n is Castle and not (n as Castle).is_stronghold() \
+		and not (n is Barracks) and (n as Castle).faction == Constants.FACTION_PLAYER
+
+## ── КАРТОЧКА БАШНИ (ТЗ 15.11.2026, п. 3) ───────────────────────────────────
+## Всё, что раньше тянуло нижнюю панель в три строки: обзор, кто внутри,
+## укрепление, оружие — плюс короткое описание, как башней пользоваться
+func _tower_card(tw: Castle) -> Dictionary:
+	var stats: Array = [{"icon": "icon_heart.png", "label": "Прочность",
+		"value": "%d/%d" % [int(tw.current_health), int(tw.max_health)]},
+		{"icon": "icon_bow.png", "label": "Обзор", "value": "%d м" % int(round(tw.vision_radius()))}]
+	var info: Array = []
+	var st: String = _tower_info_text(tw)
+	var nl: int = st.find("\n")
+	if nl >= 0:
+		info.append(["Сейчас", st.substr(nl + 1).replace("\n", " · ")])
+	if "fort_level" in tw and int(tw.get("fort_level")) > 0:
+		info.append(["Укрепление", "%s, урон по башне −%d %%" % [_UCfg.roman(int(tw.get("fort_level"))),
+			int(round((1.0 - float(tw.call("fort_damage_mult"))) * 100.0))]])
+	if tw.has_method("ballista_installed") and bool(tw.call("ballista_installed")):
+		stats.append({"icon": "icon_crossbow.png", "label": "Баллиста",
+			"value": "%d м · %.1f с" % [int(round(float(tw.call("ballista_range")))),
+				float(tw.call("ballista_reload_sec"))]})
+		info.append(["Баллиста", "крупным −%d %% HP, пехоте — до %d за выстрел" % [
+			int(round(_UCfg.BALLISTA_GIANT_FRAC * 100.0)), int(_UCfg.BALLISTA_INFANTRY_MAX)]])
+	info.append(["Описание", TOWER_DESC])
+	return {"title": "Башня", "icon": "icon_shield.png", "stats": stats, "info": info}
+
+const TOWER_DESC := "Башню можно навести вручную: выберите её и ПКМ по врагу. Посадите внутрь лучников — сильны против пехоты. Баллиста (скорпион) бьёт троллей и туш, но по пехоте слабее."
 
 func _mouse_in_portrait() -> bool:
 	if _portrait_wrap == null or not is_instance_valid(_portrait_wrap) or not _portrait_wrap.is_visible_in_tree():
@@ -5788,7 +6175,7 @@ func _forge_perk_icon(node_id: String, unit_type: String) -> Control:
 	# Маленькая зелёная галочка в правом нижнем углу (ТЗ 14.10.2026, п. 2)
 	var ck := Label.new()
 	ck.name = "DoneCheck"
-	ck.text = "✔"
+	_vector_check(ck, 8.0)
 	ck.add_theme_font_size_override("font_size", 9)
 	ck.add_theme_color_override("font_color", UPG_CHECK_COLOR)
 	ck.add_theme_color_override("font_outline_color", Color(0.02, 0.10, 0.02))
@@ -6489,6 +6876,10 @@ func _squad_title(unit_id: String) -> String:
 		"spearman": return "Отряд копейщиков"
 		"archer":   return "Отряд лучников"
 		"warrior":  return "Отряд мечников"
+		"swordsman": return "Отряд двуручников"
+		"horseman": return "Отряд всадников"
+		"catapult": return "Катапульты"
+		"monk":     return "Монахи"
 		"worker":   return "Рабочий"
 	return "Отряд"
 
@@ -6593,11 +6984,30 @@ func _build_worker_menu(worker: Worker, crew: Array = [], size: float = 0.0,
 			func(): GameManager.try_worker_build(worker, bid, crew),
 			icon, card, size, icon_boost)
 		btn.name = "Build_" + bid
+		btn.set_meta("card", card)
 		if locked:
 			_lock_build_button(btn)
 		else:
 			_watch_build_afford(btn, cost, worker.faction, bid)
+			if _OptSys.build_cap_dim and (bid == "sheep_pen" or bid == "smithy" or bid == "castle"):
+				_cap_watch.append({"btn": btn, "bid": bid, "faction": worker.faction, "on": false})
 		build_btns.append(btn)
+	# ── КУЗНИЦА РЯДОМ С ОВЦЕФЕРМОЙ, СКЛАД НА ЕЁ МЕСТЕ (ТЗ 19.11.2026, п. 1) ──
+	var i_sm: int = -1
+	var i_st: int = -1
+	for i in range(build_btns.size()):
+		var nm: String = String((build_btns[i] as Button).name)
+		if nm == "Build_smithy":
+			i_sm = i
+		elif nm == "Build_storehouse":
+			i_st = i
+	# РАЗВОРОТ 19.11.2026 (позднее письмо): кузница и склад — на прежних местах
+	if _OptSys.forge_swap_store and i_sm >= 0 and i_st >= 0:
+		var t = build_btns[i_sm]
+		build_btns[i_sm] = build_btns[i_st]
+		build_btns[i_st] = t
+	_cap_ms = 0
+	_tick_build_caps()
 	# ── «ОТСТУПИТЬ В ЗАМОК» — ЛИЧНАЯ КОМАНДА РАБОЧЕГО (ТЗ 20.10.2026, блок 5) ─
 	# Выделенные рабочие бегут в ближайшую крепость и прячутся в её общий
 	# слот; колокол тревоги при этом не взводится. Выход — из панели замка
@@ -6853,6 +7263,151 @@ func _grid_spacer(side: float) -> Control:
 
 ## Замочек поверх закрытой постройки: иконка приглушена, замок в правом
 ## нижнем углу — полупрозрачный, без размытия
+## ── КНОПКА ПОСТРОЙКИ У ЛИМИТА ГАСНЕТ (ТЗ 18.11.2026, седьмое письмо) ──────
+## Овцеферма 3 из 3, кузница уже есть, крепости: серый фон, приглушённая
+## полупрозрачная иконка и знак запрета. Живая: опрос CAP_POLL_MS — постройку
+## снесли, и кнопка загорается снова. Клик по погасшей — плашка-отказ
+const CAP_POLL_MS := 300
+const CAP_ALPHA := 0.55
+var _cap_watch: Array = []
+var _cap_ms: int = 0
+var cap_dimmed: int = 0        # стендам: сколько кнопок сейчас погашено
+func _tick_build_caps() -> void:
+	if _cap_watch.is_empty():
+		return
+	var now: int = Time.get_ticks_msec()
+	if _cap_ms != 0 and now - _cap_ms < CAP_POLL_MS:
+		return
+	_cap_ms = maxi(now, 1)
+	var keep: Array = []
+	var n := 0
+	for e in _cap_watch:
+		var d: Dictionary = e
+		var braw = d["btn"]
+		if braw == null or not is_instance_valid(braw):
+			continue
+		keep.append(d)
+		var on: bool = GameManager.build_at_cap(int(d["faction"]), String(d["bid"]))
+		if on:
+			n += 1
+		if on != bool(d["on"]):
+			d["on"] = on
+			_set_build_capped(braw as Button, on, String(d["bid"]), int(d["faction"]))
+	_cap_watch = keep
+	cap_dimmed = n
+
+## ── У ЛИМИТА — ТА ЖЕ ЗЕЛЁНАЯ КНОПКА, ЧУТЬ ЗАСЕРЕННАЯ (ТЗ 19.11.2026, п. 1) ──
+## Тёмно-серый фон со знаком запрета путали с «закрыто». Теперь фон зелёный
+## с подмесом серого, иконка слегка погашена; объяснение — в карточке
+const CAP_GREEN_GREY := 0.45
+const CAP_ICON_DIM := Color(0.80, 0.80, 0.80, 0.80)
+func _set_build_capped(btn: Button, on: bool, bid: String, faction: int) -> void:
+	btn.set_meta("capped", on)
+	var cv: Variant = btn.get_meta("card", null)
+	if cv is Dictionary:
+		var cd: Dictionary = cv
+		var inf: Array = cd.get("info", [])
+		for k in range(inf.size() - 1, -1, -1):
+			if inf[k] is Array and (inf[k] as Array).size() > 0 and String(inf[k][0]) == "Лимит":
+				inf.remove_at(k)
+		if on:
+			inf.append(["Лимит", GameManager.build_cap_text(bid)])
+		cd["info"] = inf
+	# ── ЛИМИТ — СЕРАЯ С ЗАМОЧКОМ, КАК ЗАКРЫТАЯ (ТЗ 19.11.2026, позднее письмо) ──
+	# РАЗВОРОТ зелёной приглушённой кнопки (build_cap_green): тот же вид, что у
+	# закрытой ступенью разблокировки — серый фон, приглушённая иконка, замочек
+	if _OptSys.build_cap_lock:
+		btn.modulate = Color.WHITE
+		var old3 := btn.get_node_or_null("CapIcon")
+		if old3 != null:
+			btn.remove_child(old3)
+			old3.queue_free()
+		for ch in btn.get_children():
+			if ch is TextureRect and ch.name != "CapIcon" and ch.name != "LockIcon":
+				(ch as TextureRect).modulate = LOCK_DIM if on else Color.WHITE
+		if on:
+			_style_cmd_button(btn, BUILD_LOCK_BG, false)
+			var lk := TextureRect.new()
+			lk.name = "CapIcon"
+			lk.texture = _lock_texture()
+			lk.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			lk.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			lk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			lk.modulate = Color(1, 1, 1, LOCK_ICON_ALPHA)
+			lk.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			var s3: float = btn.custom_minimum_size.x
+			lk.offset_left = s3 * 0.48
+			lk.offset_top = s3 * 0.44
+			lk.offset_right = -s3 * 0.06
+			lk.offset_bottom = -s3 * 0.06
+			btn.add_child(lk)
+		else:
+			var cost3: Dictionary = GameManager.build_cost_for(faction, bid)
+			_style_cmd_button(btn, _build_bg(ResourceManager.can_afford(faction, cost3)), false)
+		return
+	if _OptSys.build_cap_green:
+		btn.modulate = Color.WHITE
+		var old2 := btn.get_node_or_null("CapIcon")
+		if old2 != null:
+			btn.remove_child(old2)
+			old2.queue_free()
+		for ch in btn.get_children():
+			if ch is TextureRect:
+				(ch as TextureRect).modulate = CAP_ICON_DIM if on else Color.WHITE
+		if on:
+			var g: Color = _build_bg(true)
+			var grey: float = (g.r + g.g + g.b) / 3.0
+			_style_cmd_button(btn, g.lerp(Color(grey, grey, grey), CAP_GREEN_GREY), false)
+		else:
+			var cost0: Dictionary = GameManager.build_cost_for(faction, bid)
+			_style_cmd_button(btn, _build_bg(ResourceManager.can_afford(faction, cost0)), false)
+		return
+	btn.modulate = Color(1, 1, 1, CAP_ALPHA) if on else Color.WHITE
+	for ch in btn.get_children():
+		if ch is TextureRect and ch.name != "CapIcon":
+			(ch as TextureRect).modulate = LOCK_DIM if on else Color.WHITE
+	var old := btn.get_node_or_null("CapIcon")
+	if old != null:
+		btn.remove_child(old)
+		old.queue_free()
+	if on:
+		_style_cmd_button(btn, BUILD_LOCK_BG, false)
+		var fb := TextureRect.new()
+		fb.name = "CapIcon"
+		fb.texture = _forbid_texture()
+		fb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		fb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		fb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var s: float = btn.custom_minimum_size.x
+		fb.offset_left = s * 0.50
+		fb.offset_top = s * 0.46
+		fb.offset_right = -s * 0.05
+		fb.offset_bottom = -s * 0.05
+		btn.add_child(fb)
+	else:
+		var cost: Dictionary = GameManager.build_cost_for(faction, bid)
+		_style_cmd_button(btn, _build_bg(ResourceManager.can_afford(faction, cost)), false)
+
+static var _forbid_tex: ImageTexture = null
+## Знак запрета 16×16: красное кольцо с косой чертой
+static func _forbid_texture() -> Texture2D:
+	if _forbid_tex != null:
+		return _forbid_tex
+	var img := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
+	var red := Color(0.86, 0.16, 0.14)
+	var dark := Color(0.16, 0.03, 0.03)
+	for y in range(16):
+		for x in range(16):
+			var r: float = Vector2(float(x) - 7.5, float(y) - 7.5).length()
+			var bar: bool = absf(float(x) - float(y)) <= 1.2 and r < 6.5
+			if (r >= 5.0 and r <= 7.0) or bar:
+				img.set_pixel(x, y, red)
+			elif r > 7.0 and r <= 7.9:
+				img.set_pixel(x, y, dark)
+	_forbid_tex = ImageTexture.create_from_image(img)
+	return _forbid_tex
+
 func _lock_build_button(btn: Button) -> void:
 	btn.set_meta("locked", true)
 	for ch in btn.get_children():
@@ -7070,7 +7625,6 @@ func _keep_tech_cmd(bld: Building, key: String, size: float) -> Button:
 		btn.disabled = true
 		var chk := Label.new()
 		chk.name = "TechDone"
-		chk.text = "✔"
 		chk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chk.add_theme_font_size_override("font_size", 16)
 		chk.add_theme_color_override("font_color", UPG_CHECK_COLOR)
@@ -7080,12 +7634,15 @@ func _keep_tech_cmd(bld: Building, key: String, size: float) -> Button:
 		chk.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		chk.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		chk.offset_right = -4.0
+		_vector_check(chk, 13.0)
 		btn.add_child(chk)
 	elif busy:
+		# ТЗ 21.11.2026 (п. 5): кнопка НЕ гасится — идёт работа, радар
+		# показывает остаток времени (как у укрепления башни); повторная
+		# покупка отбивается логикой (eco_buy при eco_busy)
 		card["status"] = "Идут работы… (ПКМ — отмена)"
 		card["status_col"] = Color(1.0, 0.85, 0.45)
 		base = KEEP_RANK_BUSY
-		btn.disabled = true
 	else:
 		card["status"] = "Улучшение замка"
 		card["status_col"] = Color(0.80, 0.82, 0.88)
@@ -7096,6 +7653,8 @@ func _keep_tech_cmd(bld: Building, key: String, size: float) -> Button:
 		mark.texture = _train_arrow_texture()
 		btn.add_child(mark)
 	_style_cmd_button(btn, base, false)
+	# Изученная плитка погашена, но не «в ноль»: подложка та же, что у живой
+	btn.add_theme_stylebox_override("disabled", btn.get_theme_stylebox("normal"))
 	btn.mouse_entered.connect(func(): _show_card(btn, card))
 	btn.mouse_exited.connect(_hide_card)
 	btn.tree_exiting.connect(_hide_card)
@@ -7158,7 +7717,8 @@ func _train_speed_cmd(bld: Building, key: String, width: float) -> Button:
 	var nxt: Dictionary = GameManager.eco_next(f, key)
 	var busy: bool = GameManager.eco_busy(f, key)
 	var cost: Dictionary = GameManager.eco_cost(f, key)
-	var bw: float = roundf(width * TRAIN_UPG_W_FRAC)
+	# ТЗ 14.11.2026 (п. 12, ручка barracks_panel_v2): плитка во всю ширину иконки
+	var bw: float = roundf(width * (1.0 if _OptSys.barracks_panel_v2 else TRAIN_UPG_W_FRAC))
 	var bh: float = roundf(width * TRAIN_UPG_H_FRAC)
 	var btn := QuietTooltipButton.new()
 	btn.name = "TrainSpeed_" + key
@@ -7194,7 +7754,8 @@ func _train_speed_cmd(bld: Building, key: String, width: float) -> Button:
 		card["title"] = "%s: предел (%s)" % [String(d["name"]), _UCfg.roman(lvl)]
 		card["status"] = "Предел"
 		card["status_col"] = UPG_CHECK_COLOR
-		card["info"] = [["Сейчас", "Сокращает время постройки отряда на %d %%" % cur_pct]]
+		card["info"] = [["Эффект", "найм отряда быстрее на %d %%" % cur_pct],
+			["Пример", "отряд за %.0f с" % t_now]]
 		base = KEEP_RANK_DONE
 		btn.disabled = true
 	else:
@@ -7204,11 +7765,8 @@ func _train_speed_cmd(bld: Building, key: String, width: float) -> Button:
 		card["status"] = "Улучшается… (ПКМ — отмена)" if busy else "Ступень %d/%d" % [lvl + 1, mx]
 		card["status_col"] = Color(1.0, 0.85, 0.45) if busy else Color(0.80, 0.82, 0.88)
 		var info: Array = []
-		if lvl > 0:
-			info.append(["Сейчас", "Сокращает время постройки отряда на %d %%" % cur_pct])
-		info.append(["%s (%s)" % [String(nxt.get("name", "")), _UCfg.roman(lvl + 1)],
-			"Сокращает время постройки отряда на %d %%" % nxt_pct])
-		info.append(["Время найма", "%.0f с → %.0f с" % [t_now, t_nxt]])
+		info.append(["Эффект", "найм отряда быстрее на %d %%" % nxt_pct])
+		info.append(["Пример", "%.0f с → %.0f с на отряд" % [t_now, t_nxt]])
 		info.append(["Работы", "%.0f с" % float(nxt.get("time", GameManager.ECO_UPG_TIME))])
 		card["info"] = info
 		if busy:
@@ -7236,6 +7794,16 @@ func _train_speed_cmd(bld: Building, key: String, width: float) -> Button:
 	btn.mouse_entered.connect(func(): _show_card(btn, card))
 	btn.mouse_exited.connect(_hide_card)
 	btn.tree_exiting.connect(_hide_card)
+	# ТЗ 21.11.2026 вечер: идущее улучшение найма было почти чёрным — у
+	# погашенной кнопки не было своего вида, и движок ставил тёмный по умолчанию.
+	# Теперь погашенная выглядит как обычная, но светлее (идёт работа)
+	if busy and _OptSys.train_busy_visible:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.36, 0.42, 0.20)
+		sb.border_color = Color(0.62, 0.86, 0.40)
+		_borders(sb, 1)
+		_corners(sb, 5)
+		btn.add_theme_stylebox_override("disabled", sb)
 	btn.pressed.connect(func(): _on_eco_buy(f, key))
 	btn.gui_input.connect(func(e: InputEvent):
 		var mb := e as InputEventMouseButton
@@ -7340,9 +7908,10 @@ func _keep_rank_cmd(bld: Building, width: float) -> Button:
 		var target: int = GameManager.keep_vet_research_target(f)
 		btn.tooltip_text = "Ранг рыцарей [ %s ] → [ %s ]: исследуется" % [
 			_UCfg.roman(cur), _UCfg.roman(target)]
+		# ТЗ 21.11.2026 (п. 2): одна строка и рыцарь с флажком нового ранга
 		card = {"title": btn.tooltip_text,
-			"lines": ["Осталось %.0f с" % GameManager.keep_vet_research_left(f),
-				"По завершении новые рыцари Крепости выходят рангом %s" % _UCfg.roman(target)]}
+			"lines": ["Новые рыцари Крепости будут выходить с рангом %s" % _UCfg.roman(target)],
+			"icon": unit_figure_path("warrior", f), "vet_flag": target}
 		base = KEEP_RANK_BUSY
 		btn.disabled = true
 	elif nxt == 0:
@@ -7357,12 +7926,10 @@ func _keep_rank_cmd(bld: Building, width: float) -> Button:
 		btn.tooltip_text = "Исследовать ранг рыцарей [ %s ] → [ %s ]" % [
 			_UCfg.roman(cur), _UCfg.roman(nxt)]
 		card = {"title": btn.tooltip_text,
-			"lines": [
-				"Новые рыцари Крепости будут выходить рангом %s (%d %s)" % [
-					_UCfg.roman(nxt), nxt, "лычка" if nxt == 1 else "лычки"],
-				"Исследование: %.0f с" % GameManager.keep_vet_time(f),
-				"Уже нанятые отряды не меняются; рыцари из Бараков — новобранцы",
-			],
+			# ТЗ 21.11.2026 (п. 2): без «лычек» и времени исследования —
+			# одна строка; в плитке — рыцарь с флажком следующего ранга
+			"lines": ["Новые рыцари Крепости будут выходить с рангом %s" % _UCfg.roman(nxt)],
+			"icon": unit_figure_path("warrior", f), "vet_flag": nxt,
 			"cost": cost}
 		_watch_afford(btn, base, cost, f, "", bld)
 		base = _afford_color(base, ResourceManager.can_afford(f, cost))
@@ -7566,6 +8133,366 @@ static func _shelter_total(c: Castle) -> int:
 func _on_workers_shelter(who: Array) -> void:
 	if GameManager.shelter_workers(who) > 0:
 		AudioManager.play_ui("menu_button")
+		wpack_order_given()
+
+## ═════════════════════════════════════════════════════════════════════════════
+## ПАЧКА РАБОЧИХ ПО TAB (ТЗ 19.11.2026, ручка perf_config.worker_tab_pack)
+## ═════════════════════════════════════════════════════════════════════════════
+## Выделены одни рабочие (2+) — Tab раскладывает их карточками над панелью.
+## Клик по карточке — управление одним рабочим; любой приказ ему (ПКМ, стройка,
+## «В замок») — он выпадает из пачки, счётчик уменьшается, выделение
+## возвращается к остатку пачки: следующий общий клик его уже не касается.
+## Остался один — выделен он, пачка закрыта. Повторный Tab — пачку собрать.
+## Любое чужое выделение (рамка, клик по миру) пачку закрывает
+var _wpack: Array = []
+var _wpack_pick = null
+var _wpack_bar: PanelContainer = null
+var _wpack_row: HBoxContainer = null
+var _wpack_lbl: Label = null
+var _wpack_busy: bool = false
+var wpack_drops: int = 0              # стендам
+
+func wpack_active() -> bool:
+	return not _wpack.is_empty()
+
+func wpack_members() -> Array:
+	return _wpack_live()
+
+func _pure_player_workers(units: Array) -> Array:
+	var out: Array = []
+	for u in units:
+		if u == null or not is_instance_valid(u):
+			continue
+		if not (u is Worker) or int((u as Worker).faction) != Constants.FACTION_PLAYER:
+			return []
+		if (u as Worker).is_dead():
+			continue
+		out.append(u)
+	return out
+
+func _wpack_live() -> Array:
+	var out: Array = []
+	for w in _wpack:
+		if w != null and is_instance_valid(w) and not (w as Worker).is_dead():
+			out.append(w)
+	_wpack = out
+	if _wpack_pick != null and (not is_instance_valid(_wpack_pick) or not out.has(_wpack_pick)):
+		_wpack_pick = null
+	return out
+
+func wpack_tab() -> bool:
+	if not _OptSys.worker_tab_pack:
+		return false
+	if not _wpack.is_empty():
+		var keep: Array = _wpack_live()
+		AudioManager.play_ui("menu_tab")
+		if _wpack_pick != null and keep.size() >= 2:
+			# Из одного рабочего — назад в разложенный список оставшихся
+			_wpack_pick = null
+			_wpack_select(keep)
+			_wpack_draw()
+			return true
+		# Из разложенного списка — обратно в одну кучу
+		_wpack_exit()
+		_wpack_select(keep)
+		return true
+	var ws: Array = _pure_player_workers(_sel_units)
+	if ws.size() < 2:
+		return false
+	_wpack = ws
+	_wpack_pick = null
+	AudioManager.play_ui("menu_tab")
+	_wpack_draw()
+	return true
+
+func _wpack_select(list: Array) -> void:
+	var main := GameManager.main
+	if main == null or main.selection_manager == null:
+		return
+	var sm: SelectionManager = main.selection_manager
+	_wpack_busy = true
+	sm._clear_selection()
+	for w in list:
+		if w != null and is_instance_valid(w) and not (w as Worker).is_dead():
+			sm._select_one(w)
+	GameManager.on_selection_changed(sm.selected_units)
+	_wpack_busy = false
+
+func _wpack_exit() -> void:
+	_wpack = []
+	_wpack_pick = null
+	if _wpack_bar != null and is_instance_valid(_wpack_bar):
+		_wpack_bar.visible = false
+
+## show_selection: чужое выделение (не часть пачки) закрывает пачку
+func _wpack_sync(units: Array) -> void:
+	if _wpack_busy or _wpack.is_empty():
+		return
+	if units.is_empty():
+		_wpack_exit()
+		return
+	for u in units:
+		if u == null or not is_instance_valid(u) or not _wpack.has(u):
+			_wpack_exit()
+			return
+
+func _wpack_card_pressed(i: int) -> void:
+	var live: Array = _wpack_live()
+	if i < 0 or i >= live.size():
+		return
+	AudioManager.play_ui("menu_button")
+	if _wpack_pick == live[i]:
+		# Повторный клик по выбранному — снова вся пачка
+		_wpack_pick = null
+		_wpack_select(live)
+	else:
+		_wpack_pick = live[i]
+		_wpack_select([live[i]])
+	_wpack_draw()
+
+## Приказ отдан текущему выделению (ПКМ, стройка, «В замок»). Если это
+## выбранный из пачки рабочий — он выпадает, выделение — остаток пачки
+func wpack_order_given() -> void:
+	if _wpack.is_empty() or _wpack_pick == null:
+		return
+	var raw = _wpack_pick
+	_wpack_pick = null
+	_wpack.erase(raw)
+	wpack_drops += 1
+	var live: Array = _wpack_live()
+	if live.size() <= 1:
+		_wpack_exit()
+		_wpack_select(live)
+		return
+	_wpack_select(live)
+	_wpack_draw()
+
+func _wpack_draw() -> void:
+	var live: Array = _wpack_live()
+	if live.size() < 2 and _wpack_pick == null:
+		var keep: Array = live
+		_wpack_exit()
+		if not keep.is_empty():
+			_wpack_select(keep)
+		return
+	if _wpack_bar == null or not is_instance_valid(_wpack_bar):
+		_wpack_bar = PanelContainer.new()
+		_wpack_bar.name = "WorkerPackBar"
+		_wpack_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.08, 0.07, 0.10, 0.92)
+		_borders(st, 1)
+		_corners(st, 4)
+		st.border_color = Color(0.62, 0.48, 0.22)
+		st.content_margin_left = 6
+		st.content_margin_right = 6
+		st.content_margin_top = 4
+		st.content_margin_bottom = 4
+		_wpack_bar.add_theme_stylebox_override("panel", st)
+		var v := VBoxContainer.new()
+		v.mouse_filter = Control.MOUSE_FILTER_PASS
+		_wpack_bar.add_child(v)
+		_wpack_lbl = Label.new()
+		_wpack_lbl.add_theme_font_size_override("font_size", 12)
+		v.add_child(_wpack_lbl)
+		_wpack_row = HBoxContainer.new()
+		_wpack_row.add_theme_constant_override("separation", 3)
+		v.add_child(_wpack_row)
+		add_child(_wpack_bar)
+	for c in _wpack_row.get_children():
+		_wpack_row.remove_child(c)
+		c.queue_free()
+	var ipath: String = WORKER_GROUP_FIGURE % String(GameManager.color_of(Constants.FACTION_PLAYER)).capitalize()
+	if not ResourceLoader.exists(ipath):
+		ipath = WORKER_GROUP_FIGURE % "Blue"
+	var tex: Texture2D = load(ipath) as Texture2D if ResourceLoader.exists(ipath) else null
+	for i in range(live.size()):
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(38, 38)
+		b.icon = tex
+		b.expand_icon = true
+		b.tooltip_text = "Рабочий %d: клик — выбрать, приказ — выпадет из пачки" % (i + 1)
+		var on: bool = live[i] == _wpack_pick
+		var sn := StyleBoxFlat.new()
+		sn.bg_color = Color(0.16, 0.26, 0.14, 0.95) if on else Color(0.12, 0.14, 0.12, 0.9)
+		_borders(sn, 2)
+		_corners(sn, 3)
+		sn.border_color = Color(0.98, 0.82, 0.30) if on else Color(0.35, 0.33, 0.28)
+		b.add_theme_stylebox_override("normal", sn)
+		b.add_theme_stylebox_override("pressed", sn)
+		var sh: StyleBoxFlat = sn.duplicate()
+		sh.border_color = Color(1.0, 0.90, 0.55)
+		b.add_theme_stylebox_override("hover", sh)
+		b.pressed.connect(_wpack_card_pressed.bind(i))
+		_wpack_row.add_child(b)
+	_wpack_lbl.text = "Рабочих: %d" % live.size()
+	_wpack_bar.visible = true
+	_wpack_bar.reset_size()
+	call_deferred("_wpack_place")
+
+func _wpack_place() -> void:
+	if _wpack_bar == null or not is_instance_valid(_wpack_bar) or not _wpack_bar.visible:
+		return
+	var y: float = get_viewport().get_visible_rect().size.y - 200.0
+	var x: float = 340.0
+	if _bottom_panel != null and is_instance_valid(_bottom_panel) and _bottom_panel.visible:
+		var r: Rect2 = _bottom_panel.get_global_rect()
+		x = r.position.x
+		y = r.position.y
+	var tx: float = 0.0
+	if _tab_btn != null and is_instance_valid(_tab_btn) and _tab_btn.visible:
+		tx = _tab_btn.size.x + 6.0
+	_wpack_bar.position = Vector2(x + tx, y - _wpack_bar.size.y - 6.0)
+
+## ── КНОПКА «TAB» НАД ПОРТРЕТОМ (ТЗ 19.11.2026, ручка tab_button) ──────────
+## Выделено больше одного бойца/рабочего (или открыта пачка рабочих) —
+## тёмно-коричневая кнопка над левым верхним углом нижней панели; нажатие —
+## то же, что клавиша Tab
+var _tab_btn: Button = null
+var _tab_glow: StyleBoxFlat = null
+
+func press_tab() -> bool:
+	var did: bool = false
+	# На полосе родов курсор на рабочих: Tab идёт дальше по родам, лента
+	# рабочих открывается только кликом (worker_ribbon_click)
+	if _OptSys.worker_ribbon_click and _expanded_type == WORKER_GROUP and _wpack.is_empty():
+		did = cycle_expanded_type()
+	else:
+		did = wpack_tab() or cycle_expanded_type()
+	if did:
+		_tab_used = true
+	return did
+
+## ── ПЕРВЫЙ TAB В ПАРТИИ ГАСИТ СВЕЧЕНИЕ (ТЗ 20.11.2026, четвёртое письмо, п. 2,
+## ручка tab_glow_once) ── до первого нажатия (клавишей или кнопкой) кнопка
+## мигает жёлтым, после — обычная кнопка. Поле узла HUD: новая партия — новый HUD
+var _tab_used: bool = false
+const TAB_GLOW_COL := Color(1.0, 0.86, 0.18)
+const TAB_BORDER := Color(0.85, 0.64, 0.30)
+## Кэш «Tab здесь что-то делает»: опрос не каждый кадр, а по смене выделения
+## или раз в TAB_ACT_POLL_MS
+const TAB_ACT_POLL_MS := 250
+var _tab_act: bool = false
+var _tab_act_n: int = -1
+var _tab_act_ms: int = 0
+var _tab_act_exp: String = ""
+
+## Сделает ли Tab что-нибудь на текущем выделении: 2+ рода (полоса родов),
+## 2+ отрядов одного рода, пачка из 2+ рабочих
+func _tab_has_action() -> bool:
+	var now: int = Time.get_ticks_msec()
+	if _sel_units.size() == _tab_act_n and _tab_act_exp == _expanded_type and now < _tab_act_ms:
+		return _tab_act
+	_tab_act_n = _sel_units.size()
+	_tab_act_exp = _expanded_type
+	_tab_act_ms = now + TAB_ACT_POLL_MS
+	_tab_act = false
+	# ТЗ 21.11.2026 (п. 3): открыта панель одного отряда/рода из общего
+	# выделения — кнопки нет, Tab вернёт общее выделение
+	if _in_sub_selection():
+		return false
+	if _tab_btn_units() < 2:
+		return false
+	if _OptSys.worker_tab_pack and _pure_player_workers(_sel_units).size() >= 2:
+		_tab_act = true
+	elif _overbar != null and is_instance_valid(_overbar) and _overbar.visible:
+		_tab_act = true
+	elif _OptSys.army_count_badge and _selection_groups()["order"].size() == 1 \
+			and _selected_squad_ids().size() >= 2:
+		_tab_act = true
+	elif _selection_groups()["order"].size() >= GROUP_BAR_MIN_TYPES:
+		# Несколько родов, полоса родов ещё не показана — Tab раскроет род
+		_tab_act = true
+	return _tab_act
+
+## Выделение — часть общего (после Tab или клика по карточке отряда)
+func _in_sub_selection() -> bool:
+	if _parent_sids.is_empty():
+		return false
+	var par: int = _parent_workers.size()
+	for s in _parent_sids:
+		if _squad_alive(int(s)):
+			par += 1
+	return _selected_squad_ids().size() + _selected_workers().size() < par
+
+func _tab_btn_units() -> int:
+	var n := 0
+	for u in _sel_units:
+		if u != null and is_instance_valid(u) and u is Unit and not (u as Unit).is_dead():
+			n += 1
+	return n
+
+func _tab_btn_tick() -> void:
+	# Видна только в ИСХОДНОМ состоянии группы: после нажатия (пачка рабочих
+	# разложена, род раскрыт) прячется и возвращается, когда группа собрана
+	var bp_on: bool = _bottom_panel != null and is_instance_valid(_bottom_panel) and _bottom_panel.visible
+	# ТЗ 20.11.2026 (п. 2): на смешанном выделении нижней панели нет — только
+	# полоса родов; кнопка встаёт над ней. Видна лишь там, где Tab что-то делает
+	var ob_on: bool = _OptSys.tab_glow_once and not bp_on and _overbar != null \
+		and is_instance_valid(_overbar) and _overbar.visible
+	var want: bool = _OptSys.tab_button and _overlay == null and not forge_visible() \
+		and (bp_on or ob_on) and _wpack.is_empty() and _expanded_type == ""
+	if want:
+		want = _tab_has_action() if _OptSys.tab_glow_once else _tab_btn_units() > 1
+	if not want:
+		if _tab_btn != null and is_instance_valid(_tab_btn):
+			_tab_btn.visible = false
+		return
+	if _tab_btn == null or not is_instance_valid(_tab_btn):
+		_tab_btn = Button.new()
+		_tab_btn.name = "TabButton"
+		_tab_btn.text = "Tab"
+		_tab_btn.focus_mode = Control.FOCUS_NONE
+		_tab_btn.custom_minimum_size = Vector2(50, 22)
+		_tab_btn.add_theme_font_size_override("font_size", 12)
+		_tab_btn.add_theme_color_override("font_color", Color(0.93, 0.84, 0.62))
+		_tab_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.93, 0.70))
+		for st in ["normal", "hover", "pressed", "disabled"]:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(0.24, 0.15, 0.08, 0.95)
+			if st == "hover":
+				sb.bg_color = Color(0.34, 0.22, 0.11, 0.97)
+			elif st == "pressed":
+				sb.bg_color = Color(0.16, 0.10, 0.05, 0.97)
+			_borders(sb, 1)
+			_corners(sb, 3)
+			sb.border_color = Color(0.85, 0.64, 0.30) if st != "hover" else Color(1.0, 0.82, 0.45)
+			# Свечение: золотая тень вокруг, дышит в _tab_btn_tick
+			sb.shadow_color = Color(1.0, 0.72, 0.25, 0.55)
+			sb.shadow_size = 6
+			if st == "normal":
+				_tab_glow = sb
+			sb.content_margin_left = 8
+			sb.content_margin_right = 8
+			sb.content_margin_top = 1
+			sb.content_margin_bottom = 1
+			_tab_btn.add_theme_stylebox_override(st, sb)
+		_tab_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		_tab_btn.pressed.connect(func():
+			press_tab())
+		add_child(_tab_btn)
+	var r: Rect2 = _bottom_panel.get_global_rect() if bp_on else _overbar.get_global_rect()
+	if _tab_glow != null:
+		if _OptSys.tab_glow_once and _tab_used:
+			# После первого Tab — обычная кнопка, без свечения
+			_tab_glow.shadow_size = 0
+			_tab_glow.shadow_color = Color(0, 0, 0, 0)
+			_tab_glow.border_color = TAB_BORDER
+		elif _OptSys.tab_glow_once:
+			# Мигает жёлтым: яркая вспышка и почти погасшая тень по кругу
+			var ph1: float = 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.0065)
+			_tab_glow.shadow_color = Color(TAB_GLOW_COL.r, TAB_GLOW_COL.g, TAB_GLOW_COL.b, 0.25 + 0.65 * ph1)
+			_tab_glow.shadow_size = int(round(4.0 + 6.0 * ph1))
+			_tab_glow.border_color = TAB_BORDER.lerp(TAB_GLOW_COL, ph1)
+		else:
+			var ph: float = 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.0045)
+			_tab_glow.shadow_color = Color(1.0, 0.72, 0.25, 0.25 + 0.5 * ph)
+			_tab_glow.shadow_size = int(round(4.0 + 5.0 * ph))
+			_tab_glow.border_color = Color(0.85, 0.64, 0.30).lerp(Color(1.0, 0.86, 0.50), ph)
+	_tab_btn.visible = true
+	_tab_btn.position = Vector2(r.position.x, r.position.y - _tab_btn.size.y - 4.0)
+
 
 func _on_shelter_release(c: Castle, n: int) -> void:
 	if c == null or not is_instance_valid(c):
@@ -7690,9 +8617,18 @@ func _tower_fort_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICON_BO
 			"value": "+%d" % int(base_hp * float(nxt.get("hp_add", 0.0)))})
 		card["stats"].append({"icon": "icon_shield.png", "label": "Урон по башне",
 			"value": "−%d %%" % int(round((1.0 - float(nxt.get("dmg_mult", 1.0))) * 100.0))})
-		card["info"] = [["Эффект", "больше прочности, меньше урона под обстрелом и штурмом"],
-			["Работы", "%.0f с; гарнизон остаётся внутри%s" % [float(nxt.get("time", 0.0)),
-				", ПКМ — отменить" if busy else ""]]]
+		card["info"] = [["Эффект", "прочность +%d, урон по башне −%d %%" % [
+				int(base_hp * float(nxt.get("hp_add", 0.0))),
+				int(round((1.0 - float(nxt.get("dmg_mult", 1.0))) * 100.0))]],
+			["Описание", "Камень и железо: башня дольше держит штурм и тараны, гарнизон остаётся внутри."],
+			["Работы", "%.0f с%s" % [float(nxt.get("time", 0.0)), ", ПКМ — отменить" if busy else ""]]]
+		if _OptSys.tower_cards_clean:
+			# ТЗ 19.11.2026, п. 3: прочность — уже в столбике «Прибавка», время
+			# работ видно радаром на кнопке; отмена ПКМ — в строке статуса
+			card["info"] = [["Эффект", "Урон по башне −%d %%" % int(round((1.0 - float(nxt.get("dmg_mult", 1.0))) * 100.0))],
+				["Описание", "Камень и железо: башня прочнее и дольше держит штурм и тараны."]]
+			if busy:
+				card["status"] = "Работы идут (ПКМ — отмена)"
 		if not busy:
 			card["cost"] = cost
 	var btn := _cmd("Укрепить башню", TOWER_FORT_COL, func(): _on_tower_fort(tw),
@@ -7776,11 +8712,19 @@ func _eco_deposit_info(f: int, key: String, cur: float, nxt: float) -> Array:
 			+ GameManager.unit_bonus(f, "worker", "bonus_carry")
 	var gen: String = String(ECO_RES_GEN.get(key, ""))
 	var pct: int = int(round(nxt * 100.0))
-	var out: Array = [["Эффект", "Эффективность рабочего +%d %%: приносит на склад на %d %% больше (%s → %s %s за ходку)" % [
-		pct, pct, _num_short(load_ * (1.0 + cur)), _num_short(load_ * (1.0 + nxt)), gen]]]
+	var out: Array = [["Эффект", "+%d %% %s за каждую ходку на склад" % [pct, gen]],
+		["Пример", "%s → %s %s за ходку" % [
+		_num_short(load_ * (1.0 + cur)), _num_short(load_ * (1.0 + nxt)), gen]]]
 	if key == "gold":
-		out.append(["Рудники", "золото от рабочих рудника тоже +%d %% (сам рудник не истощается быстрее)" % pct])
-	out.append(["Кузница", "растит саму добычу за один сбор (до множителя склада)"])
+		out.append(["Рудники", "доход рудника тоже +%d %%" % pct])
+	if _OptSys.tower_cards_clean:
+		# ТЗ 19.11.2026, п. 3: без «Пример» и хвостов — одна строка эффекта
+		var eff: String = "+%d %% %s за каждую ходку на склад" % [pct, gen]
+		if key == "meat":
+			eff = "+%d %% мяса за каждую ходку фермера" % pct
+		elif key == "gold":
+			eff += ", доход рудников +%d %%" % pct
+		return [["Эффект", eff]]
 	return out
 
 ## Число без лишних нулей: 30, 6.6
@@ -7943,6 +8887,7 @@ func _on_tower_fort(tw: Castle) -> void:
 const TOWER_BALLISTA_COL := Color(0.30, 0.22, 0.16)
 var _tower_ballista_ui: Dictionary = {}
 
+const BALLISTA_DESC := "Тяжёлый арбалет «Скорпион» — гроза троллей и крупных целей, малоэффективен против пехоты."
 func _tower_ballista_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICON_BOOST) -> Button:
 	var f: int = tw.faction
 	var on: bool = bool(tw.call("ballista_installed"))
@@ -7955,6 +8900,8 @@ func _tower_ballista_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICO
 	var card: Dictionary = {"icon": icon, "stats": [
 		{"icon": "icon_bow.png", "label": "Дальность", "value": "%d м" % int(_UCfg.BALLISTA_RANGE)},
 		{"icon": "icon_skull.png", "label": "Линия", "value": "%d клеток" % cells}]}
+	if _OptSys.tower_cards_clean:
+		(card["stats"] as Array).remove_at(1)
 	var cost: Dictionary = {}
 	var label: String
 	var locked: bool
@@ -7965,13 +8912,13 @@ func _tower_ballista_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICO
 		card["title"] = "Установить баллисту"
 		card["stats"].append({"icon": "icon_hammer.png", "label": "Перезарядка",
 			"value": "%.1f с" % base_reload})
-		card["info"] = [["Эффект", "тяжёлый болт: пехоту, гоблинов и всадников — насмерть, тролля — с трёх попаданий"],
-			["Точность", "~%d %% вблизи, ~%d %% на пределе" % [int(round(_UCfg.ballista_accuracy(12.0) * 100.0)),
-				int(round(_UCfg.ballista_accuracy(_UCfg.BALLISTA_RANGE) * 100.0))]],
-			["Вместо лучников", "пока стоит баллиста, гарнизон в башню не садится"],
+		card["info"] = [["Эффект", "тролль — с трёх болтов, пехота — до %d за выстрел" % int(_UCfg.BALLISTA_INFANTRY_MAX)],
+			["Описание", "Тяжёлый арбалет-скорпион: гроза троллей и туш, но по пехоте лучники полезнее. Пока стоит баллиста, гарнизона в башне нет."],
 			["Работы", "%.0f с%s" % [_UCfg.BALLISTA_BUILD_SEC, ", ПКМ — отменить" if busy else ""]]]
+		if _OptSys.tower_cards_clean:
+			card["info"] = [["Описание", BALLISTA_DESC]]
 		if busy:
-			card["status"] = "Ставится…"
+			card["status"] = "Ставится… (ПКМ — отмена)" if _OptSys.tower_cards_clean else "Ставится…"
 			card["status_col"] = Color(0.56, 0.78, 0.98)
 		elif not why.is_empty():
 			card["status"] = why.substr(0, 1).to_upper() + why.substr(1)
@@ -7995,13 +8942,19 @@ func _tower_ballista_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICO
 			card["info"] = [["Ступень", "%d из %d" % [lvl, mx]]]
 		else:
 			var nr: float = base_reload * float(nxt.get("reload_mult", 1.0))
-			card["title"] = "Улучшить баллисту: %s" % String(nxt.get("name", ""))
+			card["title"] = "Баллиста: %s" % String(nxt.get("name", ""))
 			card["status"] = "Работы идут" if busy else "Ступень %d/%d" % [lvl + 1, mx]
 			card["status_col"] = Color(0.56, 0.78, 0.98) if busy else Color(0.80, 0.82, 0.88)
-			card["info"] = [["Эффект", "перезарядка %.1f → %.1f с (−%d %% от базы)" % [cur, nr,
-					int(round((1.0 - float(nxt.get("reload_mult", 1.0))) * 100.0))]],
-				["Работы", "%.0f с; баллиста стреляет%s" % [float(nxt.get("time", 0.0)),
+			card["stats"].append({"icon": "icon_hammer.png", "label": "После", "value": "%.1f с" % nr})
+			card["info"] = [["Эффект", "перезарядка −%d %%" % int(round((1.0 - nr / maxf(cur, 0.01)) * 100.0))],
+				["Описание", "Расчёт быстрее взводит ворот — болт чаще находит тушу в строю."],
+				["Работы", "%.0f с, баллиста стреляет%s" % [float(nxt.get("time", 0.0)),
 					", ПКМ — отменить" if busy else ""]]]
+			if _OptSys.tower_cards_clean:
+				card["info"] = [["Эффект", "Перезарядка −%d %%" % int(round((1.0 - nr / maxf(cur, 0.01)) * 100.0))],
+					["Описание", "Расчёт быстрее взводит ворот — болт чаще находит тушу в строю."]]
+				if busy:
+					card["status"] = "Работы идут (ПКМ — отмена)"
 			if not busy:
 				cost = tw.call("ballista_upgrade_cost")
 				card["cost"] = cost
@@ -8359,11 +9312,17 @@ const COST_OK_COLOR   := Color(1.00, 0.84, 0.35)
 const COST_LACK_COLOR := Color(0.95, 0.38, 0.34)
 const COST_ICON_PX := 16.0
 
-func _build_cost_row(cost: Dictionary) -> Control:
+## paid = true — цена уже списана (узел в очереди/изучен): числа серые и
+## подпись «Оплачено:», иначе золотое «всё есть» врало бы (ТЗ 14.11.2026, п. 4).
+## Цвет «хватает/нет» ЖИВОЙ: пока строка на экране, сверяется с кошельком
+## раз в 0.3 с (ручка cost_row_live) — подсказка, открытая до траты, не врёт
+const COST_PAID_COLOR := Color(0.62, 0.64, 0.70)
+
+func _build_cost_row(cost: Dictionary, paid: bool = false) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
 	var cap := Label.new()
-	cap.text = "Цена:"
+	cap.text = "Оплачено:" if paid else "Цена:"
 	cap.add_theme_font_size_override("font_size", 12)
 	cap.add_theme_color_override("font_color", Color(0.72, 0.74, 0.80))
 	row.add_child(cap)
@@ -8393,14 +9352,32 @@ func _build_cost_row(cost: Dictionary) -> Control:
 		lb.text = str(int(need))
 		lb.add_theme_font_size_override("font_size", 12)
 		var have: float = ResourceManager.get_amount(Constants.FACTION_PLAYER, key)
-		lb.add_theme_color_override("font_color",
-			COST_OK_COLOR if have >= need else COST_LACK_COLOR)
+		lb.add_theme_color_override("font_color", COST_PAID_COLOR if paid
+			else (COST_OK_COLOR if have >= need else COST_LACK_COLOR))
 		lb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		lb.set_meta("need", need)
+		lb.set_meta("res", key)
 		row.add_child(lb)
 		var gap := Control.new()
 		gap.custom_minimum_size = Vector2(6, 0)
 		row.add_child(gap)
+	if not paid and _OptSys.cost_row_live:
+		var tm := Timer.new()
+		tm.wait_time = 0.3
+		tm.autostart = true
+		row.add_child(tm)
+		tm.timeout.connect(func(): _recolor_cost_row(row))
 	return row
+
+func _recolor_cost_row(row: Control) -> void:
+	if row == null or not is_instance_valid(row):
+		return
+	for c in row.get_children():
+		if c is Label and (c as Label).has_meta("need"):
+			var have: float = ResourceManager.get_amount(Constants.FACTION_PLAYER,
+				int((c as Label).get_meta("res")))
+			(c as Label).add_theme_color_override("font_color", COST_OK_COLOR
+				if have >= float((c as Label).get_meta("need")) else COST_LACK_COLOR)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -8567,6 +9544,8 @@ func show_forge(smithy: Smithy) -> void:
 	_forge_smithy = smithy
 	if _forge_unit.is_empty() or not _Forge.UNITS.has(_forge_unit) 			or not _Forge.visible_tabs().has(_forge_unit):
 		_forge_unit = String(_Forge.visible_tabs()[0])
+	if _forge_tab_locked(_forge_unit):
+		_forge_unit = _forge_first_open()
 	_forge_panel.visible = true
 	if _bottom_panel != null and is_instance_valid(_bottom_panel):
 		_bottom_panel.visible = false
@@ -8591,8 +9570,45 @@ func forge_visible() -> bool:
 
 ## Переключить вкладку. Выделение и очередь исследований не трогаются —
 ## меняется только показанное древо
+## Закрыто ли древо рода улучшением замка (ТЗ 21.11.2026, п. 1)
+func _forge_tab_locked(unit_id: String) -> bool:
+	if not _OptSys.forge_tech_lock or _forge_smithy == null or not is_instance_valid(_forge_smithy):
+		return false
+	if GameManager.unit_locked(_forge_smithy.faction, unit_id):
+		return true
+	# ТЗ 22.11.2026, п. Б7 (ручка forge_lock_all): всадник и катапульта
+	# открываются не родом, а постройкой (конюшня/мастерская) — древо закрыто,
+	# пока не изучено то же улучшение замка, что открывает постройку
+	if _OptSys.forge_lock_all:
+		var tk: String = _forge_unit_bld_tech(unit_id)
+		if not tk.is_empty() and not GameManager.castle_tech_done(_forge_smithy.faction, tk):
+			return true
+	return false
+
+## Улучшение замка, открывающее постройку найма рода (всадник → конюшня)
+const _FORGE_UNIT_BUILDING := {"horseman": "stable", "catapult": "siege_workshop"}
+func _forge_unit_bld_tech(unit_id: String) -> String:
+	var b: Variant = _FORGE_UNIT_BUILDING.get(unit_id)
+	if b == null:
+		return ""
+	return _UCfg.building_tech(String(b))
+
+## Ключ улучшения для подсказки закрытого древа
+func _forge_lock_tech(unit_id: String) -> String:
+	var tk: String = _UCfg.unit_tech(unit_id)
+	return tk if not tk.is_empty() else _forge_unit_bld_tech(unit_id)
+
+## Первая открытая вкладка кузницы
+func _forge_first_open() -> String:
+	for t in _Forge.visible_tabs():
+		if not _forge_tab_locked(String(t)):
+			return String(t)
+	return String(_Forge.visible_tabs()[0])
+
 func forge_set_tab(unit_id: String) -> void:
 	if not _Forge.UNITS.has(unit_id):
+		return
+	if _forge_tab_locked(unit_id):
 		return
 	# ЩЕЛЧОК ВКЛАДКИ (ТЗ 10.10.2026, блок 3): переход между деревьями
 	if unit_id != _forge_unit:
@@ -8634,6 +9650,17 @@ func _rebuild_forge_tabs() -> void:
 		if tex != null:
 			btn.add_child(_stretched_icon(tex, 3.0))
 		btn.pressed.connect(func(): forge_set_tab(unit_id))
+		# ── ЗАКРЫТОЕ ДРЕВО (ТЗ 21.11.2026, п. 1, ручка forge_tech_lock) ──────
+		# Двуручник, всадник и катапульта — под замком, пока не изучено
+		# улучшение замка; иконка приглушена, на ней замочек, клик не проходит
+		if _forge_tab_locked(unit_id):
+			btn.disabled = true
+			btn.add_theme_stylebox_override("disabled", bs)
+			btn.tooltip_text = "%s — %s" % [String(UNIT_TITLES.get(unit_id, unit_id)),
+				GameManager.tech_hint(_forge_lock_tech(unit_id))]
+			for ch in btn.get_children():
+				(ch as CanvasItem).modulate = LOCK_DIM
+			_lock_build_button(btn)
 		_forge_tabs.add_child(btn)
 
 func _rebuild_forge_grid() -> void:
@@ -8761,7 +9788,8 @@ func _draw_forge_arrows() -> void:
 		# C сюда не возвращаются (заказ 13.09.2026) — связь одна, читается
 		# как «из ряда в D». Вертикаль D1 → D2 → … рисует общий цикл выше:
 		# у колонки D теперь есть предыдущий узел в prerequisites
-		if cell.ends_with(_Forge.ABILITY_COL):
+		if cell.ends_with(_Forge.ABILITY_COL) and not (_OptSys.forge_links_trim \
+				and int(cell.substr(0, cell.length() - 1)) >= _Forge.ROWS - 1):
 			var gate_cell: String = cell.substr(0, cell.length() - 1) + "c"
 			var gc: Vector2 = _forge_cell_center(gate_cell)
 			var row_done := true
@@ -8788,6 +9816,22 @@ func _draw_forge_arrows() -> void:
 			var lcol: Color = FORGE_ARROW_ON if lit else FORGE_ARROW_OFF
 			_forge_arrow(a, b, lcol)
 			_forge_arrow(b, a, lcol)
+		# ── Диагонали из ряда выше (ТЗ 14.11.2026, forge_links_all): от
+		# нижнего угла соседа к верхнему углу узла, зелёная — сосед изучен
+		for dg in node.get("diag_ids", []):
+			var dn: Dictionary = _Forge.get_node(String(dg))
+			if dn.is_empty():
+				continue
+			var dcell: String = String(dn.get("cell", ""))
+			var dp: Vector2 = _forge_cell_pos(dcell)
+			var my: Vector2 = _forge_cell_pos(cell)
+			var right: bool = dp.x > my.x
+			var inset: float = float(FORGE_CELL) * 0.22
+			var d_from := Vector2(dp.x + (inset if right else float(FORGE_CELL) - inset),
+				dp.y + float(FORGE_CELL))
+			var d_to := Vector2(my.x + (float(FORGE_CELL) - inset if right else inset), my.y)
+			_forge_arrow(d_from, d_to, FORGE_ARROW_ON
+				if GameManager.is_researched(f, String(dg)) else FORGE_ARROW_OFF)
 
 ## Линия со стрелкой на конце
 func _forge_arrow(from: Vector2, to: Vector2, col: Color) -> void:
@@ -9116,7 +10160,12 @@ func _forge_tip_v2(box: VBoxContainer, node: Dictionary, status: String, status_
 	head.add_child(title)
 	head.add_child(_card_badge({"icon": String(node.get("icon", ""))}))
 	box.add_child(head)
-	var cost := _build_cost_row(_UCfg.upgrade_cost(node))
+	var fpaid: bool = false
+	if _forge_smithy != null and is_instance_valid(_forge_smithy):
+		var ff: int = _forge_smithy.faction
+		var fid: String = String(node.get("id", ""))
+		fpaid = GameManager.is_researched(ff, fid) or GameManager.is_researching(ff, fid)
+	var cost := _build_cost_row(_UCfg.upgrade_cost(node), fpaid)
 	cost.name = "TipCost"
 	box.add_child(cost)
 	box.add_child(_card_sep(int(w)))
@@ -9124,6 +10173,13 @@ func _forge_tip_v2(box: VBoxContainer, node: Dictionary, status: String, status_
 		String(node.get("desc", ""))], int(w), 14)
 	eff.name = "TipEffect"
 	box.add_child(eff)
+	# «Пример: было → станет» (ТЗ 14.11.2026, п. 11) — где он помогает понять
+	var ex: String = String(node.get("example", ""))
+	if not ex.is_empty() and not _OptSys.card_no_example:
+		var exl := _card_rich("[color=#%s]Пример:[/color] %s" % [CARD_LABEL_COL.to_html(false),
+			ex], int(w), 13)
+		exl.name = "TipExample"
+		box.add_child(exl)
 	var st := Label.new()
 	st.name = "TipStatus"
 	st.text = status
@@ -9357,7 +10413,6 @@ const UPG_CHECK_FRAC := 0.36   # ТЗ 14.10.2026: галочка маленьк�
 func _add_done_check(btn: Button) -> void:
 	var mark := Label.new()
 	mark.name = "DoneCheck"
-	mark.text = "✔"
 	var side: float = float(BTN_SIZE) * UPG_CHECK_FRAC
 	mark.add_theme_font_size_override("font_size", int(maxf(side, 9.0)))
 	mark.add_theme_color_override("font_color", UPG_CHECK_COLOR)
@@ -9376,7 +10431,29 @@ func _add_done_check(btn: Button) -> void:
 	mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mark.offset_right  = -1.0
 	mark.offset_bottom = -1.0
+	_vector_check(mark, maxf(side, 9.0))
 	btn.add_child(mark)
+
+## ── ГАЛОЧКА «ИЗУЧЕНО» ЛИНИЕЙ, А НЕ ГЛИФОМ (ТЗ 21.11.2026, п. 5) ──────────
+## «✔» в Windows приходит из цветного шрифта эмодзи (Segoe UI Emoji): он
+## рисуется своей сиреневой краской, font_color на него не действует — отсюда
+## «фиолетовые» галочки в замке и кузнице. Label остаётся (имя DoneCheck /
+## TechDone и font_color читают стенды), текст пуст, галочку рисует draw
+func _vector_check(lbl: Label, side: float) -> void:
+	lbl.text = ""
+	lbl.draw.connect(func():
+		var x1: float = lbl.size.x - 1.0
+		var x0: float = x1 - side
+		var y1: float = (lbl.size.y + side) * 0.5 \
+			if lbl.vertical_alignment == VERTICAL_ALIGNMENT_CENTER else lbl.size.y - 1.0
+		var y0: float = y1 - side
+		var pts := PackedVector2Array([
+			Vector2(x0 + side * 0.10, y0 + side * 0.55),
+			Vector2(x0 + side * 0.40, y1 - side * 0.12),
+			Vector2(x1 - side * 0.06, y0 + side * 0.12)])
+		var w: float = maxf(side * 0.18, 2.0)
+		lbl.draw_polyline(pts, Color(0.02, 0.10, 0.02, 0.95), w + 2.0, true)
+		lbl.draw_polyline(pts, lbl.get_theme_color("font_color"), w, true))
 
 ## ПКМ по заказанному улучшению — снять заказ и вернуть 100% цены.
 ## Ловится через gui_input, а не через отдельную кнопку: Button реагирует
@@ -9817,6 +10894,7 @@ func _process(_delta: float) -> void:
 	_OptSys.sys_add("hud", Time.get_ticks_usec() - _sys_t0)
 
 func _process_timed(_delta: float) -> void:
+	_tab_btn_tick()
 	# ── ЖИВЫЕ ЦИФРЫ — НЕ ЧАЩЕ COUNTS_MIN_MS (аудит 6000, ТЗ 09.11.2026) ────
 	# Каждая гибель в выделении метила счётчики, и при выделенной армии
 	# (2300 бойцов, ~25 гибелей/с) пересчёт шёл КАЖДЫЙ кадр: обход выделения
@@ -9826,6 +10904,9 @@ func _process_timed(_delta: float) -> void:
 		_counts_ms = Time.get_ticks_msec()
 		_refresh_live_counts()
 	_check_portrait_hover()
+	_tick_build_caps()
+	if _OptSys.am_button_live:
+		_tick_squad_cmd_live()
 	if _side_mode != "":
 		_tick_side_door()
 	_update_top_right(_delta)
@@ -9863,8 +10944,9 @@ func _process_timed(_delta: float) -> void:
 			# пока отряд заходит, и обновляется вместе с HP. БАРАКИ — НЕ
 			# БАШНЯ (ТЗ 18.09.2026, п. 7): у них этой строки нет
 			if _selected_node is Castle and not (_selected_node as Castle).is_stronghold() \
-					and not (_selected_node is Barracks):
+					and not (_selected_node is Barracks) and not _OptSys.tower_panel_compact:
 				hp_text += "\n" + _tower_info_text(_selected_node as Castle).replace("\n", " · ")
+				hp_text += _tower_stats_line(_selected_node as Castle)
 			_update_castle_caption(hp_text)
 		elif _selected_node is Building \
 				and _UCfg.is_house((_selected_node as Building).building_id):
@@ -10017,33 +11099,39 @@ func show_autosave_note(text: String) -> void:
 # ─────────────────────────────────────────────────────────────────────────────
 const SAVE_SLOT_W := 380.0
 
+## ── СПИСОК СОХРАНЕНИЙ БЕЗ ПРЕДЕЛА (ТЗ 21.11.2026, п. 10) ──────────────────
+## Было три слота, и имя не создавало сохранение, а лишь подписывало выбранный
+## слот. Теперь «Сохранить» пишет НОВЫЙ файл (save_N.tts со следующим номером),
+## строка с именем и временем встаёт в начало списка, поле очищается. Клик по
+## строке на экране сохранения — выбор для перезаписи (повторный — снять).
+## Список прокручивается: окно не растёт от числа сохранений
+const SAVE_LIST_ROWS := 6
+const SAVE_ROW_H := 38.0
+
 func _add_save_slots(parent: Control, saving: bool) -> void:
 	# Заголовок «Сохранить/Загрузить игру» — у рамки окна (_modal_frame)
 	var status := Label.new()
 	status.add_theme_font_size_override("font_size", 12)
 	status.add_theme_color_override("font_color", Color(0.66, 0.80, 0.68))
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# ГЕОМЕТРИЯ ОКНА НЕ ПЛЫВЁТ (ТЗ 24.10.2026, блок 6): ширина и высота
-	# строки статуса зарезервированы заранее, переносов нет — «Сохранено в
-	# слот N» больше не добавляет строку и не раздвигает раму
 	status.name = "SaveStatus"
 	status.autowrap_mode = TextServer.AUTOWRAP_OFF
 	status.clip_text = true
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.custom_minimum_size = Vector2(SAVE_SLOT_W, 18)
 	status.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-
-	# Слот автосохранения (0) виден в обоих режимах; на сохранении — только
-	# для чтения: руками в него не пишут, его перезаписывает Autosave
-	var slots: Array = [_SaveLoad.AUTOSAVE_SLOT]
-	for i in range(_SaveLoad.SLOT_COUNT):
-		slots.append(i + 1)
-	# ── СОХРАНЕНИЕ: СЛОТ → ИМЯ → «СОХРАНИТЬ» (ТЗ 02.11.2026) ────────────────
-	# Клик по слоту больше не пишет файл сразу: он ВЫБИРАЕТ слот, а в поле
-	# имени подставляется название (прежнее имя слота или «Сохранение
-	# <дата время>») с выделением и мигающим курсором — набрал своё или
-	# оставил как есть и нажал «Сохранить» (или Enter)
+	var scroll := ScrollContainer.new()
+	scroll.name = "SaveList"
+	scroll.custom_minimum_size = Vector2(SAVE_SLOT_W + 16.0, SAVE_LIST_ROWS * (SAVE_ROW_H + 4.0))
+	scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.process_mode = Node.PROCESS_MODE_ALWAYS
+	var list := VBoxContainer.new()
+	list.name = "SaveRows"
+	list.add_theme_constant_override("separation", 4)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	parent.add_child(scroll)
 	var name_edit: LineEdit = null
 	var save_btn: Button = null
 	var slot_btns: Dictionary = {}
@@ -10054,79 +11142,81 @@ func _add_save_slots(parent: Control, saving: bool) -> void:
 		name_edit.custom_minimum_size = Vector2(SAVE_SLOT_W, 34)
 		name_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		name_edit.max_length = _SaveLoad.SAVE_NAME_MAX
-		name_edit.placeholder_text = "Название сохранения"
+		name_edit.placeholder_text = "Название нового сохранения"
 		name_edit.caret_blink = true
 		name_edit.caret_blink_interval = 0.5
 		name_edit.process_mode = Node.PROCESS_MODE_ALWAYS
 		name_edit.add_theme_font_size_override("font_size", 15)
-		name_edit.editable = false
 		save_btn = _make_btn("Сохранить", Color(0.10, 0.28, 0.10), func(): pass)
 		save_btn.name = "SaveConfirm"
-		save_btn.disabled = true
 	var select_slot := func(slot: int) -> void:
-		pick["slot"] = slot
+		pick["slot"] = -1 if int(pick["slot"]) == slot else slot
+		var cur: int = int(pick["slot"])
 		for k in slot_btns:
-			var b: Button = slot_btns[k]
-			b.modulate = Color(1.25, 1.15, 0.80) if int(k) == slot else Color(1, 1, 1)
-		var nm: String = _SaveLoad.saved_name(slot)
-		name_edit.text = nm if nm != "" else _SaveLoad.default_save_name()
-		name_edit.editable = true
-		save_btn.disabled = false
+			(slot_btns[k] as Button).modulate = Color(1.25, 1.15, 0.80) if int(k) == cur else Color(1, 1, 1)
+		name_edit.text = _SaveLoad.saved_name(cur) if cur > 0 else ""
+		save_btn.text = "Перезаписать" if cur > 0 else "Сохранить"
 		name_edit.grab_focus()
-		name_edit.select_all()
 		name_edit.caret_column = name_edit.text.length()
+	var fill := func() -> void:
+		for c in list.get_children():
+			list.remove_child(c)
+			c.queue_free()
+		slot_btns.clear()
+		# Автосохранение (слот 0) первым; на сохранении — только для чтения
+		var slots: Array = [_SaveLoad.AUTOSAVE_SLOT]
+		slots.append_array(_SaveLoad.list_saves())
+		for sv in slots:
+			var slot: int = int(sv)
+			var btn := Button.new()
+			btn.name = "SaveSlot%d" % slot
+			btn.text = _SaveLoad.slot_label(slot)
+			btn.custom_minimum_size = Vector2(SAVE_SLOT_W, SAVE_ROW_H)
+			btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			btn.clip_text = true
+			btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			btn.focus_mode = Control.FOCUS_NONE
+			btn.process_mode = Node.PROCESS_MODE_ALWAYS
+			_MUI.style_button(btn, "steel", 14)
+			if not saving and not _SaveLoad.has_save(slot):
+				btn.disabled = true
+			if saving and slot == _SaveLoad.AUTOSAVE_SLOT:
+				btn.disabled = true
+			list.add_child(btn)
+			slot_btns[slot] = btn
+			btn.pressed.connect(func():
+				if saving:
+					select_slot.call(slot)
+				else:
+					# ЗАГРУЗКА ПЕРЕЗАПУСКАЕТ СЦЕНУ — дальше в этом меню ничего
+					var err2: String = _SaveLoad.request_load(get_tree(), slot)
+					if not err2.is_empty():
+						status.add_theme_color_override("font_color", Color(0.92, 0.66, 0.60))
+						status.text = err2)
+	fill.call()
 	var do_save := func() -> void:
 		var slot2: int = int(pick["slot"])
 		if slot2 < 1:
-			return
+			slot2 = _SaveLoad.new_slot()
 		var nm2: String = name_edit.text.strip_edges()
 		if nm2 == "":
 			nm2 = _SaveLoad.default_save_name()
-			name_edit.text = nm2
 		var err: String = _SaveLoad.save_game(GameManager.main, slot2, nm2)
 		if err.is_empty():
-			(slot_btns[slot2] as Button).text = _SaveLoad.slot_label(slot2)
+			pick["slot"] = -1
+			name_edit.text = ""
+			save_btn.text = "Сохранить"
+			fill.call()
+			scroll.scroll_vertical = 0
 			status.remove_theme_color_override("font_color")
 			status.add_theme_color_override("font_color", Color(0.66, 0.80, 0.68))
-			status.text = "Сохранено в слот %d: %s" % [slot2, nm2]
+			status.text = "Сохранено: %s" % _SaveLoad.slot_label(slot2)
 		else:
 			status.add_theme_color_override("font_color", Color(0.92, 0.66, 0.60))
 			status.text = err
-	for s in slots:
-		var slot: int = int(s)
-		var btn := Button.new()
-		btn.name = "SaveSlot%d" % slot
-		btn.text = _SaveLoad.slot_label(slot)
-		btn.custom_minimum_size = Vector2(SAVE_SLOT_W, 38)
-		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		# Текст не раздвигает кнопку: длинная подпись обрезается многоточием
-		btn.clip_text = true
-		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.process_mode = Node.PROCESS_MODE_ALWAYS
-		_MUI.style_button(btn, "steel", 14)
-		# Пустой слот на загрузке гасится, а не прячется: игрок должен видеть,
-		# что слотов три, и один из них свободен
-		if not saving and not _SaveLoad.has_save(slot):
-			btn.disabled = true
-		if saving and slot == _SaveLoad.AUTOSAVE_SLOT:
-			btn.disabled = true
-		parent.add_child(btn)
-		slot_btns[slot] = btn
-		btn.pressed.connect(func():
-			if saving:
-				select_slot.call(slot)
-			else:
-				# ЗАГРУЗКА ПЕРЕЗАПУСКАЕТ СЦЕНУ, поэтому дальше этого вызова в
-				# этом меню уже ничего не произойдёт: узлы будут другие
-				var err2: String = _SaveLoad.request_load(get_tree(), slot)
-				if not err2.is_empty():
-					status.add_theme_color_override("font_color",
-						Color(0.92, 0.66, 0.60))
-					status.text = err2)
 	if saving:
 		var cap := Label.new()
-		cap.text = "Название (выберите слот выше):"
+		cap.text = "Название (клик по строке выше — перезаписать её):"
 		cap.add_theme_font_size_override("font_size", 12)
 		cap.add_theme_color_override("font_color", Color(0.85, 0.78, 0.60))
 		cap.custom_minimum_size = Vector2(SAVE_SLOT_W, 0)
@@ -10136,6 +11226,7 @@ func _add_save_slots(parent: Control, saving: bool) -> void:
 		name_edit.text_submitted.connect(func(_t: String): do_save.call())
 		save_btn.pressed.connect(func(): do_save.call())
 		parent.add_child(save_btn)
+		name_edit.grab_focus.call_deferred()
 	parent.add_child(status)
 	parent.add_child(_spacer(8))
 
@@ -10148,7 +11239,10 @@ func _show_save_menu(saving: bool) -> void:
 	var vbox := _modal_frame(_overlay, "Сохранить игру" if saving else "Загрузить игру")
 	_add_save_slots(vbox, saving)
 	var back := _make_btn("Назад", Color(0.16, 0.20, 0.30), func():
-		_show_pause_menu())
+		if _defeat_open:
+			show_defeat()
+		else:
+			_show_pause_menu())
 	back.name = "SaveBack"
 	vbox.add_child(back)
 
@@ -10272,13 +11366,18 @@ func _focus_panels() -> Array:
 	# относится
 	for n in [_bottom_panel, _forge_panel, _overbar, _res_panel,
 			_top_right, _idle_widget, _stat_panel, _garrison_strip,
-			_forge_tip, _stat_card, _bonus_tip, _market_panel, _gforge_panel, _fame_panel]:
+			_forge_tip, _stat_card, _bonus_tip, _market_panel, _gforge_panel, _fame_panel, _wpack_bar, _tab_btn]:
 		var c := n as Control
 		if c != null and is_instance_valid(c) and c.visible:
 			# Прозрачная (спрятанная до наведения) таблица статов клик не держит
 			if c == _stat_panel and not stat_panel_shown():
 				continue
 			out.append(c)
+	# Табличка подсказки слева (TutorialTips): клик по ней — не клик по миру
+	if tutorial_tips != null and is_instance_valid(tutorial_tips):
+		var tp: Variant = tutorial_tips.get("plaque")
+		if tp != null and is_instance_valid(tp) and (tp as Control).visible:
+			out.append(tp)
 	return out
 
 ## Точка экрана попадает в интерфейс? Публичная — её зовёт SelectionManager
@@ -10322,10 +11421,15 @@ func _input(event: InputEvent) -> void:
 		if forge_visible():
 			var tabs: Array = _Forge.visible_tabs()
 			var i: int = tabs.find(_forge_unit)
-			forge_set_tab(String(tabs[(i + 1) % tabs.size()]))
+			var j: int = i
+			for _k in range(tabs.size()):
+				j = (j + 1) % tabs.size()
+				if not _forge_tab_locked(String(tabs[j])):
+					break
+			forge_set_tab(String(tabs[j]))
 			get_viewport().set_input_as_handled()
 			return
-		if cycle_expanded_type():
+		if press_tab():
 			get_viewport().set_input_as_handled()
 			return
 
@@ -10528,17 +11632,42 @@ func hide_victory() -> void:
 		_victory_banner.queue_free()
 	_victory_banner = null
 
+## ── ЭКРАН ПОРАЖЕНИЯ (ТЗ 18.11.2026) ─────────────────────────────────────────
+## Было: сплошная тёмная заливка 0.92 поверх карты и две кнопки. Стало: лёгкая
+## дымка (карта видна, события на ней идут), четыре кнопки — заново, загрузить
+## сейв, выйти в меню (сменить сторону/сложность), выход из игры. Окно загрузки
+## по «Назад» возвращается сюда же, а не в паузу (_defeat_open)
+const DEFEAT_VEIL := Color(0.10, 0.02, 0.02, 0.22)
+var _defeat_open: bool = false
+
 func show_defeat() -> void:
 	hide_victory()
 	_clear_overlay()
-	_overlay = _full_overlay(Color(0.10, 0.02, 0.02, 0.92))
+	_defeat_open = true
+	get_tree().paused = false
+	_overlay = _full_overlay(DEFEAT_VEIL)
 	var vbox := _center_vbox(_overlay)
+	vbox.name = "DefeatColumn"
 	var t := Label.new(); t.text = "ПОРАЖЕНИЕ"
 	t.add_theme_font_size_override("font_size", 48)
 	t.add_theme_color_override("font_color", Color(0.90, 0.20, 0.15))
+	# Без тёмной заливки заголовок держит обводка
+	t.add_theme_color_override("font_outline_color", Color(0.05, 0.01, 0.01, 0.95))
+	t.add_theme_constant_override("outline_size", 10)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; vbox.add_child(t)
 	vbox.add_child(_spacer(20))
-	vbox.add_child(_make_btn("  Попробовать снова  ", Color(0.28, 0.10, 0.10), func(): GameManager.main.restart_game()))
+	vbox.add_child(_make_btn("  Попробовать снова  ", Color(0.28, 0.10, 0.10), func():
+		_defeat_open = false
+		GameManager.main.restart_game()))
+	var load_btn := _make_btn("  Загрузить игру  ", Color(0.12, 0.24, 0.34), func():
+		_show_save_menu(false))
+	load_btn.name = "DefeatLoad"
+	vbox.add_child(load_btn)
+	var menu_btn := _make_btn("  Выйти в меню  ", Color(0.25, 0.10, 0.08), func():
+		_defeat_open = false
+		GameManager.main.quit_to_menu())
+	menu_btn.name = "DefeatMenu"
+	vbox.add_child(menu_btn)
 	vbox.add_child(_make_btn("  Выход из игры  ", Color(0.30, 0.08, 0.08), func():
 		GameManager.main.quit_game()))
 
@@ -10608,6 +11737,9 @@ func _refresh_afford() -> void:
 		if ok == bool(d["ok"]):
 			continue
 		d["ok"] = ok
+		# Погашенную лимитом кнопку склад не перекрашивает (ТЗ 18.11.2026)
+		if build_id != "" and bool((btn as Button).get_meta("capped", false)):
+			continue
 		if build_id != "":
 			_style_cmd_button(btn as Button, _build_bg(ok), false)
 		else:
@@ -11080,6 +12212,10 @@ func _cmd(label_text: String, icon_color: Color, callback: Callable,
 		var data: Dictionary = card
 		if data.is_empty():
 			data = _text_card(label_text, tex)
+		elif _OptSys.card_icon_auto and tex != null and not data.has("icon") and not data.has("icon_tex"):
+			# Карточка без своей иконки — иконка самой кнопки (ТЗ 21.11.2026)
+			data = card.duplicate()
+			data["icon_tex"] = tex
 		btn.mouse_entered.connect(func(): _show_card(btn, data))
 		btn.mouse_exited.connect(_hide_card)
 		btn.tree_exiting.connect(_hide_card)
@@ -11383,6 +12519,10 @@ func _card_panel(data: Dictionary, width: float) -> PanelContainer:
 		_fix_label(sl, inner_w - CARD_BADGE - 24.0, 1)
 		tcol.add_child(sl)
 	head.add_child(_card_badge(data))
+	# 1б) Шкала лечения отряда в гарнизоне
+	if data.has("heal"):
+		vb.add_child(_card_sep(inner_w))
+		vb.add_child(_card_heal_bar(data["heal"] as Dictionary, inner_w))
 
 	# 2) Столбик характеристик
 	var stats: Array = data.get("stats", [])
@@ -11400,6 +12540,9 @@ func _card_panel(data: Dictionary, width: float) -> PanelContainer:
 	for pair in info:
 		var pr: Array = pair
 		if pr.size() < 2 or String(pr[1]).strip_edges().is_empty():
+			continue
+		# ТЗ 21.11.2026 вечер: «Пример: было → станет» снят из всех карточек
+		if _OptSys.card_no_example and String(pr[0]) == "Пример":
 			continue
 		if String(pr[0]) == "Тип":    # строка «Тип: …» снята из всех карточек (ТЗ 04.11)
 			continue
@@ -11571,8 +12714,8 @@ func _unit_card(unit_id: String, faction: int, cost: Dictionary, squad: int,
 			stats.append(srow)
 	var info: Array = []
 	if not String(tip["role"]).is_empty():
-		info.append(["Умения", String(tip["skills"])])
-		info.append(["Особое умение", String(tip["special"])])
+		info.append(["Умение 1", String(tip["skills"])])
+		info.append(["Умение 2", String(tip["special"])])
 	else:
 		var desc: String = _card_short(String(tip["description"]))
 		if not desc.is_empty():
@@ -12022,6 +13165,12 @@ func _sync_panel_grid_widths() -> void:
 			# BTN_COLS оставлял у склада с тремя кнопками пустое поле справа
 			var rc: int = BTN_COLS
 			if _OptSys.panel_tight_right and _selected_node is Building:
+				rc = clampi(button_container.get_child_count(), 1, BTN_COLS)
+			# ОТРЯД — тоже по факту (ТЗ 20.11.2026): кнопка «Фаланги»/«Стены
+			# щитов» резервировала ряд на BTN_COLS, и панель копейщиков выходила
+			# длиннее, чем у отряда без приёмов
+			elif _OptSys.squad_panel_tight and _squad_cmd_bar != null \
+					and is_instance_valid(_squad_cmd_bar) and _squad_cmd_bar.visible:
 				rc = clampi(button_container.get_child_count(), 1, BTN_COLS)
 			_slot_min(Vector2(
 				(rc * BTN_SIZE + (rc - 1) * BTN_GAP) if has_btns else 0.0,
@@ -12551,6 +13700,34 @@ func _scmd_keys() -> Array:
 		return out
 	return SCMD_KEYS
 
+## ── КНОПКА [A] ГОРИТ, ПОКА КОМАНДА ВЫПОЛНЯЕТСЯ (ТЗ 20.11.2026, четвёртое
+## письмо, п. 5; ручка am_button_live) ────────────────────────────────────────
+## Ряд перекрашивался только по событиям выделения и клавиш, а клик [A] снимает
+## взвод (перекраска) ДО постановки отрядов на учёт командира — кнопка гасла в
+## миг приказа и больше не загоралась; конец марша тоже ряд не трогал. Раз в
+## SCMD_LIVE_MS сверяем горящую кнопку с режимом и перекрашиваем по смене
+const SCMD_LIVE_MS := 250
+var _scmd_live_ms: int = 0
+var _scmd_live_act: String = ""
+var scmd_live_repaints: int = 0
+func _tick_squad_cmd_live() -> void:
+	if _squad_cmd_bar == null or not is_instance_valid(_squad_cmd_bar) or not _squad_cmd_bar.visible:
+		_scmd_live_act = ""
+		return
+	var now: int = Time.get_ticks_msec()
+	if now - _scmd_live_ms < SCMD_LIVE_MS:
+		return
+	_scmd_live_ms = now
+	var act: String = active_squad_cmd()
+	if act == _scmd_live_act:
+		return
+	_scmd_live_act = act
+	scmd_live_repaints += 1
+	for k in _scmd_keys():
+		_paint_squad_cmd(String(k), String(k) == act)
+	if _side_mode == "units" and _side_door != null and is_instance_valid(_side_door):
+		_bell_style(_side_door, act == "F1")
+
 ## Какая кнопка режима сейчас горит (ровно одна): A → F1 → S → C
 func active_squad_cmd() -> String:
 	var m2 := GameManager.main
@@ -12568,6 +13745,13 @@ func active_squad_cmd() -> String:
 			if not cmd.is_attack_moving(int(sid)):
 				armed = false
 				break
+		# Выполняется у ЧАСТИ выделения (дошедший первым снят, остальные идут)
+		# — команда всё ещё идёт, кнопка горит
+		if not armed and _OptSys.am_button_live:
+			for sid_l in ids:
+				if cmd.is_attack_moving(int(sid_l)):
+					armed = true
+					break
 	var to_castle: bool = not ids.is_empty()
 	for sid2 in ids:
 		if not GameManager.squad_is_to_castle(int(sid2)):

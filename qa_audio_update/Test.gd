@@ -186,7 +186,12 @@ func _run() -> void:
 		(u as Unit).set_tick(false)
 	await pframes(4)
 	# ТЗ 12.11.2026 (разворот 24.10): при ручке knight_roar выкрик — рык angry1-4
-	var ang_cat: String = "knight_roar" if load("res://scripts/perf_config.gd").knight_roar else "knight_angry"
+	var _P = load("res://scripts/perf_config.gd")
+	var ang_cat: String = "knight_roar" if _P.knight_roar else "knight_angry"
+	# Письмо 15.11.2026 (roar_rare): рык по жребию ROAR_RARE_KEEP; свойство
+	# «одно окно — один голос» меряется при жребии 1.0
+	var rare_was: bool = _P.roar_rare
+	_P.roar_rare = false
 	var a0: int = _cnt(ang_cat)
 	# ── СЧЁТЧИКИ ПОБЕДЫ СНИМАЮТСЯ ДО РЫВКА (24.10.2026) ────────────────────
 	# Снимались после блока C1, а «Яростная атака» с рассечением выбивает три
@@ -221,6 +226,7 @@ func _run() -> void:
 		"взведений снято %d, кадр %d" % [shouts, shout_at])
 	verdict("C2 «Angry» прозвучал ровно один раз на отряд (окно %.1f с)" % AudioManager.KNIGHT_ANGRY_GAP,
 		_cnt(ang_cat) - a0 == 1, "%s прозвучал %d" % [ang_cat, _cnt(ang_cat) - a0])
+	_P.roar_rare = rare_was
 	# Победа: добиваем отряд гоблинов до последнего
 	for f in range(60 * 30):
 		await get_tree().physics_frame

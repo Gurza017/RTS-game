@@ -27,6 +27,10 @@ var _fail := 0
 var _log: Array = []
 
 func _ready() -> void:
+	# Стенд стережёт ПРЕЖНИЙ штаб орды; простой штаб (ТЗ 21.11.2026) — qa_horde_simple
+	preload("res://scripts/perf_config.gd").horde_hq_simple = false
+	# Стенд стережёт колонну у брода и щупы штаба ArmyHQ; фронт орды (ТЗ 20.11.2026) — qa_horde_front
+	preload("res://scripts/perf_config.gd").horde_front = false
 	call_deferred("_run")
 	var t := get_tree().create_timer(900.0)
 	t.timeout.connect(func():

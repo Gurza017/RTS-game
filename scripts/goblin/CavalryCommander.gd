@@ -329,8 +329,16 @@ func _melee_exit(sid: int, r: Dictionary, men: Array, now: float) -> String:
 		return ""
 	# «Не стоять и не ковырять копейщиков в лоб»: хватает одного всадника,
 	# упёршегося в копья лицом, — отряд выходит и заходит с фланга
-	if spear_front >= 1 and now - float(r["since"]) > 1.0:
+	# ТЗ 21.11.2026 вечер (cav_fight_to_half): ввязались — рубятся до потери
+	# половины; «копья в лоб» больше не выводят отряд через секунду рубки
+	if spear_front >= 1 and now - float(r["since"]) > 1.0 and not _Opt.cav_fight_to_half:
 		return "копья в лоб"
+	# ТЗ 17.11.2026 (п. 5): рубка до конца — выхода по времени, малым потерям и
+	# «увязли» нет; половина отряда потеряна — отход и удар с другого вектора
+	if _Opt.boar_fight_on:
+		if int(r["men0"]) > 0 and float(int(r["men0"]) - alive) >= float(int(r["men0"])) * FINAL_LOSS_FRAC:
+			return "потери"
+		return ""
 	if int(r["men0"]) > 0 and float(int(r["men0"]) - alive) >= float(int(r["men0"])) * LOSS_FRAC:
 		return "потери"
 	if float(stuck) >= float(alive) * STUCK_FRAC and now - float(r["since"]) > 1.5:
@@ -410,6 +418,7 @@ func _go_withdraw(sid: int, r: Dictionary, men: Array, cen: Vector3, now: float)
 	_to_state(r, ST_WITHDRAW, now)
 	_move_squad(men, cen, r["point"], now, true)
 
+var contact_kept: int = 0
 ## Весь отряд — в точку, СОХРАНЯЯ взаимное расположение (кулак, а не нитка)
 func _move_squad(men: Array, cen: Vector3, p: Vector3, now: float, withdraw: bool) -> void:
 	var until_ms: int = int((now + WITHDRAW_SEC) * 1000.0) if withdraw else 0
@@ -419,12 +428,20 @@ func _move_squad(men: Array, cen: Vector3, p: Vector3, now: float, withdraw: boo
 		var u := m as Unit
 		if u.is_dead() or u.garrisoned:
 			continue
+		# Всадник в чужих телах на точку разгона не выйдет (сквозь строй не
+		# проходит никто) — «бег на месте» без ударов (масс-прогоны 15.11.2026:
+		# 65-73 эпизода на прогон). Он рубится дальше, уходят свободные
+		if _Opt.cav_contact_fights and u.attack_target != null and is_instance_valid(u.attack_target) \
+				and u._find_nearest_enemy_in_range(Unit.LOCK_BLOCKER_RANGE, "cav_contact") != null:
+			contact_kept += 1
+			continue
 		var off: Vector3 = u.global_position - cen
 		off.y = 0.0
 		u.set("_cav_withdraw_until_ms", 0)
 		u.no_charge_until_ms = 0          # волна кончилась — разгон снова свой
 		u.set_attack_target(null)
 		u.command_move(GameManager.land_target(p + off.limit_length(6.0)), false, Vector3.ZERO, false, false, true)
+		u.plow_order = true               # отход сквозь чужую пехоту — расталкивая
 		u.set("_cav_withdraw_until_ms", until_ms)
 
 ## Рабочий в TRAMPLE_R от всадника — затоптан (ТЗ: «рабочих на пути в 1 метре

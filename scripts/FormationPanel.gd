@@ -24,15 +24,16 @@ const C_ON := Color(0.98, 0.80, 0.30)
 const C_DOT := Color(0.82, 0.86, 0.92)
 const C_KEY := Color(0.95, 0.85, 0.55)
 ## Цвет авангарда по SelectionManager.formation_front: копейщики, мечники, лучники
-const FRONT_COLORS := [Color(0.45, 0.70, 1.0), Color(0.86, 0.45, 0.95), Color(0.45, 0.90, 0.45)]
-const FRONT_NAMES := ["копейщики", "мечники", "лучники"]
+const FRONT_COLORS := [Color(0.45, 0.70, 1.0), Color(0.86, 0.45, 0.95), Color(0.45, 0.90, 0.45),
+	Color(0.45, 0.70, 1.0), Color(0.95, 0.60, 0.30), Color(0.98, 0.85, 0.35)]
+const FRONT_NAMES := ["копейщики", "мечники", "лучники", "глубокая фаланга", "таранный кулак", "конница на флангах"]
 ## ПОДПИСИ (ТЗ 12.10.2026): короче, вдвое мельче системной подсказки и
 ## аккуратно НАД окошком, а не у курсора (системный tooltip_text рисовался
 ## крупно и налезал на поле)
 const TIPS := [
 	"1 - Широкий фронт",
 	"2 - Глубокий фронт",
-	"3 - Смена юнитов в авангарде",
+	"3 - Расстановка войск (6 вариантов по кругу)",
 ]
 const TIP_FONT := 10
 const TIP_GAP := 3.0
@@ -56,6 +57,19 @@ func _process(_delta: float) -> void:
 	var sm = _sm()
 	if sm == null:
 		return
+	# ТЗ 22.11.2026, п. Б7 (ручка form_panel_hide_workers): выделены только
+	# рабочие — окошко строя не нужно (рабочие строем не ходят), прячем
+	if _OptFP.form_panel_hide_workers:
+		_vis_t -= _delta
+		if _vis_t <= 0.0:
+			_vis_t = 0.15
+			var want: bool = not _only_workers(sm.selected_units)
+			if want != visible:
+				visible = want
+				if not want and _tip != null and is_instance_valid(_tip):
+					_tip.visible = false
+	elif not visible:
+		visible = true
 	if _press_left > 0.0:
 		_press_left -= _delta
 		if _press_left <= 0.0:
@@ -65,6 +79,25 @@ func _process(_delta: float) -> void:
 	if key != _last_key:
 		_last_key = key
 		queue_redraw()
+
+const _OptFP := preload("res://scripts/perf_config.gd")
+var _vis_t: float = 0.0
+
+## Выделение не пусто и в нём только рабочие (смотрим не больше 64 первых:
+## смешанное выделение армии с рабочими раскрывается отрядами вперёд)
+static func _only_workers(sel: Array) -> bool:
+	if sel.is_empty():
+		return false
+	var n: int = 0
+	for u in sel:
+		if u == null or not is_instance_valid(u):
+			continue
+		if not (u is Worker):
+			return false
+		n += 1
+		if n >= 64:
+			break
+	return n > 0
 
 func _cell_rect(i: int) -> Rect2:
 	var cw: float = (size.x - PAD * 2.0 - GAP * float(CELLS - 1)) / float(CELLS)

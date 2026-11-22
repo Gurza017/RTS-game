@@ -74,9 +74,9 @@ static var TOOLTIPS: Dictionary = {
 		"display_name": "Копейщик",
 		"role": "Строевая пехота",
 		"skills": "Держать строй, Фаланга (кузница)",
-		"special": "Натиск фаланги (сомкнутый удар копьями)",
+		"special": "Натиск фаланги (серия тяжёлых ударов копьями)",
 		"icon": "res://assets/factions/humans/icons/units/Lancer.png",
-		"description": "Основа строя. Могут строиться в фалангу и делать стену копий. Эффективен против конницы и крупных целей (троллей, гоблинов). Сдерживающий мясной щит.",
+		"description": "Основа строя. Могут строиться в фалангу. Эффективен против конницы и крупных целей, сдерживающий мясной щит.",
 		# дальности и темпа удара нет намеренно — отладочные числа, не сведения для игрока
 		"visible_stats": [
 			{"key": "hp"}, {"key": "attack"}, {"key": "armor"},
@@ -90,7 +90,7 @@ static var TOOLTIPS: Dictionary = {
 		"skills": "Стена щитов",
 		"special": "Яростная атака (серия стремительных ударов)",
 		"icon": "res://assets/factions/humans/icons/units/Warrior.png",
-		"description": "Штурмовая пехота. Строится в стену щитов. Эффективен для быстрых атак с флангов, отлично режет копейщиков и стрелков.",
+		"description": "Штурмовая пехота. Может строить стену щитов. Эффективен для быстрых атак с флангов. Отлично уничтожает копейщиков и стрелков.",
 		# без дальности и темпа удара (как у копейщика)
 		"visible_stats": [
 			{"key": "hp"}, {"key": "attack"}, {"key": "armor"},
@@ -104,7 +104,7 @@ static var TOOLTIPS: Dictionary = {
 		"skills": "Стрельба из укрытия, Залповый огонь (кузница)",
 		"special": "Снайперский выстрел",
 		"icon": "res://assets/factions/humans/icons/units/Archer.png",
-		"description": "Дальнобойный юнит. Может стрелять залпом по скоплениям врагов. Способен занимать башни, крепости и бараки для стрельбы с укрытия (+дальность и урон).",
+		"description": "Дальнобойный юнит. Может стрелять залпом по скоплениям врагов. Способен занимать башни, крепости и бараки для стрельбы с укрытия. Получает плюс к дальности и к урону.",
 		"visible_stats": [
 			{"key": "hp"}, {"key": "attack"}, {"key": "armor"},
 			{"key": "move_speed"},
@@ -130,10 +130,10 @@ static var TOOLTIPS: Dictionary = {
 	"swordsman": {
 		"display_name": "Двуручник",
 		"role": "Ударная пехота",
-		"skills": "Широкий взмах (до трёх врагов), отброс строя",
-		"special": "Каждый третий взмах — мощный",
+		"skills": "Удар задевает цель и рядом стоящего (35 % урона от цели), отброс строя",
+		"special": "Каждый третий взмах — мощный удар",
 		"icon": "res://assets/factions/humans/units/new units/Swordsman/Swordsman Avatar/Swordsman_Avatar_1.png",
-		"description": "Тяжёлая пехота с двуручным мечом. Рубит сразу нескольких врагов и отбрасывает их строй. Медленнее мечника в беге, но держит удар как туша.",
+		"description": "Штурмовая пехота с двуручным мечом. Идеально для внезапного удара. Уязвим от дальнобойного оружия.",
 		"visible_stats": [
 			{"key": "hp"}, {"key": "attack"}, {"key": "armor"},
 			{"key": "move_speed"},
@@ -146,7 +146,7 @@ static var TOOLTIPS: Dictionary = {
 		"skills": "Разгон и таран, затаптывание первого ряда",
 		"special": "Охота на стрелков и мечников",
 		"icon": "res://assets/factions/humans/units/new units/Horseman/Horseman Avatar/Horseman_Avatar_01.png",
-		"description": "Тяжёлая ударная конница. С разгона проламывает первый ряд и отбрасывает второй. Лучше не бросать в лоб на копья фаланги.",
+		"description": "Тяжёлая ударная конница. Мощный, быстрый юнит. Неэффективен против копий.",
 		"visible_stats": [
 			{"key": "hp"}, {"key": "attack"}, {"key": "armor"},
 			{"key": "move_speed"},
@@ -159,7 +159,7 @@ static var TOOLTIPS: Dictionary = {
 		"skills": "Навесной бросок ядра, урон по площади",
 		"special": "Урон по постройкам ×4",
 		"icon": "res://assets/factions/humans/units/new units/Catapult/Catapult Avatar/Cataput_Avatar_01.png",
-		"description": "Осадное орудие. Бросает каменные ядра на 34 м: ядро бьёт по площади и крушит постройки. Медленное и беззащитное вблизи — держите за строем.",
+		"description": "Осадное орудие, эффективно против построек и стрельбе по площади.",
 		"visible_stats": [
 			{"key": "hp"}, {"key": "attack"}, {"key": "armor"},
 			{"key": "move_speed"},
@@ -172,7 +172,7 @@ static var TOOLTIPS: Dictionary = {
 		"skills": "Добыча, стройка, ремонт",
 		"special": "Укрытие в замке по тревоге",
 		"icon": "res://assets/factions/humans/icons/units/Avatars_25.png",
-		"description": "Добывает ресурсы и строит здания. Безоружен — держите его подальше от боя.",
+		"description": "Добывает ресурсы и строит здания.",
 		# Ни "attack", ни "armor": этих параметров у рабочего нет по смыслу
 		"visible_stats": [
 			{"key": "hp"}, {"key": "carry_speed"}, {"key": "gather"},

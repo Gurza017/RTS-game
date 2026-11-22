@@ -81,9 +81,10 @@ class Bucket:
 	## Полная запись: положение, равномерный масштаб, фаза и цикл колыхания.
 	## Поворота нет вовсе — квад доворачивает к камере шейдер
 	func write(idx: int, pos: Vector3, scale: float, phase01: float,
-			cycle01: float) -> void:
+			cycle01: float, mirror: bool = false) -> void:
 		var o: int = idx * STRIDE
-		buf[o]      = scale
+		# Знак оси X — зеркало рисунка (veg_multimesh: v_flip); длина оси — масштаб
+		buf[o]      = -scale if mirror else scale
 		buf[o + 1]  = 0.0
 		buf[o + 2]  = 0.0
 		buf[o + 3]  = pos.x
@@ -255,7 +256,7 @@ func _get_or_make(tex: Texture2D, frames: int, aspect: float,
 ## Квад центрируется на половине высоты сам. Возвращает слот (или null, если
 ## рисовать нечего)
 func plant(tex: Texture2D, base: Vector3, height: float, world_root: Node3D,
-		phase01: float = -1.0, cycle01: float = -1.0) -> Slot:
+		phase01: float = -1.0, cycle01: float = -1.0, mirror: bool = false) -> Slot:
 	if tex == null or world_root == null or height <= 0.0:
 		return null
 	var frames: int = _BB.frame_count(tex)
@@ -273,7 +274,7 @@ func plant(tex: Texture2D, base: Vector3, height: float, world_root: Node3D,
 	s.phase01 = randf() if phase01 < 0.0 else phase01
 	s.cycle01 = randf() if cycle01 < 0.0 else cycle01
 	s.pos = Vector3(base.x, base.y + height * 0.5, base.z)
-	b.write(s.index, s.pos, s.scale, s.phase01, s.cycle01)
+	b.write(s.index, s.pos, s.scale, s.phase01, s.cycle01, mirror)
 	_dirty_any = true
 	return s
 

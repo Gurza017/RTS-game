@@ -146,10 +146,29 @@ func _ab_menu() -> void:
 	if tabs != null:
 		for i in range(tabs.get_tab_count()):
 			names.append(tabs.get_tab_title(i))
-	verdict("B2 три верхние вкладки: Партия / Звук / Графика", names == ["Партия", "Звук", "Графика"], str(names))
+	verdict("B2 три верхние вкладки: Игра / Звук / Графика", names == ["Игра", "Звук", "Графика"], str(names))
 	var scrolls: Array = []
 	_collect(win, "ScrollContainer", scrolls)
-	verdict("B3 прокрутки в окне нет", scrolls.is_empty(), "ScrollContainer: %d" % scrolls.size())
+	# РАЗВОРОТ (ТЗ 18.11.2026, пятое письмо): вкладка «Игра» длиннее экрана —
+	# содержимое крутится, а «Назад» обязана быть на экране на ЛЮБОЙ вкладке
+	# РАЗВОРОТ РАЗВОРОТА (письмо 10 того же дня): прокрутки нет вовсе, вкладки
+	# уплотняются, пока окно с «Назад» не встанет в экран
+	verdict("B3 прокрутки в настройках нет", scrolls.size() == 0, "ScrollContainer: %d, ступень плотности %d" % [scrolls.size(), int(win.get("density_level"))])
+	var back := _find(win, "SettingsBack") as Control
+	var vh: float = get_viewport().get_visible_rect().size.y
+	var back_ok: bool = back != null and tabs != null
+	var back_log: Array = []
+	if back_ok:
+		for ti in range(tabs.get_tab_count()):
+			tabs.current_tab = ti
+			await frames(4)
+			var br: Rect2 = back.get_global_rect()
+			back_log.append("%s: %.0f…%.0f" % [tabs.get_tab_title(ti), br.position.y, br.end.y])
+			if not back.is_visible_in_tree() or br.position.y < 0.0 or br.end.y > vh:
+				back_ok = false
+		tabs.current_tab = 0
+		await frames(2)
+	verdict("B3б «Назад» на экране на каждой вкладке (высота окна %.0f)" % vh, back_ok, str(back_log))
 	var all_fit := true
 	var info := ""
 	for i in range(tabs.get_tab_count()):
@@ -162,7 +181,9 @@ func _ab_menu() -> void:
 	verdict("B4 окно целиком в экране %s на каждой вкладке" % str(_vp().size), all_fit, info)
 	var two_col := true
 	for g in tabs.get_children():
-		if not (g is GridContainer and (g as GridContainer).columns == 2):
+		# Вкладка — прокрутка, сетка внутри неё (ТЗ 18.11.2026)
+		var gg: Node = g.get_child(0) if g is MarginContainer and g.get_child_count() > 0 else g
+		if not (gg is GridContainer and (gg as GridContainer).columns == 2):
 			two_col = false
 	verdict("B5 содержимое вкладок — две колонки (название | переключатель)", two_col)
 	var game_tab := tabs.get_child(0)

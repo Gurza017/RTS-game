@@ -18,6 +18,7 @@ extends Node
 ## Запуск: godot --headless --path . res://qa_boar_rider_charge/Test.tscn
 
 const _UStats := preload("res://scripts/unit_stats_config.gd")
+const _Opt := preload("res://scripts/perf_config.gd")
 const RIDER := "res://scenes/units/GoblinPigRider.tscn"
 const WARRIOR := "res://scenes/units/Warrior.tscn"
 const SPEAR := "res://scenes/units/Spearman.tscn"
@@ -114,8 +115,10 @@ func _check_config() -> void:
 	var runup: float = _UStats.stat("goblin_rider", "charge_min_runup", 0.0)
 	var rng: float = _UStats.stat("goblin_rider", "charge_range", 0.0)
 	var reach: float = _UStats.stat("goblin_rider", "attack_range", 0.0)
-	verdict("A1 разгон засчитывается только после 10+ м", runup >= 10.0 - 1e-6,
-		"charge_min_runup %.1f" % runup)
+	# РАЗВОРОТ (ТЗ 18.11.2026): окно разгона 6 м — проверяем свойство, а не число:
+	# пробег положителен и умещается в окно между рубежом разгона и касанием
+	verdict("A1 разгон засчитывается только после пробега, и пробег умещается в окно разгона",
+		runup >= 2.0 and runup <= rng - reach + 1e-6, "charge_min_runup %.1f, окно %.1f" % [runup, rng - reach])
 	# Разгон начинается за charge_range и кончается касанием на attack_range:
 	# набрать 10 м можно только если между ними эти метры вообще есть
 	verdict("A2 дистанция начала разгона вмещает нужный пробег",
@@ -219,6 +222,13 @@ func _check_rows() -> void:
 		pos0[u] = (u as Unit).global_position
 	var rider := _spawn(RIDER, Constants.FACTION_GOBLIN, p0 + Vector3(0.0, 0.0, -(rng + 12.0)))
 	await pframes(4)
+	# ЖРЕБИЙ ЗАТАПТЫВАНИЯ — ОБЩИЙ НАКОПИТЕЛЬ (Unit._tr_side_acc, static): доля
+	# trample_side_kill (6 %) гибнет у траектории детерминированно, каждый ~17-й
+	# сбитый, считая ВСЕ прежние тараны процесса. Блоки A и B доводили
+	# накопитель до порога, и «под копыта» попадал сосед именно в этом ударе —
+	# C1 краснел «погибло 2» (бисекция 18.11.2026: knob=cav_trample_fall:0 —
+	# зелёный). Один удар меряет удар острия, а не жребий: накопитель в ноль
+	Unit._tr_side_acc = 0.0
 	# Цель — середина первой шеренги: удар приходит строго вдоль рядов
 	rider.command_attack(men[1], true, true, true)
 	var impacted := false
@@ -261,9 +271,22 @@ func _check_rows() -> void:
 	print("  погибли по рядам %s, лежат %s, ранены %s" % [str(dead_r), str(down_r), str(hurt_r)])
 	verdict("C1 первая ячейка: ровно %d погиб на месте" % kill_n, dead_r[0] == kill_n,
 		"в первом ряду погибло %d" % dead_r[0])
-	verdict("C2 второй ряд: живы, сбиты с ног и ранены (не погиб никто)",
-		dead_r[1] == 0 and down_r[1] >= COLS - 1 and hurt_r[1] >= COLS - 1,
-		"лежат %d из %d, ранены %d" % [down_r[1], COLS, hurt_r[1]])
+	# Разворот 16.11.2026 (cav_contact_charge): площадного удара по рядам нет —
+	# урон и падение получает только тот, в кого въехал конь, в такт касания
+	var contact_on: bool = _Opt.cav_contact_charge
+	# Разворот 16.11.2026, письма 11-12 (cav_fly_through + cav_trample_fall): всадник
+	# влетает насквозь — на оси коня бьёт и второй ряд, стоящие у траектории падают
+	var fly_on: bool = contact_on and _Opt.cav_fly_through and _Opt.cav_trample_fall
+	if fly_on:
+		verdict("C2 второй ряд: на оси коня убит не больше одного, площадного урона нет (раненых ≤ 1)",
+			dead_r[1] <= 1 and hurt_r[1] <= 1, "погибло %d, лежат %d из %d, ранены %d" % [dead_r[1], down_r[1], COLS, hurt_r[1]])
+	elif contact_on:
+		verdict("C2 второй ряд в миг удара цел: площадного урона нет (погибших 0, раненых ≤ 1)",
+			dead_r[1] == 0 and hurt_r[1] <= 1, "лежат %d из %d, ранены %d" % [down_r[1], COLS, hurt_r[1]])
+	else:
+		verdict("C2 второй ряд: живы, сбиты с ног и ранены (не погиб никто)",
+			dead_r[1] == 0 and down_r[1] >= COLS - 1 and hurt_r[1] >= COLS - 1,
+			"лежат %d из %d, ранены %d" % [down_r[1], COLS, hurt_r[1]])
 	# Доля второго ряда: через броню, поэтому «около 30 %» — коридор
 	var lost2: Array = []
 	for i in range(COLS, COLS * 2):
@@ -276,10 +299,14 @@ func _check_rows() -> void:
 		lost2.sort()
 		lost_mid = float(lost2[lost2.size() / 2])
 	verdict("C3 второй ряд потерял около %.0f %% запаса (через броню)" % (frac2 * 100.0),
-		lost_mid > frac2 * 0.4 and lost_mid <= frac2 + 0.02,
+		(lost_mid <= frac2 + 0.02) if contact_on else (lost_mid > frac2 * 0.4 and lost_mid <= frac2 + 0.02),
 		"медиана потерь %.0f %%" % (lost_mid * 100.0))
-	verdict("C4 третий ряд: не погиб и не упал", dead_r[2] == 0 and down_r[2] == 0,
-		"погибло %d, лежат %d" % [dead_r[2], down_r[2]])
+	if fly_on:
+		verdict("C4 третий ряд: никто не погиб (сбитые у траектории лежат и встанут)", dead_r[2] == 0,
+			"погибло %d, лежат %d" % [dead_r[2], down_r[2]])
+	else:
+		verdict("C4 третий ряд: не погиб и не упал", dead_r[2] == 0 and down_r[2] == 0,
+			"погибло %d, лежат %d" % [dead_r[2], down_r[2]])
 	# Плавный толчок третьего ряда — смещение назад за время разлёта
 	await pframes(int(Unit.FLING_SEC * 60.0) + 10)
 	# ТЗ 11.11.2026: всадник после удара едет прорывом сквозь третий ряд —
@@ -371,9 +398,16 @@ func _check_counter() -> void:
 			down += 1
 		if (u as Unit).global_position.distance_to(pos0[u]) > 0.3:
 			moved += 1
-	verdict("D2 чардж погашен целиком: никто не погиб, не упал и не отлетел",
-		dead == 0 and down == 0 and moved == 0,
-		"погибло %d, лежат %d, сдвинуто %d" % [dead, down, moved])
+	if _Opt.spear_mutual and _Opt.spear_brace:
+		# Разворот 16.11.2026, письмо 11: «живой таран» — фронт прогибается под
+		# конём (соседи пятятся), один копейщик может быть убит или сбит; строй цел
+		verdict("D2 взаимный удар: фронт прогнулся (сдвинуто ≥ 1), убит или сбит не больше одного, строй цел",
+			dead + down <= 1 and moved >= 1 and moved <= men.size() - 2,
+			"погибло %d, лежат %d, сдвинуто %d из %d" % [dead, down, moved, men.size()])
+	else:
+		verdict("D2 чардж погашен целиком: никто не погиб, не упал и не отлетел",
+			dead == 0 and down == 0 and moved == 0,
+			"погибло %d, лежат %d, сдвинуто %d" % [dead, down, moved])
 	var alive_r: bool = is_instance_valid(rider) and not rider.is_dead()
 	verdict("D3 всадник остановлен стеной: погиб на копьях или помечен и ранен",
 		not alive_r or (rider._counter_hit_until_ms > rider.now_ms and rider.current_health < hp_r0),

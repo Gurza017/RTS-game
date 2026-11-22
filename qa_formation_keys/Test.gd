@@ -14,6 +14,8 @@ extends Node
 ## Запуск: godot --headless --path . res://qa_formation_keys/Test.tscn
 
 const _Formations := preload("res://scripts/Formations.gd")
+## ТЗ 20.11.2026 (п. 1, РАЗВОРОТ 18.11): с ручкой form_preset_keep_mode [3] не трогает [1]/[2]
+const _OptFK := preload("res://scripts/perf_config.gd")
 
 var main = null
 var _pass: int = 0
@@ -212,15 +214,61 @@ func _run() -> void:
 	verdict("C5 порядок: лучники, копейщики, мечники, монахи",
 		_echelon_order(plan_c, facing) == ["archer", "spearman", "warrior", "monk"], str(_echelon_order(plan_c, facing)))
 	_key(KEY_3)
-	verdict("C5б третье [3] — снова копейщики впереди (круг замкнулся)",
-		sm.formation_front == 0 and _echelon_order(sm._layered_formation_slots(a2, b2, mixed), facing) == ["spearman", "archer", "warrior", "monk"])
+	# ТЗ 18.11.2026: расстановок шесть; четвёртая — «глубокая фаланга» (глубокий строй)
+	var keep_mode: bool = _OptFK.form_preset_keep_mode
+	if keep_mode:
+		verdict("C5б третье [3] — расстановка 4, геометрия [1] не тронута (form_preset_keep_mode)",
+			sm.formation_front == 3 and sm.formation_mode == sm.FORM_WIDE)
+	else:
+		verdict("C5б третье [3] — расстановка 4, глубокий строй",
+			sm.formation_front == 3 and sm.formation_mode == sm.FORM_DEEP)
+	for _k in range(3):
+		_key(KEY_3)
+	verdict("C5в шесть нажатий — круг замкнулся (копейщики впереди, широкий фронт)",
+		sm.formation_front == 0 and sm.formation_mode == sm.FORM_WIDE
+		and _echelon_order(sm._layered_formation_slots(a2, b2, mixed), facing) == ["spearman", "archer", "warrior", "monk"])
 	# Круг поверх коробочки
 	_key(KEY_2)
 	_key(KEY_3)
 	var plan_d: Dictionary = sm._layered_formation_slots(a2, b2, mixed)
-	verdict("C6 [3] действует и на коробочку (мечники впереди)",
-		sm.formation_mode == sm.FORM_DEEP and _front_type(plan_d, facing) == "warrior")
-	verdict("C6б в коробочке все получили место", (plan_d["slots"] as Array).size() == mixed.size())
+	# ТЗ 18.11.2026: расстановка несёт свою геометрию — «Щиты вперёд» широкая;
+	# ТЗ 20.11.2026 (form_preset_keep_mode): [2] остаётся [2]
+	if keep_mode:
+		verdict("C6 [3] после [2]: расстановка 2, мечники впереди, [2] не подменён на [1]",
+			sm.formation_front == 1 and sm.formation_mode == sm.FORM_DEEP and _front_type(plan_d, facing) == "warrior")
+	else:
+		verdict("C6 [3] после [2]: расстановка 2, мечники впереди, фронт её собственный",
+			sm.formation_front == 1 and sm.formation_mode == sm.FORM_WIDE and _front_type(plan_d, facing) == "warrior")
+	verdict("C6б все получили место", (plan_d["slots"] as Array).size() == mixed.size())
+	# Расстановка 6: два отряда всадников расходятся крыльями по краям фронта
+	var cav_a: Array = _squad("horseman", p0 + Vector3(40.0, 0.0, 60.0), 6)
+	var cav_b: Array = _squad("horseman", p0 + Vector3(50.0, 0.0, 60.0), 6)
+	await pframes(3)
+	var with_cav: Array = mixed.duplicate()
+	with_cav.append_array(cav_a)
+	with_cav.append_array(cav_b)
+	sm.selected_units = with_cav.duplicate()
+	sm.formation_front = 5
+	sm.formation_mode = sm.FORM_WIDE
+	var plan_f: Dictionary = sm._layered_formation_slots(a2, b2, with_cav)
+	var ld: Vector3 = (b2 - a2).normalized()
+	var left_n := 0
+	var right_n := 0
+	var inside_n := 0
+	for i in range((plan_f["flat"] as Array).size()):
+		if (plan_f["flat"][i] as Unit).stat_id != "horseman":
+			continue
+		var along: float = ((plan_f["slots"][i] as Vector3) - a2).dot(ld)
+		if along < 0.0:
+			left_n += 1
+		elif along > (b2 - a2).length():
+			right_n += 1
+		else:
+			inside_n += 1
+	verdict("C7 «Конница на флангах»: всадники двумя крыльями за краями фронта, место у всех",
+		left_n == 6 and right_n == 6 and inside_n == 0 and (plan_f["slots"] as Array).size() == with_cav.size(),
+		"слева %d, справа %d, внутри %d, мест %d из %d" % [left_n, right_n, inside_n, (plan_f["slots"] as Array).size(), with_cav.size()])
+	sm.selected_units = mixed.duplicate()
 	# ── СПРИНТ 19: коробочка — ВСЕМ эшелонам смешанного выделения ──────────
 	sm.formation_front = 0
 	sm.formation_mode = sm.FORM_WIDE

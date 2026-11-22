@@ -217,6 +217,14 @@ const STUCK_SHOW_FRAC := 0.5
 static var _idle_cut: float = -1.0
 static var _impact_tex: Texture2D = null
 static var _idle_tex: Texture2D = null
+
+## Листы ядра — под экраном загрузки, а не в миг первого выстрела (art_prewarm)
+static func prewarm() -> void:
+	_texture()
+	if _impact_tex == null and ResourceLoader.exists(_GSStone.CATAPULT_IMPACT_SHEET):
+		_impact_tex = load(_GSStone.CATAPULT_IMPACT_SHEET) as Texture2D
+	if _idle_tex == null and ResourceLoader.exists(_GSStone.CATAPULT_STONE_IDLE):
+		_idle_tex = load(_GSStone.CATAPULT_STONE_IDLE) as Texture2D
 static var _stuck: Array = []
 ## Стендам: показано расколов и оставлено камней
 static var impacts_shown: int = 0

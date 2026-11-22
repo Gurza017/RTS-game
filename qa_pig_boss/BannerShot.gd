@@ -15,6 +15,8 @@ var _size := Vector2i(1280, 720)
 var main = null
 
 func _ready() -> void:
+	# Свита босса рождается очередью (ТЗ 20.11.2026, boss_spawn_slice) — стенд читает состав сразу
+	load("res://scripts/perf_config.gd").boss_spawn_slice = false
 	call_deferred("_run")
 	get_tree().create_timer(240.0).timeout.connect(func():
 		print("  СТОРОЖ: зонд не завершился за 240 с")

@@ -206,7 +206,10 @@ func _create_pickaxe() -> void:
 #     застрявшая на выработанной жиле бригада — это просто мёртвая экономика.
 #
 # Куча опознаётся по номеру (ResourceNode.cluster_id, реестр в Main.res_clusters)
+## Поисков ресурса за партию — зонд qa_class_audit (одно целое)
+static var audit_finds: int = 0
 func _auto_find_resource(res_type: int) -> void:
+	audit_finds += 1
 	if res_type < 0:
 		state = State.IDLE
 		return
@@ -342,7 +345,40 @@ var shelter_task: Dictionary = {}
 ## не зовёт (GameManager.workers_rally). Прежде поход был обычным маршем:
 ## первый же удар всадника перебивал его ответом, и рабочий вставал драться.
 ## Снимает режим вход в замок (Castle._shelter_absorb) или новая работа
+## ── ПОЧИНКА ВСЕГО ПОВРЕЖДЁННОГО ПО ОЧЕРЕДИ (ТЗ 19.11.2026, п. 7) ─────────
+## Приказ «чинить» (SelectionManager._try_repair) взводит цепочку: починив
+## здание, рабочий сам идёт к ближайшему повреждённому своему (кроме
+## недостроя, руин и рудников), пока такие есть. Любой другой приказ
+## (ход, добыча, ферма, стройка) цепочку снимает — _shelter_off
+var repair_chain: bool = false
+const REPAIR_CHAIN_R := 160.0
+static var repair_chain_hops: int = 0   # стендам
+
+## Типы постройки здесь не называются: Building предзагружает Worker.tscn,
+## ссылка на Building/Mine замкнула бы цикл загрузки (рудник — has_room)
+func _next_damaged() -> Node3D:
+	var best: Node3D = null
+	var bd: float = REPAIR_CHAIN_R * REPAIR_CHAIN_R
+	var mp: Vector3 = global_position
+	for b in get_tree().get_nodes_in_group(Constants.building_group(faction)):
+		if b == null or not is_instance_valid(b) or not (b is Node3D):
+			continue
+		var bb := b as Node3D
+		if not bb.has_method("needs_repair") or bb.has_method("has_room") \
+				or bb.is_in_group("construction_sites") or bb.is_in_group("ruins"):
+			continue
+		if bb.has_method("is_dead") and bool(bb.call("is_dead")):
+			continue
+		if not bool(bb.call("needs_repair")):
+			continue
+		var d: float = (bb.global_position - mp).length_squared()
+		if d < bd:
+			bd = d
+			best = bb
+	return best
+
 func _shelter_off() -> void:
+	repair_chain = false
 	shelter_host = null
 	if retreating:
 		end_retreat(true)
@@ -1342,6 +1378,13 @@ func _process_sheep(delta: float) -> void:
 func on_construction_finished(stand: Vector3 = Vector3.INF) -> void:
 	build_target = null
 	state = State.IDLE
+	# ── ДОСТРОИЛИ — ПРИКАЗ ИГРОКА ИСПОЛНЕН (лог .exe 14.11.2026) ────────────
+	# Замок хода от приказа «строить» доживал до выхода из-за рисунка, и шаг
+	# в сторону (command_move без player_order) зонд считал перехватом приказа:
+	# 10 «internal_move_over_move» у рабочих в один кадр. Приказ кончился
+	# здесь, а не на выходе
+	if _PerfW.build_done_clears_lock:
+		_move_lock = 0.0
 	if _advance_build_queue():
 		return
 	if stand != Vector3.INF:
@@ -1358,11 +1401,22 @@ func on_construction_finished(stand: Vector3 = Vector3.INF) -> void:
 ## есть хоть одна недостроенная площадка. Достроенные другими и снесённые
 ## пропускаются. true — приказ отдан, false — очередь пуста
 func _advance_build_queue() -> bool:
+	var chain: bool = repair_chain
 	while not _build_queue.is_empty():
 		var nxt = _build_queue.pop_front()
-		if nxt != null and is_instance_valid(nxt) and nxt.get("_done") != true:
+		if nxt != null and is_instance_valid(nxt) and nxt.get("_done") != true \
+				and not (chain and nxt.has_method("repair_done") and bool(nxt.call("repair_done"))):
 			command_build(nxt as Node3D, true)
+			repair_chain = chain
 			return true
+	if chain and _PerfW.repair_all:
+		var nb: Node3D = _next_damaged()
+		if nb != null:
+			repair_chain_hops += 1
+			command_build(nb, true)
+			repair_chain = true
+			return true
+	repair_chain = false
 	return false
 
 ## ДОПУСК ПРИХОДА НА СТРОЙКУ, сверх стены здания. Щедрый по той же причине,
@@ -1580,11 +1634,14 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 	# С грузом рабочий идёт медленнее (walk_speed_loaded из конфига)
 	# Ветка «груз и шаг» (bonus_walk_pct, ТЗ 24.09.2026): прежний bonus_speed
 	# сюда не доезжал вовсе — поле скорости рабочий переписывает каждый тик
-	var walk_k: float = 1.0 + GameManager.unit_bonus(faction, stat_id, "bonus_walk_pct")
-	# Ход С ГРУЗОМ — своя ветка (bonus_walk_loaded_pct, ТЗ 24.09.2026-2)
-	if state == State.RETURNING:
-		walk_k += GameManager.unit_bonus(faction, stat_id, "bonus_walk_loaded_pct")
-	move_speed = (walk_speed_loaded if state == State.RETURNING else walk_speed_empty) * walk_k
+	# Стоящему у жилы и у стены скорость не нужна (worker_lite): два поиска
+	# бонусов кузницы на тик — зря; её пересчитает первый же тик в пути
+	if not (_PerfW.worker_lite and (state == State.GATHERING or state == State.BUILDING)):
+		var walk_k: float = 1.0 + GameManager.unit_bonus(faction, stat_id, "bonus_walk_pct")
+		# Ход С ГРУЗОМ — своя ветка (bonus_walk_loaded_pct, ТЗ 24.09.2026-2)
+		if state == State.RETURNING:
+			walk_k += GameManager.unit_bonus(faction, stat_id, "bonus_walk_loaded_pct")
+		move_speed = (walk_speed_loaded if state == State.RETURNING else walk_speed_empty) * walk_k
 	var wt := _work_res_type()
 	if _axe:
 		_axe.visible = (state == State.GATHERING and wt == Constants.RESOURCE_WOOD)
@@ -1697,6 +1754,25 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 			_gather_timer = _cycle_time()
 			_wake_process()
 			return
+		# ── ЗАЖАТ В КУЧЕ ПО ДОРОГЕ К МЕСТУ (ТЗ 22.11.2026, п. Б3, worker_pile_stop) ─
+		# Место на кольце снаружи кучи, и внутрь её контура рабочий попадает,
+		# только когда идёт к месту СКВОЗЬ камни: шаг упирается в куски, выход
+		# из непроходимого отбрасывает его на 0.7 м назад, и он идёт снова —
+		# «трясётся в камнях» (зонд qa_idle/Jit, красные рабочие у (−130, 110)).
+		# Внутри контура полсекунды и инструмент достаёт — работает здесь
+		if _PerfW.worker_pile_stop and state == State.MOVING and gather_target != null 				and is_instance_valid(gather_target) and _in_work_reach() 				and gather_target.outward_push(global_position) != Vector3.ZERO:
+			_pile_t += delta
+			if _pile_t >= 0.5:
+				_pile_t = 0.0
+				pile_stops += 1
+				move_target = global_position
+				velocity      = Vector3.ZERO
+				state         = State.GATHERING
+				_gather_timer = _cycle_time()
+				_wake_process()
+				return
+		else:
+			_pile_t = 0.0
 		super.tick_physics(delta, prof, bm, bonus_ver)
 		# ── ЗАСТРЯЛ ПО ДОРОГЕ К СВОЕЙ ТОЧКЕ — БЕРЁМ ДРУГУЮ ─────────────────
 		# Первая ступень лечения застревания — выключить стволы (см.
@@ -2055,6 +2131,11 @@ func _play_work_sound(res_type: int) -> void:
 		_: return
 	AudioManager.play_3d(cat, global_position)
 
+const GATHER_NUDGE_SEC := 0.2
+var _pile_t: float = 0.0
+static var pile_stops: int = 0
+var _nudge_acc: float = 0.0
+
 func _process_gather(delta: float) -> void:
 	if gather_target == null or not is_instance_valid(gather_target) or gather_target.remaining <= 0.0:
 		var search_type := _gather_res_type
@@ -2066,6 +2147,18 @@ func _process_gather(delta: float) -> void:
 		_auto_find_resource(search_type)
 		return
 	velocity      = Vector3.ZERO
+	# ── ДОБОР И ВЫДАВЛИВАНИЕ — РАЗ В GATHER_NUDGE_SEC (worker_lite) ──────────
+	# Оба шага крошечные (SETTLE_SPEED), а каждый был поштучным _move_blocked
+	# (до 27 мкс) на КАЖДЫЙ тик стоящего с топором. Копим время и делаем один
+	# шаг за накопленное — тот же путь за секунду, впятеро реже
+	var nd: float = delta
+	var nudge: bool = true
+	if _PerfW.worker_lite:
+		_nudge_acc += delta
+		nudge = _nudge_acc >= GATHER_NUDGE_SEC
+		if nudge:
+			nd = _nudge_acc
+			_nudge_acc = 0.0
 	# ── ДОБОР ДО СВОЕЙ ТОЧКИ ПРЯМО ВО ВРЕМЯ РАБОТЫ ───────────────────────────
 	# Порог прихода намеренно широкий (SLOT_ARRIVE = 0.6 м): узкий круг
 	# рабочий в бригаде не достигает вовсе, его всё время подталкивают соседи.
@@ -2075,21 +2168,21 @@ func _process_gather(delta: float) -> void:
 	# Поэтому уже НА РАБОТЕ он тихо подбирается к своей точке. Скорость
 	# крошечная, движение незаметно глазом, зато через секунду топор ложится
 	# ровно на комель. Расталкиванию это не мешает: шаг меньше его поправки
-	if _gather_slot_valid:
+	if nudge and _gather_slot_valid:
 		var back := move_target - global_position
 		back.y = 0.0
 		var bd := back.length()
 		if bd > SLOT_SETTLE:
-			_move_blocked(back / bd * (SETTLE_SPEED * delta))
+			_move_blocked(back / bd * minf(SETTLE_SPEED * nd, bd - SLOT_SETTLE * 0.5))
 	# ── ВНУТРЬ НАВАЛА РАБОЧИЙ НЕ ЗАХОДИТ ────────────────────────────────────
 	# Приказ внутрь не выдаётся никогда: цель добычи у кучи — точка на ВНЕШНЕМ
 	# периметре (MineCluster.claim_slot). Но затолкать рабочего внутрь могут и
 	# чужие силы — расталкивание соседями, обход ствола, подошедшая бригада.
 	# Тогда он тихо выдавливается наружу тем же незаметным шагом, что и доводка
 	# до слота. Именно этот случай и выглядел как «залез в текстуру и дёргается»
-	var push := gather_target.outward_push(global_position)
+	var push: Vector3 = gather_target.outward_push(global_position) if nudge else Vector3.ZERO
 	if push != Vector3.ZERO:
-		_move_blocked(push * (SETTLE_SPEED * 2.0 * delta))
+		_move_blocked(push * (SETTLE_SPEED * 2.0 * nd))
 	_gather_timer -= delta
 	if _gather_timer <= 0.0:
 		if carrying_amount == 0.0:
@@ -2116,17 +2209,50 @@ func _process_gather(delta: float) -> void:
 		var drop_off := GameManager.get_nearest_dropoff(faction, global_position)
 		if drop_off:
 			move_target = _dest_point(drop_off)
+			_ret_drop = drop_off
+			_ret_pt = move_target
+			_ret_t = RET_REFRESH_SEC
 			state       = State.RETURNING
 		else:
 			_gather_timer = _cycle_time()
 
+## ── ЛЁГКАЯ ХОДКА К СКЛАДУ (ТЗ 19.11.2026, аудит классов) ─────────────────────
+## Зонд qa_class_audit cls=worker: гружёный рабочий стоил 57 мкс на тик против
+## 18 у идущего — ближайший склад и ворота (deposit_point_from) искались КАЖДЫЙ
+## тик (10 мкс), а шаг шёл поштучным _move_blocked (27 мкс) мимо пакетного шага
+## ядра. Под ручкой worker_lite склад и точка сдачи держатся на ходку и
+## освежаются раз в RET_REFRESH_SEC (снесли склад, построили ближе), шаг —
+## заявкой в ядро (_commit_step): вода, стволы, чужой строй — там же
+const RET_REFRESH_SEC := 1.0
+var _ret_drop: Node3D = null
+var _ret_pt: Vector3 = Vector3.INF
+var _ret_t: float = 0.0
+static var ret_lookups: int = 0
+
+func _ret_target(delta: float) -> Node3D:
+	if not _PerfW.worker_lite:
+		var d0 := GameManager.get_nearest_dropoff(faction, global_position)
+		if d0 != null:
+			_ret_pt = _dest_point(d0)
+		return d0
+	_ret_t -= delta
+	var raw = _ret_drop
+	if _ret_t <= 0.0 or raw == null or not is_instance_valid(raw) \
+			or (raw is Building and (raw as Building).is_dead()):
+		_ret_t = RET_REFRESH_SEC
+		ret_lookups += 1
+		_ret_drop = GameManager.get_nearest_dropoff(faction, global_position)
+		if _ret_drop != null:
+			_ret_pt = _dest_point(_ret_drop)
+	return _ret_drop
+
 func _process_return(delta: float) -> void:
-	var drop_off := GameManager.get_nearest_dropoff(faction, global_position)
+	var drop_off := _ret_target(delta)
 	if drop_off == null:
 		state = State.IDLE
 		return
 	# К ВОРОТАМ, А НЕ К ЦЕНТРУ (ТЗ 19.09.2026): центр — внутри фундамента
-	var dir := _dest_point(drop_off) - global_position
+	var dir := _ret_pt - global_position
 	dir.y   = 0
 	if _at_dest(drop_off):
 		velocity = Vector3.ZERO
@@ -2145,7 +2271,12 @@ func _process_return(delta: float) -> void:
 			# РАЗГРУЗКИ возвращался ровно в её середину — и топтался там вместе
 			# со всей бригадой. Именно этот цикл и выглядел как «рабочие залезли
 			# в текстуру золота и дёргаются в одной точке»
-			move_target = gather_target.claim_slot(self)
+			# ТЗ 22.11.2026, п. Б3 (worker_slot_near): место берётся заново —
+			# ближайшее свободное к складу. Прежнее место, выбранное с другой
+			# стороны кучи, вело рабочего прямиком сквозь камни: шаг упирался,
+			# выход из непроходимого отбрасывал его на 0.7 м, и так по кругу
+			# («трясутся в камнях», зонд qa_idle/Jit)
+			move_target = gather_target.claim_slot(self, _PerfW.worker_slot_near)
 			_gather_slot_valid = true
 			state       = State.MOVING
 		else:
@@ -2157,7 +2288,7 @@ func _process_return(delta: float) -> void:
 			_auto_find_resource(next_type)
 	else:
 		# Обход скал и на обратной дороге к складу (ТЗ 18.09.2026, п. 8)
-		var ndir: Vector3 = _nav_dir(global_position, _dest_point(drop_off), delta, dir.normalized())
+		var ndir: Vector3 = _nav_dir(global_position, _ret_pt, delta, dir.normalized())
 		_facing  = ndir
 		velocity = ndir * move_speed
 		# Тот же детектор, что и на пути к стройке: обратная дорога к складу
@@ -2166,4 +2297,8 @@ func _process_return(delta: float) -> void:
 		# ВОДА ПРОВЕРЯЕТСЯ И НА ОБРАТНОМ ПУТИ. Здесь стояла прямая интеграция
 		# без единой проверки: гружёный рабочий шёл к складу НАПРЯМУЮ ЧЕРЕЗ
 		# ОЗЕРО, хотя к ресурсу шёл в обход. _move_blocked ведёт его по берегу
-		_move_blocked(velocity * delta)
+		# (под worker_lite — пакетный шаг ядра: та же вода, те же стволы)
+		if _PerfW.worker_lite:
+			_commit_step(velocity * delta)
+		else:
+			_move_blocked(velocity * delta)

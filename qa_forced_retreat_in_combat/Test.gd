@@ -165,6 +165,8 @@ func _retreat_case(at: Vector3, with_spears: bool, am: bool = false) -> Dictiona
 		if sm._squad_cmd().is_attack_moving(int(sid)):
 			am_before += 1
 	sm.order_at_world(goal, false)
+	# Очередь раздачи клика (order_batch) — до конца: посты читаются ниже
+	sm.order_queue_flush()
 	sm.clear_selection()
 	var am_after := 0
 	for sid in sids:

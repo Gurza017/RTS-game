@@ -412,10 +412,27 @@ func _q_reset() -> void:
 	_q_slot.clear()
 	_q_at = 0
 
+## Бюджет раздачи — НА КАДР, а не на вызов (ТЗ 20.11.2026, ручка
+## home_guard_frame_budget): _drain_q зовут _order_spots / _fight / _order_home
+## на каждый отряд, и 13 отрядов тревоги давали 13 бюджетов подряд — 150-180
+## приказов и 25 мс в одном кадре (16 тяжёлых кадров партии 19.11)
+var _q_frame: int = -1
+var _q_spent: int = 0
+
 func _drain_q() -> void:
 	if _q_at >= _q.size():
 		return
-	var deadline: int = Time.get_ticks_usec() + ORDER_BUDGET_USEC
+	var t_in: int = Time.get_ticks_usec()
+	var allow: int = ORDER_BUDGET_USEC
+	if _OptSys.home_guard_frame_budget:
+		var f: int = Engine.get_process_frames()
+		if f != _q_frame:
+			_q_frame = f
+			_q_spent = 0
+		allow = ORDER_BUDGET_USEC - _q_spent
+		if allow <= 0:
+			return
+	var deadline: int = t_in + allow
 	var n := 0
 	while _q_at < _q.size():
 		var e: Array = _q[_q_at]
@@ -436,6 +453,7 @@ func _drain_q() -> void:
 		n += 1
 		if n % 4 == 0 and Time.get_ticks_usec() >= deadline:
 			break
+	_q_spent += Time.get_ticks_usec() - t_in
 	if _q_at >= _q.size():
 		_q.clear()
 		_q_slot.clear()

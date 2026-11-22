@@ -60,6 +60,9 @@ uniform float ground_depth = 1.0;
 // спринта 15: «усилить красный оттенок при получении урона»). Ставит
 // FarUnitRenderer.Bucket.set_flash при регистрации
 uniform vec3 flash_color = vec3(1.0);
+// Золото повышения ранга (ТЗ 16.11.2026): сила в том же COLOR.b, но со
+// сдвигом +2 (ядро, ArmyCore.GoldBase) — по нему цвет берётся отсюда
+uniform vec3 gold_color = vec3(1.0, 0.80, 0.16);
 
 // ── БОЕЦ ВСЕГДА ВЫШЕ ТРАВЫ, КАМНЕЙ, ДЕКОРА И ПЕПЕЛИЩА (спринт 15) ─────────
 // Честной сортировки по точке на земле хватает почти везде, но не на НИЧЬЕЙ:
@@ -372,7 +375,13 @@ void fragment() {
 		// ПОСЛЕДНЕЙ и поверх всего: это засветка попадания, а не состояние
 		// бойца, и на тяжелораненом она обязана быть такой же яркой, как на
 		// целом. Гасит её сам боец, за HIT_FLASH_SEC (см. Unit.tick_visual)
-		ALBEDO = mix(rgb, flash_color, COLOR.b);
+		if (COLOR.b > 1.5) {
+			float gk = clamp(COLOR.b - 2.0, 0.0, 1.0);
+			// Подмес золота плюс прибавка яркости: тёмный доспех тоже светится
+			ALBEDO = mix(rgb, gold_color, gk) + gold_color * (0.2 * gk);
+		} else {
+			ALBEDO = mix(rgb, flash_color, COLOR.b);
+		}
 		ALPHA = col.a;
 		// Scissor: спрайт пишет глубину — в плотном строю нет мерцания сортировки
 		ALPHA_SCISSOR_THRESHOLD = alpha_scissor;

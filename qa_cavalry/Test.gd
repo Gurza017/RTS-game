@@ -647,6 +647,11 @@ func _f_charge() -> void:
 		sp_moved < kick * 0.5 and sp_lost < spear_max(spear, sp_hp0) * frac * 0.8,
 		"копейщика сдвинуло на %.2f м (разлёт %.1f), снято %.1f HP"
 			% [sp_moved, kick, sp_lost])
+	# Разворот 16.11.2026, письмо 11 (spear_mutual): контрудар — рана
+	# perf_config.spear_counter_wound запаса (или гибель по накопителю отряда)
+	var _po = load("res://scripts/perf_config.gd")
+	if _po.spear_mutual and _po.spear_brace:
+		back = _po.spear_counter_wound
 	verdict("F8 всадник получил контрудар от стенки копий",
 		rd_lost >= rd_hp0 * back * 0.8,
 		"всадник потерял %.1f HP при заказанных %.0f%% от %.1f"

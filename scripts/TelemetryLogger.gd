@@ -57,6 +57,335 @@ func _ready() -> void:
 	_Opt.tick_reset()
 	_Opt.vis_reset()
 	_prev = _counters()
+	# Только настоящая партия: стенды меряют своими окнами, лишние счётчики им шум
+	if _Opt.telemetry_deep and write_file:
+		_deep_start()
+
+# ═════════════════════════════════════════════════════════════════════════════
+# ГЛУБОКАЯ ТЕЛЕМЕТРИЯ (аудит .exe 16.11.2026, ручка telemetry_deep)
+# ═════════════════════════════════════════════════════════════════════════════
+## Лог партии 16.11: кадр 30 мс = тик армии 11 + картинка 3.3 + 16 мс «где-то
+## ещё», и разложить эти 16 мс было нечем; scans_per_sec писал 0.0 (счётчик
+## считает только под scan_meter), приказов по источникам в .exe не было вовсе.
+## Теперь в каждом образце:
+##   sec    — секции кадра стенными часами (как в qa_frame_split): phys (все
+##            физшаги кадра), proc (все _process), post (отложенные вызовы,
+##            отрисовка, swap), rcpu/rgpu (замер движка), draws;
+##   sys    — подсистемы sys_meter, мс на кадр (верхние DEEP_TOP);
+##   orders — приказы по «источник|род» в секунду (cmd_meter), orders_per_sec;
+##   scans  — сканы сетки по месту вызова в секунду (scan_meter);
+##   tgt    — смены цели по родам: [взял, сменил, бросил, качнулся].
+## Счётчики perf_config здесь НЕ сбрасываются (их сбрасывают зонды своими
+## окнами) — образец берёт разность с прошлым снимком; после чужого сброса
+## разность считается от нуля
+const DEEP_TOP := 30
+var _deep := false
+var _dp: Dictionary = {}
+var _sec_acc: Dictionary = {}
+var _t_phys0: int = 0
+var _t_proc0: int = 0
+var _t_proc1: int = 0
+var _vp_rid: RID
+
+class _Edge extends Node:
+	var tl = null
+	var last := false
+	func _process(_d: float) -> void:
+		tl._edge_proc(last)
+	func _physics_process(_d: float) -> void:
+		if not last:
+			tl._edge_phys()
+		else:
+			tl._edge_phys_end()
+
+func _deep_start() -> void:
+	_deep = true
+	_Opt.sys_meter = true
+	_Opt.cmd_meter = true
+	_Opt.scan_meter = true
+	var first := _Edge.new()
+	first.tl = self
+	first.process_priority = -1000000
+	first.process_physics_priority = -1000000
+	add_child(first)
+	var last := _Edge.new()
+	last.tl = self
+	last.last = true
+	last.process_priority = 1000000
+	# Метка ПОСЛЕ последнего физузла (ТЗ 20.11.2026): «физика» шла от первого
+	# физузла до первого _process и на 4 мс расходилась с gm_physics — теперь
+	# делится на «узлы» (physcb) и «после узлов» (сервер физики, удаление узлов,
+	# отложенные вызовы, уведомления трансформов)
+	last.process_physics_priority = 1000000
+	add_child(last)
+	_vp_rid = get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(_vp_rid, true)
+	# Границы отрисовки — для разбора «вне физики и _process» (ТЗ 19.11.2026)
+	RenderingServer.frame_pre_draw.connect(_on_pre_draw)
+	RenderingServer.frame_post_draw.connect(_on_post_draw)
+
+var _t_pre: int = 0
+var _t_post: int = 0
+var _t_mark: int = 0
+## Под profile_physics: ветки тика, чей ОДИН вызов за кадр занял 4 мс и больше
+func _fw_prof_peaks() -> String:
+	if not _Opt.profile_physics:
+		return ""
+	var out: PackedStringArray = PackedStringArray()
+	for k in _Opt._prof_max:
+		if int(_Opt._prof_max[k]) >= 4000:
+			out.append("%s %.1f" % [String(k), float(_Opt._prof_max[k]) * 0.001])
+	return (" | ветки-пики: " + ", ".join(out)) if out.size() > 0 else ""
+static var fw_stat: Array = [0, 0, 0, 0]
+func _fw_mark() -> void:
+	_t_mark = Time.get_ticks_usec()
+func _on_pre_draw() -> void:
+	_t_pre = Time.get_ticks_usec()
+func _on_post_draw() -> void:
+	_t_post = Time.get_ticks_usec()
+
+func _edge_phys() -> void:
+	if _t_phys0 == 0:
+		_t_phys0 = Time.get_ticks_usec()
+
+var _t_phys1: int = 0
+func _edge_phys_end() -> void:
+	_t_phys1 = Time.get_ticks_usec()
+
+func _edge_proc(is_last: bool) -> void:
+	var now: int = Time.get_ticks_usec()
+	if is_last:
+		_t_proc1 = now
+		_sec_add("proc", now - _t_proc0)
+		_fw_proc_prev = now - _t_proc0
+		# Маркер в хвост очереди отложенных вызовов: всё, что отложено за кадр
+		# (вход новых узлов в дерево, _ready, расстановка), исполнится до него
+		if _Opt.frame_watch:
+			_fw_mark.call_deferred()
+		return
+	_t_proc0 = now
+	if _t_proc1 > 0:
+		if _Opt.frame_watch:
+			_fw_check(now)
+		_sec_add("phys", (now - _t_phys0) if _t_phys0 > 0 else 0)
+		_sec_add("physcb", (_t_phys1 - _t_phys0) if _t_phys0 > 0 and _t_phys1 >= _t_phys0 else 0)
+		# _t_proc1 — от прошлого кадра; пауза между кадрами в образец не идёт
+		var post: int = (_t_phys0 if _t_phys0 > 0 else now) - _t_proc1
+		if post < 500000:
+			_sec_add("post", post)
+		_sec_add("rcpu", int(1000.0 * (RenderingServer.viewport_get_measured_render_time_cpu(_vp_rid)
+			+ RenderingServer.get_frame_setup_time_cpu())))
+		_sec_add("rgpu", int(1000.0 * RenderingServer.viewport_get_measured_render_time_gpu(_vp_rid)))
+		_sec_add("draws", int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+		_sec_add("n", 1)
+	_t_phys0 = 0
+
+# ── СТОРОЖ ТЯЖЁЛЫХ КАДРОВ (ТЗ 19.11.2026, ручка frame_watch) ────────────────
+# Кадр = от начала прошлого _process до начала этого: прошлые _process и
+# отрисовка + физтакты этого прохода. Длиннее frame_watch_ms — строка в лог и
+# событие heavy_frame: секции, число физтактов, этапы (perf_config._fw),
+# приказы / сканы / A* за кадр. Копилка этапов чистится здесь же, каждый кадр
+var _fw_t0: int = 0
+var _fw_proc_prev: int = 0
+var _fw_last_us: int = -100000000
+var _fw_skipped: int = 0
+var _fw_cmd: int = 0
+var _fw_scan: int = 0
+var _fw_nav: int = 0
+var _fw_gc1: int = 0
+var _fw_gc2: int = 0
+var _fw_gc0: int = 0
+var _fw_nodes: int = 0
+var _fw_objs: int = 0
+var _fw_tex: int = 0
+var _fw_buf: int = 0
+var heavy_frames: int = 0
+var heavy_worst_ms: float = 0.0
+
+func _fw_check(now: int) -> void:
+	var total: int = now - _fw_t0 if _fw_t0 > 0 else 0
+	_fw_t0 = now
+	var proc_us: int = _fw_proc_prev
+	_fw_proc_prev = 0
+	var cmd: int = _Opt.cmd_total - _fw_cmd
+	var scan: int = _Opt.scan_calls - _fw_scan
+	var nav: int = _Opt.nav_calls - _fw_nav
+	_fw_cmd = _Opt.cmd_total
+	_fw_scan = _Opt.scan_calls
+	_fw_nav = _Opt.nav_calls
+	var ticks: int = _Opt.fw_phys_ticks
+	_Opt.fw_phys_ticks = 0
+	# Сборки мусора .NET за кадр (поколения 1 и 2 — блокирующие)
+	var gc1: int = 0
+	var gc2: int = 0
+	if GameManager.army != null:
+		var c1: int = GameManager.army.gc_count(1)
+		var c2: int = GameManager.army.gc_count(2)
+		gc1 = c1 - _fw_gc1
+		gc2 = c2 - _fw_gc2
+		_fw_gc1 = c1
+		_fw_gc2 = c2
+	# ── ЧТО ЛЕЖИТ ВНЕ ФИЗИКИ И _process (ТЗ 19.11.2026, второе письмо) ────────
+	# хвост — от конца последнего _process до начала отрисовки: таймеры, твины,
+	# отложенные вызовы, удаление узлов (queue_free); отрисовка — frame_pre_draw …
+	# frame_post_draw (обновление буферов/текстур, шейдеры, вывод кадра); между —
+	# от конца отрисовки до первого физтакта/_process: звук, ввод, события окна.
+	# Рядом — что изменилось за кадр: узлы, объекты, память текстур и буферов
+	var tail_us: int = maxi(_t_pre - _t_proc1, 0) if _t_pre >= _t_proc1 else 0
+	var defer_us: int = clampi(_t_mark - _t_proc1, 0, tail_us)
+	var draw_us: int = maxi(_t_post - _t_pre, 0)
+	# Копилка зондам: кадров, сумма хвоста, кадров с хвостом > 5 мс, сумма отрисовки
+	fw_stat[0] += 1
+	fw_stat[1] += tail_us
+	fw_stat[2] += 1 if tail_us > 5000 else 0
+	fw_stat[3] += draw_us
+	var gap_us: int = maxi((_t_phys0 if _t_phys0 > 0 else now) - _t_post, 0) if _t_post >= _t_pre else 0
+	var nodes: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var objs: int = int(Performance.get_monitor(Performance.OBJECT_COUNT))
+	var tex_kb: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1024)
+	var buf_kb: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / 1024)
+	var d_nodes: int = nodes - _fw_nodes
+	var d_objs: int = objs - _fw_objs
+	var d_tex: int = tex_kb - _fw_tex
+	var d_buf: int = buf_kb - _fw_buf
+	_fw_nodes = nodes
+	_fw_objs = objs
+	_fw_tex = tex_kb
+	_fw_buf = buf_kb
+	var gc0: int = 0
+	if GameManager.army != null:
+		var c0: int = GameManager.army.gc_count(0)
+		gc0 = c0 - _fw_gc0
+		_fw_gc0 = c0
+	# Пауза, сворачивание окна, загрузка — не кадр партии
+	if total <= int(_Opt.frame_watch_ms * 1000.0) or total > 5000000 or get_tree().paused or _frames < 30:
+		_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear()
+		return
+	heavy_frames += 1
+	var ms: float = float(total) * 0.001
+	heavy_worst_ms = maxf(heavy_worst_ms, ms)
+	# Кадр в 1.3 порога и длиннее пишется всегда: лимит строк глотал именно редкие пики
+	if ms < _Opt.frame_watch_ms * 1.3 and now - _fw_last_us < int(_Opt.frame_watch_gap_sec * 1000000.0):
+		_fw_skipped += 1
+		_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear()
+		return
+	_fw_last_us = now
+	var phys_us: int = (now - _t_phys0) if _t_phys0 > 0 else 0
+	var physcb_us: int = (_t_phys1 - _t_phys0) if _t_phys0 > 0 and _t_phys1 >= _t_phys0 else phys_us
+	# Неучтённый _process: секция минус сумма этапов верхнего уровня, считанных
+	# в _process (этапы физики и вложенные в другие этапы в сумму не идут)
+	var proc_known: int = 0
+	for k in _Opt._fw:
+		var ks: String = String(k)
+		if ks.begins_with("тик:") or ks.begins_with("t_") or ks == "gm_physics" or ks == "squad_cmd" or ks.begins_with("картинка:"):
+			continue
+		if _FW_NESTED.has(ks):
+			continue
+		proc_known += int(_Opt._fw[k])
+	var proc_other: int = maxi(proc_us - proc_known, 0)
+	var rows: Array = []
+	for k in _Opt._fw:
+		# gm_physics / gm_process — обёртки: их состав идёт своими строками
+		if int(_Opt._fw[k]) >= 300:
+			rows.append([k, int(_Opt._fw[k])])
+	rows.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
+	var parts: PackedStringArray = PackedStringArray()
+	var top: Dictionary = {}
+	for i in range(mini(16 if proc_other > 10000 else 10, rows.size())):
+		parts.append("%s %.1f" % [String(rows[i][0]), float(rows[i][1]) * 0.001])
+		top[String(rows[i][0])] = snappedf(float(rows[i][1]) * 0.001, 0.1)
+	var units: int = GameManager.active_units() if GameManager.has_method("active_units") else 0
+	var rcpu: float = RenderingServer.viewport_get_measured_render_time_cpu(_vp_rid) + RenderingServer.get_frame_setup_time_cpu()
+	var rgpu: float = RenderingServer.viewport_get_measured_render_time_gpu(_vp_rid)
+	print("[ТЯЖЁЛЫЙ КАДР] t=%.0f кадр %.0f мс: физика %.1f (тактов %d; узлы %.1f, после узлов %.1f), _process %.1f (вне этапов %.1f), вне них %.1f [хвост кадра %.1f (из них отложенные вызовы %.1f), отрисовка %.1f, между кадрами %.1f; рендер CPU %.1f, GPU %.1f; узлов %+d, объектов %+d, текстуры %+d КБ, буферы %+d КБ, GC0 %d] | %s | приказов %d, сканов %d, A* %d | бойцов в тике %d%s" % [
+		_clock(), ms, float(phys_us) * 0.001, ticks, float(physcb_us) * 0.001, float(phys_us - physcb_us) * 0.001, float(proc_us) * 0.001, float(proc_other) * 0.001,
+		maxf(ms - float(phys_us + proc_us) * 0.001, 0.0), float(tail_us) * 0.001, float(defer_us) * 0.001, float(draw_us) * 0.001, float(gap_us) * 0.001,
+		rcpu, rgpu, d_nodes, d_objs, d_tex, d_buf, gc0, ", ".join(parts), cmd, scan, nav, units,
+		((" | сборка мусора .NET: gen1 %d, gen2 %d" % [gc1, gc2]) if gc1 + gc2 > 0 else "")
+		+ _fw_prof_peaks()
+		+ ((" | самый долгий тик бойца %.1f мс: %s" % [float(_Opt.fw_unit_us) * 0.001, _Opt.fw_unit_desc]) if _Opt.fw_unit_us >= 2000 else "")
+		+ ((" | пропущено строк: %d" % _fw_skipped) if _fw_skipped > 0 else "")])
+	GameManager.tm_event("heavy_frame", {"ms": snappedf(ms, 0.1), "phys": snappedf(float(phys_us) * 0.001, 0.1),
+		"ticks": ticks, "proc": snappedf(float(proc_us) * 0.001, 0.1), "top": top, "cmd": cmd, "scan": scan,
+		"nav": nav, "units": units, "skipped": _fw_skipped, "gc1": gc1, "gc2": gc2,
+		"tail": snappedf(float(tail_us) * 0.001, 0.1), "draw": snappedf(float(draw_us) * 0.001, 0.1), "gap": snappedf(float(gap_us) * 0.001, 0.1),
+		"d_nodes": d_nodes, "d_objs": d_objs, "d_tex_kb": d_tex, "d_buf_kb": d_buf})
+	_fw_skipped = 0
+	_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear()
+
+## Этапы, вложенные в другие этапы _process (в сумму «учтено» дважды не идут)
+const _FW_NESTED := {"go_production": 1, "go_prune": 1, "go_waves": 1, "go_guards": 1, "ld_sorties": 1,
+	"ai_command_squads_defensive": 1, "ai_apply": 1, "ai_fit": 1, "ai_drain": 1, "ai_tac_tick": 1, "ai_tactical": 1,
+	"ai_tick_reinforcement": 1, "ai_command_retaliation": 1, "ai_t_kite": 1, "cm_route": 1, "cm_land": 1, "br_nav": 1,
+	"cm_p2": 1, "cm_p3": 1, "cm_p4": 1, "cm_t1": 1, "cm_tail": 1, "autosave_capture": 1, "fog_core": 1, "fog_wake": 1}
+
+func _sec_add(k: String, v: int) -> void:
+	var c: Variant = _sec_acc.get(k)
+	_sec_acc[k] = v if c == null else int(c) + v
+
+## Разность накопителя «ключ → число» с прошлым снимком; верхние top по убыванию,
+## значение × scale, округление до step
+func _deep_delta(tag: String, cur: Dictionary, scale: float, step: float, top: int) -> Dictionary:
+	var pv: Variant = _dp.get(tag)
+	var prev: Dictionary = pv if pv != null else {}
+	var rows: Array = []
+	for k in cur:
+		var c: int = int(cur[k])
+		var p: Variant = prev.get(k)
+		var d: int = c - (int(p) if p != null and int(p) <= c else 0)
+		if d > 0:
+			rows.append([k, d])
+	_dp[tag] = cur.duplicate()
+	rows.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
+	var out: Dictionary = {}
+	for i in range(mini(top, rows.size())):
+		out[String(rows[i][0])] = snappedf(float(rows[i][1]) * scale, step)
+	return out
+
+func _deep_fill(row: Dictionary, wall: float) -> void:
+	var nf: float = maxf(float(int(_sec_acc.get("n", 0))), 1.0)
+	var sec: Dictionary = {}
+	for k in ["phys", "physcb", "proc", "post", "rcpu", "rgpu"]:
+		sec[k] = snappedf(float(int(_sec_acc.get(k, 0))) / 1000.0 / nf, 0.01)
+	sec["draws"] = int(float(int(_sec_acc.get("draws", 0))) / nf)
+	row["sec"] = sec
+	_sec_acc.clear()
+	row["sys"] = _deep_delta("sys", _Opt._sys_usec, 0.001 / nf, 0.01, DEEP_TOP)
+	# Приказы: ключ копилки «источник|род|состояние» → «источник|род»
+	var by: Dictionary = {}
+	for k in _Opt._cmd_counts:
+		var s: String = k
+		var cut: int = s.rfind("|")
+		var kk: String = s.substr(0, cut) if cut > 0 else s
+		var c: Variant = by.get(kk)
+		by[kk] = int(_Opt._cmd_counts[k]) if c == null else int(c) + int(_Opt._cmd_counts[k])
+	row["orders"] = _deep_delta("cmd", by, 1.0 / wall, 0.1, DEEP_TOP)
+	var ct: int = _Opt.cmd_total
+	var cp: int = int(_dp.get("cmd_total", 0))
+	row["orders_per_sec"] = snappedf(float(ct - (cp if cp <= ct else 0)) / wall, 0.1)
+	_dp["cmd_total"] = ct
+	row["scans"] = _deep_delta("scan", _Opt.scan_sites, 1.0 / wall, 0.1, 12)
+	# Смены цели по родам: [взял, сменил, бросил, качнулся] за образец
+	var tg: Dictionary = {}
+	var tpv: Variant = _dp.get("tgt")
+	var tprev: Dictionary = tpv if tpv != null else {}
+	var tcur: Dictionary = {}
+	for cls in Unit.tgt_by_class:
+		var a: PackedInt32Array = Unit.tgt_by_class[cls]
+		tcur[cls] = a.duplicate()
+		var pv2: Variant = tprev.get(cls)
+		var pa: PackedInt32Array = pv2 if pv2 != null else PackedInt32Array([0, 0, 0, 0])
+		var d: Array = [0, 0, 0, 0]
+		var any := false
+		for i in range(mini(4, a.size())):
+			var p0: int = pa[i] if pa[i] <= a[i] else 0
+			d[i] = a[i] - p0
+			if d[i] > 0:
+				any = true
+		if any:
+			tg[String(cls)] = d
+	_dp["tgt"] = tcur
+	row["tgt"] = tg
 
 func _counters() -> Dictionary:
 	return {
@@ -88,7 +417,10 @@ func _process(delta: float) -> void:
 		spikes.append(_snapshot(fps))
 		_flush()
 	if _acc >= _Opt.telemetry_sec:
+		var _ts: int = Time.get_ticks_usec()
 		_sample()
+		if _deep:
+			_Opt.sys_add("telemetry", Time.get_ticks_usec() - _ts)
 
 func _clock() -> float:
 	if main != null and is_instance_valid(main):
@@ -168,6 +500,8 @@ func _sample() -> void:
 		"damage_out": _delta_nested(GameManager.tm_damage_out, "dmg_out"),
 		"abilities": _delta_flat(GameManager.tm_abilities, "abil"),
 	}
+	if _deep:
+		_deep_fill(row, wall)
 	if _Opt.tick_meter:
 		_Opt.tick_reset()
 	if _Opt.vis_meter:
@@ -337,15 +671,47 @@ func _snapshot(fps: float) -> Dictionary:
 		"nav_worst_usec": GameManager.nav_worst_usec,
 	}
 
+var _js_samples := PackedStringArray()
+var _js_spikes := PackedStringArray()
+var _js_events := PackedStringArray()
+var _js_ev_head: Variant = null
+
 func _flush() -> void:
 	if not write_file:
 		return
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"samples": samples, "spikes": spikes,
-		"events": GameManager.tm_events}, "", false))
+	var _t0: int = Time.get_ticks_usec()
+	if _Opt.telemetry_inc_flush:
+		# ── ДОБАВОЧНАЯ СЕРИАЛИЗАЦИЯ (ТЗ 19.11.2026) ─────────────────────────
+		# Весь журнал партии (к 90-й минуте 2.4 МБ) заново превращался в JSON
+		# раз в 10 с и на КАЖДОМ провале FPS — рывок 50-120 мс, который сам
+		# же и ронял FPS под порог. Теперь в строки превращаются только новые
+		# записи; готовые куски лежат строками и склеиваются
+		for i in range(_js_samples.size(), samples.size()):
+			_js_samples.append(JSON.stringify(samples[i], "", false))
+		for i in range(_js_spikes.size(), spikes.size()):
+			_js_spikes.append(JSON.stringify(spikes[i], "", false))
+		var ev: Array = GameManager.tm_events
+		# Журнал событий подрезают с головы — тогда кэш строк собирается заново
+		if ev.size() < _js_events.size() or (not ev.is_empty() and not is_same(ev[0], _js_ev_head)):
+			_js_events.clear()
+		for i in range(_js_events.size(), ev.size()):
+			_js_events.append(JSON.stringify(ev[i], "", false))
+		_js_ev_head = ev[0] if not ev.is_empty() else null
+		f.store_string('{"samples":[')
+		f.store_string(",".join(_js_samples))
+		f.store_string('],"spikes":[')
+		f.store_string(",".join(_js_spikes))
+		f.store_string('],"events":[')
+		f.store_string(",".join(_js_events))
+		f.store_string(']}')
+	else:
+		f.store_string(JSON.stringify({"samples": samples, "spikes": spikes,
+			"events": GameManager.tm_events}, "", false))
 	f.close()
+	if _Opt.sys_meter: _Opt.sys_add("telemetry_flush", Time.get_ticks_usec() - _t0)
 
 func spike_count() -> int:
 	return spikes.size()

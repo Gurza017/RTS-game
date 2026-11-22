@@ -332,6 +332,9 @@ func _block_a(castle: Building) -> void:
 	verdict("A10 приоритет целей рейда: рабочий → башня → бараки → дом → крепость (%s)" % str(ranks), ranks == [1, 2, 3, 4, 5])
 	# ── Приоритет целей: живой отряд рейда у базы ───────────────────────────
 	var wk2: Unit = _unit("worker", F, spot + Vector3(0, 0, -10.0))
+	# Блок A10 звал raid_target со СВОИМ счётчиком тактов: совпади он с тактом события — кэш целей
+	# остаётся прежним, без нового рабочего (ловушка 20.11.2026: число тактов сдвинул фронт орды)
+	_Raid._cache_tick = -1
 	var tw2: Building = _bld("res://scripts/Tower.gd", F, spot + Vector3(-8.0, 0, 6.0))
 	await pframes(4)
 	var wid: int = ev.launch_wave({"t": ev.clock, "kind": "raid", "comp": {"goblin_rider": 1}, "label": "стенд-рейд"})

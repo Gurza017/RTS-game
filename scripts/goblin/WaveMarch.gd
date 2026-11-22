@@ -146,7 +146,7 @@ static func next_leg(gai, w: Dictionary) -> void:
 		var g2: int = int(grp_of.get(int(sid), 0))
 		if ford_leg and g2 > 0:
 			# Группа g: не раньше g × GAP, выход — по проходу прошлой группы
-			t_due = maxf(t_due, gai.clock + float(g2) * _Spawn.FORD_FILE_GAP_SEC)
+			t_due = maxf(t_due, gai.clock + float(g2) * _Spawn.ford_file_gap())
 			pend.append([int(sid), hp[sid], t_due, g2])
 			# Срок застревания — от самого позднего выхода: переприказ по
 			# «стоит без хода» обошёл бы ворота группы
@@ -158,6 +158,13 @@ static func next_leg(gai, w: Dictionary) -> void:
 		# Отложенный эшелон «в пути» с минуты своего выхода: срок застревания
 		# от неё (t в будущем), иначе он числился бы стоящим без хода
 		track[sid] = {"c": gai._centre(int(sid)), "t": t_due, "told": false}
+	# Срок этапа растёт на самый поздний выход эшелона (ручка horde_pacing:
+	# разбег 16 с × 2 иначе съедал бы срок короткого этапа)
+	if _OptWM.horde_pacing:
+		var d_max: float = 0.0
+		for sd in due:
+			d_max = maxf(d_max, float(due[sd]))
+		w["leg_extra"] = float(w["leg_extra"]) + d_max
 	w["pend"] = pend
 	w["htrack"] = track
 	gai.halts_ordered += 1
@@ -237,7 +244,10 @@ static func _split_echelons(gai, w: Dictionary) -> void:
 
 ## Номер эшелона отряда; подкрепление (WaveFeed) — по номеру отряда
 static func _ech_of(w: Dictionary, sid: int) -> int:
-	var e: Variant = (w["ech"] as Dictionary).get(sid)
+	# Волна без деления на эшелоны (мало отрядов/ручка выкл.) ключа "ech" не
+	# имеет, а брод группами сортирует по эшелону всегда (SCRIPT ERROR 14.11)
+	var ech: Variant = w.get("ech")
+	var e: Variant = (ech as Dictionary).get(sid) if ech is Dictionary else null
 	return int(e) if e != null else sid % _Spawn.ECHELON_N
 
 static func _echelon_points(gai, w: Dictionary, li: int, p: Vector3, dir: Vector3, due: Dictionary) -> Dictionary:
@@ -276,7 +286,14 @@ static func _echelon_points(gai, w: Dictionary, li: int, p: Vector3, dir: Vector
 		var pts: Dictionary = _block(gai, grp, c, dir, cols, gap)
 		for sid2 in pts:
 			out[sid2] = _apart(pts[sid2], out, dir, gap)
-			var d: float = float(order_g) * _Spawn.ECHELON_DELAY_SEC
+			var d: float = float(order_g) * _Spawn.echelon_delay()
+			# Туши — без задержки (ручка horde_pacing): самые медленные выходят
+			# первыми, и привал не ждёт их весь срок этапа («big_goblin не
+			# собрался за 85 с» — в партии 19.11 на каждой третьей волне)
+			if _OptWM.horde_pacing:
+				var ty_d: String = gai._type(int(sid2))
+				if ty_d == "big_goblin" or ty_d == "troll":
+					d = 0.0
 			if d > 0.0:
 				due[sid2] = d
 				echelon_orders_delayed += 1

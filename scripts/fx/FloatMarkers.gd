@@ -57,8 +57,66 @@ const KIND_XP := 1
 const KIND_SWORD := 2
 const KIND_SHIELD := 3
 
-const ICON_SWORD := "res://assets/ui/icons_units_human/Attacks_human.png"
-const ICON_SHIELD := "res://assets/ui/icons_units_human/Deffens_humans.png"
+## ── ЗНАЧКИ ОДНОГО СТИЛЯ (ТЗ 18.11.2026, tools/make_marker_icons.py) ──
+## KIND_SWORD — приказ атаки на отряд (один меч / копьё / стрела),
+## KIND_AM — ход с атакой [A] (два накрест), KIND_SHIELD — «Защита» (щит,
+## у стрелков — две стрелы), KIND_RAGE — рывок/ярость (огненный кулак),
+## KIND_CHARGE — разгон всадников (всадник с копьём)
+const KIND_AM := 4
+const KIND_RAGE := 5
+const KIND_CHARGE := 6
+const ICON_DIR0 := "res://assets/ui/markers/"
+## TZ 20.11.2026: yellow outline style (tools/make_marker_icons_outline.py)
+var ICON_DIR: String = ICON_DIR0 + ("outline/" if _OptFM.marker_yellow_outline else "")
+const ICON_NAMES := ["sword", "swords_cross", "spear", "spears_cross", "arrow", "arrows_cross",
+	"shield", "fist", "horseman"]
+const SPEAR_KINDS := {"spearman": true, "goblin_spearman": true, "horseman": true, "goblin_rider": true}
+const BOW_KINDS := {"archer": true}
+## Высота значка приказа и значка состояния (кулак, всадник), м
+const ORDER_ICON_H := 1.0
+const STATE_ICON_H := 1.3
+const ORDER_LIFE := 2.4
+const OUTLINE_ICON_K := 1.4
+## Один значок состояния на отряд не чаще этого, мс (часы интерфейса)
+const EVENT_GAP_MS := 2500
+var _event_ms: Dictionary = {}
+
+## Номер значка (ICON_NAMES) для отряда и рода события
+func icon_for(sid: int, kind: int) -> int:
+	if kind == KIND_RAGE:
+		return 7
+	if kind == KIND_CHARGE:
+		return 8
+	var t: String = GameManager.squad_type(sid)
+	if kind == KIND_SHIELD:
+		return 5 if BOW_KINDS.has(t) else 6
+	# Атака пехоты и конницы — простые скрещённые мечи (marker_swords_only)
+	if _OptFM.marker_swords_only and not BOW_KINDS.has(t):
+		return 1
+	if SPEAR_KINDS.has(t):
+		return 3 if kind == KIND_AM else 2
+	if BOW_KINDS.has(t):
+		return 1 if kind == KIND_AM else 4
+	return 1 if kind == KIND_AM else 0
+
+## Значок состояния над отрядом: ярость/рывок, разгон конницы. Зовут бойцы —
+## по одному значку на отряд за EVENT_GAP_MS
+func squad_event(sid: int, kind: int) -> void:
+	if not enabled() or sid <= 0:
+		return
+	var key: int = sid * 8 + kind
+	var now: int = Time.get_ticks_msec()
+	var last: Variant = _event_ms.get(key)
+	if last != null and now - int(last) < EVENT_GAP_MS:
+		return
+	_event_ms[key] = now
+	var p: Vector3 = squad_point(sid)
+	if not p.is_finite():
+		return
+	var ic: int = icon_for(sid, kind)
+	if spawn(p, _icon(ICON_DIR + ICON_NAMES[ic] + ".png"), "", Color.WHITE, ORDER_LIFE, SQUAD_RISE,
+			STATE_ICON_H, 16 + ic, sid):
+		AudioManager.play_ui("marker_pop")
 const XP_COLOR := Color(0.35, 0.95, 0.35)
 
 class Slot:
@@ -76,6 +134,10 @@ class Slot:
 	## меч/щит/знамя закреплены над ИДУЩИМ отрядом, а не отстают от него
 	var sid: int = 0
 	var vel: Vector3 = Vector3.ZERO
+	## marker_follow_draw: anchor soldiers (raw refs) and offset from their
+	## mean DRAWN point - the marker moves in the same frame as the sprites
+	var anchors: Array = []
+	var off: Vector3 = Vector3.ZERO
 
 var _slots: Array = []
 var _active: Array = []
@@ -154,6 +216,9 @@ func spawn(pos: Vector3, tex: Texture2D, text: String, color: Color,
 	var slot: Slot = _take()
 	slot.base = pos
 	slot.vel = Vector3.ZERO
+	slot.anchors = []
+	if sid > 0 and _OptFM.marker_follow_draw:
+		_pick_anchors(slot, sid)
 	slot.t = 0.0
 	slot.life = maxf(life, 0.1)
 	slot.rise = rise
@@ -166,6 +231,10 @@ func spawn(pos: Vector3, tex: Texture2D, text: String, color: Color,
 	slot.icon.visible = tex != null
 	var lab_y: float = 0.0
 	if tex != null:
+		# Контурный значок (ТЗ 20.11.2026) — кантик тоньше заливки, крупнее
+		# на OUTLINE_ICON_K, чтобы читался в движении
+		if kind >= 16 and _OptFM.marker_yellow_outline:
+			icon_h *= OUTLINE_ICON_K
 		slot.icon.pixel_size = icon_h / maxf(float(tex.get_height()), 1.0)
 		slot.icon.position = Vector3.ZERO
 		lab_y = icon_h * 0.5 + 0.45
@@ -226,7 +295,18 @@ func _in_view(pos: Vector3) -> bool:
 		return true
 	return cam.is_position_in_frustum(pos)
 
+## Часы подсистемы для телеметрии партии (perf_config.sys_meter, аудит 17.11.2026):
+## выключено — одна проверка bool; тело такта — _process_body
+const _OptSys := preload("res://scripts/perf_config.gd")
 func _process(delta: float) -> void:
+	if not _OptSys.sys_meter:
+		_process_body(delta)
+		return
+	var _sys_t: int = Time.get_ticks_usec()
+	_process_body(delta)
+	_OptSys.sys_add("float_markers", Time.get_ticks_usec() - _sys_t)
+
+func _process_body(delta: float) -> void:
 	var i: int = _active.size() - 1
 	while i >= 0:
 		var s := _active[i] as Slot
@@ -240,7 +320,9 @@ func _process(delta: float) -> void:
 		else:
 			# Маркер отряда едет за его центром; отряд пропал — остаётся там,
 			# где был (знамя над павшими не прыгает в INF)
-			if s.sid > 0:
+			if s.sid > 0 and _OptFM.marker_follow_draw:
+				_follow_drawn(s)
+			elif s.sid > 0:
 				var p: Vector3 = squad_point(s.sid)
 				if p.is_finite():
 					if _OptFM.marker_smooth:
@@ -257,6 +339,57 @@ func _process(delta: float) -> void:
 		i -= 1
 	if _active.is_empty():
 		set_process(false)
+
+## -- FOLLOW THE DRAWN POINT (TZ 20.11.2026, knob marker_follow_draw) --
+## The squad centre (median from the corridor tick) is stepped and lags the
+## sprites, and the spring chased it - "catch-up" and jerks. The marker now
+## holds a fixed offset from the mean DRAWN point of a few anchor soldiers:
+## the same smoothed point the core writes into the sprite buffer this frame
+const ANCHOR_N := 6
+func _pick_anchors(s: Slot, sid: int) -> void:
+	s.anchors = []
+	var raw: Variant = GameManager.squads.get(sid)
+	if raw == null:
+		return
+	var mem: Array = (raw as Dictionary).get("members", [])
+	var live: Array = []
+	for m in mem:
+		if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+			live.append(m)
+	if live.is_empty():
+		return
+	var step: float = maxf(1.0, float(live.size()) / float(ANCHOR_N))
+	var f: float = 0.0
+	while int(f) < live.size() and s.anchors.size() < ANCHOR_N:
+		s.anchors.append(live[int(f)])
+		f += step
+	var c: Vector3 = _anchor_mean(s)
+	if c.is_finite():
+		s.off = Vector3(s.base.x - c.x, 0.0, s.base.z - c.z)
+
+func _anchor_mean(s: Slot) -> Vector3:
+	var acc := Vector3.ZERO
+	var n := 0
+	for a in s.anchors:
+		if a == null or not is_instance_valid(a) or (a as Unit).is_dead():
+			return Vector3.INF
+		acc += (a as Unit).draw_position()
+		n += 1
+	if n == 0:
+		return Vector3.INF
+	return acc / float(n)
+
+func _follow_drawn(s: Slot) -> void:
+	var c: Vector3 = _anchor_mean(s)
+	if not c.is_finite():
+		# An anchor fell: new anchors, offset from the current point - no jump
+		_pick_anchors(s, s.sid)
+		c = _anchor_mean(s)
+		if not c.is_finite():
+			return
+	var x: float = c.x + s.off.x
+	var z: float = c.z + s.off.z
+	s.base = Vector3(x, GameManager.get_terrain_height(x, z) + SQUAD_Y, z)
 
 ## Подъём — четверть синуса (быстрее в начале, мягко замирает к концу),
 ## прозрачность — короткое проявление и плавное угасание по smoothstep
@@ -326,13 +459,16 @@ func squad_level_up(sid: int, lvl: int) -> void:
 func squads_order(sids: Array, kind: int) -> void:
 	if not enabled() or sids.is_empty():
 		return
-	var pts: Array = []      # [сумма XZ, число, отряд (0 — слитый)]
+	var pts: Array = []      # [сумма XZ, число, отряд (0 — слитый), значок]
 	for s in sids:
 		var p: Vector3 = squad_point(int(s))
 		if not p.is_finite():
 			continue
+		var ic: int = icon_for(int(s), kind)
 		var joined := false
 		for c in pts:
+			if int(c[3]) != ic:
+				continue
 			var m: Vector3 = (c[0] as Vector3) / float(c[1])
 			if Vector2(m.x - p.x, m.z - p.z).length() < MERGE_R:
 				c[0] = (c[0] as Vector3) + p
@@ -342,18 +478,17 @@ func squads_order(sids: Array, kind: int) -> void:
 				merged += 1
 				break
 		if not joined:
-			pts.append([p, 1, int(s)])
-	var tex: Texture2D = _icon(ICON_SWORD if kind == KIND_SWORD else ICON_SHIELD)
+			pts.append([p, 1, int(s), ic])
 	var shown := 0
 	for c in pts:
 		if shown >= ORDER_MAX_ICONS:
 			break
 		# Одиночный отряд — маркер едет за ним; слитый из нескольких — стоит
-		if spawn((c[0] as Vector3) / float(c[1]), tex, "", Color.WHITE,
-				SQUAD_LIFE, SQUAD_RISE, ICON_H, kind, int(c[2])):
+		if spawn((c[0] as Vector3) / float(c[1]), _icon(ICON_DIR + ICON_NAMES[int(c[3])] + ".png"),
+				"", Color.WHITE, ORDER_LIFE, SQUAD_RISE, ORDER_ICON_H, 16 + int(c[3]), int(c[2])):
 			shown += 1
 	if shown > 0:
-		AudioManager.play_ui("marker_sword" if kind == KIND_SWORD else "marker_shield")
+		AudioManager.play_ui("marker_pop")
 
 static func _live_member(sid: int) -> Unit:
 	for m in (GameManager.squads[sid]["members"] as Array):

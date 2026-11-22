@@ -30,6 +30,8 @@ var _boss = null
 var _boss_sid: int = 0
 
 func _ready() -> void:
+	# Свита босса рождается очередью (ТЗ 20.11.2026, boss_spawn_slice) — стенд читает состав сразу
+	load("res://scripts/perf_config.gd").boss_spawn_slice = false
 	call_deferred("_run")
 	get_tree().create_timer(600.0).timeout.connect(func():
 		print("  СТОРОЖ: стенд не завершился за 600 с")
@@ -170,9 +172,14 @@ func _spacing() -> float:
 func _abc_raid() -> void:
 	print("\n═════ A-C. HIT & RUN ═════")
 	_Opt.boss_hit_run = true
+	# Боковые клетки есть только у полосы шире одной клетки (в партии с 12.11
+	# BOSS_LANE_CELLS = 1): механику стережём на полосе в 3 клетки
+	var cells_was: int = _GobCfg.BOSS_LANE_CELLS
+	_GobCfg.BOSS_LANE_CELLS = 3
 	_boss_at(_base + Vector3(0.0, 0.0, -14.0))
 	verdict("A0 отряд босса есть", _boss != null)
 	if _boss == null:
+		_GobCfg.BOSS_LANE_CELLS = cells_was
 		return
 	var spc: float = _spacing()
 	# Строй-цель 10×5, за ним ещё строй копейщиков и стрелки — «точки в глубине»
@@ -210,6 +217,7 @@ func _abc_raid() -> void:
 		await pframes(1)
 		f += 1
 		gai._drain_orders()
+	_GobCfg.BOSS_LANE_CELLS = cells_was
 	var end_t: int = Unit.game_ms()
 	var last_row: float = rows[rows.size() - 1] if not rows.is_empty() else 0.0
 	verdict("A3 таран насквозь: по ходу %.2f м за последним рядом %.2f (причина «%s»)" % [
