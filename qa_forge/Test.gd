@@ -234,8 +234,26 @@ func _b_prereq() -> void:
 	var diag_open: bool = GameManager.can_research(f, _Forge.node_id(u, "2b"))
 	verdict("B3б наискось от изученного 1a открывается 2b (ТЗ 14.11)",
 		# ТЗ 21.11.2026 (forge_links_trim): диагоналей нет вовсе
-		diag_open == (_OptF.forge_links_all and not _OptF.forge_links_trim),
+		# ТЗ 24.11.2026 (forge_links_marked): диагонали только ромбом по меткам
+		# владельца — 1a → 2b среди них нет
+		diag_open == (_OptF.forge_links_all and not _OptF.forge_links_trim
+			and not _OptF.forge_links_marked),
 		"2b доступен=%s, forge_links_all=%s" % [diag_open, _OptF.forge_links_all])
+	# B3в — ромб по меткам (ТЗ 24.11.2026): 3a и 3c открываются от 2b,
+	# 4b — от 3a и 3c, больше диагоналей нет; связок в ряду 5 нет
+	if _OptF.forge_links_marked:
+		var all_diag: Dictionary = {}
+		for r in range(1, _Forge.ROWS + 1):
+			for c in ["a", "b", "c"]:
+				var dg: Array = _Forge.get_node(_Forge.node_id(u, "%d%s" % [r, c])).get("diag_ids", [])
+				if not dg.is_empty():
+					all_diag["%d%s" % [r, c]] = dg.size()
+		var row5_links: int = 0
+		for c in ["a", "b", "c"]:
+			row5_links += (_Forge.get_node(_Forge.node_id(u, "5" + c)).get("link_ids", []) as Array).size()
+		verdict("B3в диагонали ромбом B2 → A3/C3 → B4, в ряду 5 связок нет (ТЗ 24.11)",
+			all_diag == {"3a": 1, "3c": 1, "4b": 2} and row5_links == 0,
+			"диагонали %s, связок ряда 5: %d" % [str(all_diag), row5_links])
 
 	# B4 — причина закрытия называется поимённо
 	var node_2c: Dictionary = _Forge.get_node(far_id)

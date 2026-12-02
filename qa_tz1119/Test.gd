@@ -211,7 +211,13 @@ func _block_a() -> void:
 	var i_st: int = _btn_index("storehouse")
 	# РАЗВОРОТ позднего письма 19.11 (forge_swap_store=false): кузница и склад на прежних местах
 	var swap_on: bool = preload("res://scripts/perf_config.gd").forge_swap_store
-	verdict("A1 кузница и склад на местах по ручке forge_swap_store" if not swap_on else "A1 кузница рядом с овцефермой, склад на прежнем месте кузницы",
+	# РАЗВОРОТ ТЗ 25.11.2026 (вечер), п. 6: порядок меню задан списком HUD.BUILD_MENU_ORDER
+	if preload("res://scripts/perf_config.gd").build_menu_order:
+		var want: Array = main.hud.BUILD_MENU_ORDER
+		verdict("A1 кнопки построек стоят по HUD.BUILD_MENU_ORDER", i_sm == want.find("smithy") and i_pen == want.find("sheep_pen") and i_st == want.find("storehouse"),
+			"кузница %d, ферма %d, склад %d" % [i_sm, i_pen, i_st])
+	else:
+		verdict("A1 кузница и склад на местах по ручке forge_swap_store" if not swap_on else "A1 кузница рядом с овцефермой, склад на прежнем месте кузницы",
 		(absi(i_sm - i_pen) == 1 and i_st == old_sm) if swap_on else (i_sm == old_sm and i_st == ids.find("storehouse")),
 		"кузница %d, ферма %d, склад %d (было: кузница %d)" % [i_sm, i_pen, i_st, old_sm])
 	var bp: Button = _btn("sheep_pen")

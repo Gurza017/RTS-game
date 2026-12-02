@@ -186,10 +186,19 @@ func block_circles() -> PackedFloat32Array:
 	var cz0: float = global_position.z
 	if rx < 0.4 or hz < 0.3:
 		return out
+	# ПЕРЕДНЯЯ ГРАНЬ — У НИЗА РИСУНКА (ТЗ 23.11.2026, п. 2, ручка block_front_draw):
+	# рисунок сдвинут к камере на _draw_z (SPRITE_FRONT_FRAC), и его низ на
+	# экране ложится на землю в z = _draw_z − _draw_base_y (камера 45°, v = y − z).
+	# Замер qa_build_place C: у замка это +2.40 м, у рынка +0.88, у бараков +0.53
+	# при BLOCK_FRONT 0.35 — фундамент кончался в двух метрах ЗА нарисованной
+	# стеной замка; у кузницы и башни (рисунок не сдвинут) — наоборот, круги
+	# торчали на 0.6-0.9 м перед стеной. Ворота (gate_depth, у замка 3.0 м)
+	# остаются снаружи
+	var front: float = wall_front_z()
 	# Радиус круга — по глубине: от передней грани до задней; ширина
 	# набирается рядом таких кругов с шагом не шире радиуса
-	var r: float = minf(rx, (hz + BLOCK_FRONT) * 0.5)
-	var zc: float = BLOCK_FRONT - r
+	var r: float = minf(rx, (hz + front) * 0.5)
+	var zc: float = front - r
 	var span: float = maxf(rx - r, 0.0)
 	var n: int = maxi(int(ceil(span * 2.0 / r)) + 1, 1)
 	for k in range(n):
@@ -198,6 +207,46 @@ func block_circles() -> PackedFloat32Array:
 		out.append(cz0 + zc)
 		out.append(r)
 	return out
+
+## Передняя грань фундамента по +Z от начала координат, м (одна на круги
+## block_circles, точки строителей и ремонтников)
+func wall_front_z() -> float:
+	if _OptB.block_front_draw and _draw_half_w >= 0.0:
+		var hz: float = build_size.z * 0.5
+		return clampf(_draw_z - _draw_base_y, -hz * 0.5, hz)
+	return BLOCK_FRONT
+
+## ── РАБОЧИЙ ВПЛОТНУЮ К ФУНДАМЕНТУ (ТЗ 26.11.2026, п. 2, build_stand_close) ─
+## Зазор центра тела строителя/ремонтника от передней грани: тело ядра
+## (ArmyCore.BldClear 0.25) + 5 см — фундамент по-прежнему непроходим
+const STAND_FRONT_GAP := 0.30
+
+## Подошва рисунка ГОТОВОГО здания id на земле (z от начала, камера 45°:
+## сдвиг рисунка к камере минус высота нарисованного низа). INF — рисунка нет.
+## По ней ставится рисунок недостроя (ConstructionSite, site_foot_match)
+static func finished_foot_z(id: String, faction: int, size: Vector3) -> float:
+	if id == "":
+		return INF
+	var path: String = GameManager.building_sprite_path(faction, id)
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return INF
+	var tex := load(path) as Texture2D
+	if tex == null:
+		return INF
+	var quad := QuadMesh.new()
+	quad.size = sprite_quad_size(tex, size)
+	var r: Rect2 = _BBUtil.opaque_rect(tex)
+	return front_shift_for(id, tex, quad) - quad.size.y * (1.0 - r.end.y) * _BBUtil.V_STRETCH
+
+## ── ТОЧКА Y-СОРТИРОВКИ — ПОД НИЗОМ РИСУНКА (ТЗ 26.11.2026, п. 2) ──────────
+## Шейдер берёт глубину у земли под нижней кромкой КВАДА (z = _draw_z), а
+## нарисованная стена на экране стоит на земле в z = _draw_z − _draw_base_y:
+## у башни это 1.4 м, у замка 0.2-0.5. Всё, кто стоял в этой полосе перед
+## стеной, рисовались ЗА ней — отсюда и «рабочий за картинкой» (ТЗ 14.10) и
+## точка строителя max(0.6, _draw_z) + отступ. Сдвиг точки сортировки от
+## камеры на ту же полосу: base·cos(наклон) в видовых координатах
+static func sort_push(base_y: float) -> float:
+	return maxf(base_y, 0.0) * cos(deg_to_rad(RTSCamera.FIXED_PITCH))
 
 ## ── ТОЧКА СДАЧИ РЕСУРСОВ И ВХОДА — ВОРОТА, А НЕ ЦЕНТР (ТЗ 19.09.2026) ─────
 ## Рабочий нёс груз к global_position склада и сдавал в 1.8 м от него — центр
@@ -440,6 +489,9 @@ func _maybe_load_building_sprite() -> void:
 	# Рамка выделения переезжает НА РИСУНОК: пока её строили в _build_visual,
 	# обмерять было нечего (см. _fit_marker_to_sprite)
 	_fit_marker_to_sprite(tex, quad)
+	# Точка сортировки — у земли под нарисованной стеной (sort_push)
+	if _OptB.build_stand_close and _sprite_mat != null:
+		_sprite_mat.set_shader_parameter("depth_push", sort_push(_draw_base_y))
 	# И ФОРМА ПОПАДАНИЯ ЛУЧА — ТУДА ЖЕ (см. _fit_pick_to_sprite)
 	_fit_pick_to_sprite(tex, quad)
 	_add_ground_shadow()
@@ -791,7 +843,13 @@ func work_position(from: Vector3) -> Vector3:
 	var hx: float = build_size.x * 0.5
 	if _draw_half_w >= 0.0:
 		hx = minf(hx, _draw_half_w)
-		if o.z > 0.0:
+		# Вплотную к передней грани фундамента (ТЗ 26.11.2026, build_stand_close):
+		# сортировка рисунка теперь у его подошвы, ремонтник перед ней виден
+		if _OptB.build_stand_close:
+			var fz: float = wall_front_z()
+			if o.z > fz:
+				return global_position + Vector3(clampf(o.x, -hx, hx), 0.0, fz + STAND_FRONT_GAP)
+		elif o.z > 0.0:
 			var cx: float = clampf(o.x, -hx, hx)
 			# Перед основанием СДВИНУТОГО рисунка (ТЗ 14.10): иначе ремонтник
 			# стоит за картинкой и его не видно
@@ -1294,6 +1352,8 @@ func _process(delta: float) -> void:
 				})
 
 const _OptSpawn := preload("res://scripts/perf_config.gd")
+static var _spawn_frame: int = -1
+static var _spawn_frame_n: int = 0
 func _drain_pending_spawns(delta: float = 0.0) -> void:
 	if _pending_spawns.is_empty():
 		_row_gate = 0.0
@@ -1316,6 +1376,16 @@ func _drain_pending_spawns(delta: float = 0.0) -> void:
 		# расстановки в хвосте кадра (кадры 50-54 мс по сторожу). Порция —
 		# spawn_slice_n бойцов за кадр, без паузы между порциями одного отряда
 		var cap: int = maxi(_OptSpawn.spawn_slice_n, 1) if _OptSpawn.spawn_slice else 1000000
+		# Порция — одна на кадр на ВСЕ постройки (ручка spawn_slice_shared)
+		if _OptSpawn.spawn_slice and _OptSpawn.spawn_slice_shared:
+			var pf: int = Engine.get_process_frames()
+			if pf != _spawn_frame:
+				_spawn_frame = pf
+				_spawn_frame_n = 0
+			cap -= _spawn_frame_n
+			if cap <= 0:
+				_row_gate = 0.0
+				return
 		while n < cap and n < _pending_spawns.size() and int((_pending_spawns[n] as Dictionary).get("squad", 0)) == sid0:
 			n += 1
 	else:
@@ -1326,6 +1396,7 @@ func _drain_pending_spawns(delta: float = 0.0) -> void:
 				break
 			n += 1
 	var last_sid := 0
+	_spawn_frame_n += n
 	for _i in range(n):
 		var job: Dictionary = _pending_spawns.pop_front()
 		var r_pos: Vector3 = job.get("rally", Vector3.ZERO)
@@ -1342,6 +1413,11 @@ func _drain_pending_spawns(delta: float = 0.0) -> void:
 			_spawn_slots.erase(last_sid)
 		else:
 			call_deferred("_commit_spawn_formation", last_sid)
+	# К ФЛАЖКУ — ЧЕРЕЗ АТАКУ (ТЗ 27.11.2026, п. 3, ручка rally_attack_move):
+	# заказ вышел целиком — отряд идёт к точке сбора режимом [A], а не голым
+	# маршем (у брода тролли били идущих к флажку, те не отвечали)
+	if SPAWN_WHOLE_SQUAD and last_sid > 0 and bool(first.get("has_rally", false)) 			and (_pending_spawns.is_empty() or int((_pending_spawns[0] as Dictionary).get("squad", 0)) != last_sid):
+		GameManager.call_deferred("rally_attack_move", last_sid, faction)
 	_row_gate = ROW_RELEASE_SEC
 	# Остаток того же отряда выходит следующим кадром, без паузы шеренги
 	if SPAWN_WHOLE_SQUAD and last_sid > 0 and not _pending_spawns.is_empty() 			and int((_pending_spawns[0] as Dictionary).get("squad", 0)) == last_sid:
@@ -2262,6 +2338,10 @@ func _die() -> void:
 		GameManager._disband_squad(int(sid))
 	_drop_obstacle()
 	died.emit(self)
+	# Обрушение (пакет 27.11.2026): звук играет пул AudioManager, а не узел
+	# здания — queue_free его не обрывает
+	if _OptSpawn.sound_pack_1127 and not is_in_group("construction_sites"):
+		AudioManager.play_3d("bld_collapse", global_position)
 	spawn_ruin()
 	queue_free()
 

@@ -20,6 +20,7 @@ extends Node
 ##                  кусок, пять ходок, овца исчезает на пятой; мигает мягко.
 ## Запуск: godot --headless --path . res://qa_start_build/Test.tscn
 
+const _OptSB := preload("res://scripts/perf_config.gd")
 const _UCfg := preload("res://scripts/unit_stats_config.gd")
 const _GobCfg := preload("res://scripts/goblin/goblin_config.gd")
 const _GS := preload("res://scripts/game_settings.gd")
@@ -98,9 +99,9 @@ func _run() -> void:
 	print("\n═════ A. СТАРТ ПАРТИИ ═════")
 	var castles: Array = _player_castles()
 	var workers: Array = _player_workers()
-	verdict("A1 крепости на старте нет, на карте пять рабочих",
-		castles.is_empty() and workers.size() == main.START_WORKER_RESOURCES.size()
-			and workers.size() == 5,
+	verdict("A1 крепости на старте нет, на карте стартовая бригада (15 по start_workers_15, иначе 5)",
+		castles.is_empty() and workers.size() == (main.start_worker_count() if main.has_method("start_worker_count") else main.START_WORKER_RESOURCES.size())
+			and workers.size() == (_UCfg.PLAYER_START_WORKERS if _OptSB.start_workers_15 else 5),
 		"крепостей %d, рабочих %d" % [castles.size(), workers.size()])
 	var a: Vector3 = main.PLAYER_BASE_ANCHOR
 	var inset_x: float = a.x + main.MAP_HALF_X
@@ -148,8 +149,8 @@ func _run() -> void:
 	# CASTLE_SQUAD_SLOTS считали ОТРЯДЫ и сняты вместе со счётом в отрядах
 	var base_s: int = GameManager.pop_army_cap(f)
 	verdict("C1 без крепости потолки — стартовая бригада (%d рабочих, %d бойцов)" % [
-			_UCfg.POP_BASE_WORKERS, _UCfg.ARMY_BASE_UNITS],
-		base_w == _UCfg.POP_BASE_WORKERS and base_s == _UCfg.ARMY_BASE_UNITS,
+			_UCfg.pop_base_workers(), _UCfg.ARMY_BASE_UNITS],
+		base_w == _UCfg.pop_base_workers() and base_s == _UCfg.ARMY_BASE_UNITS,
 		"раб. %d, армия %d" % [base_w, base_s])
 	var castle := Castle.new()
 	castle.faction = f

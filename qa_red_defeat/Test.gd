@@ -21,12 +21,20 @@ var _pass := 0
 var _fail := 0
 var _done := false
 var _out := ""
+## ТЗ 24.11.2026, п. 6: цвета сторон из командной строки (ai=Yellow me=Purple)
+var _ai_col := ""
+var _me_col := ""
+const _Art := preload("res://scripts/ui/SideDefeatArt.gd")
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		var s := String(a)
 		if s.begins_with("--out="):
 			_out = s.substr(6)
+		elif s.begins_with("ai="):
+			_ai_col = s.substr(3)
+		elif s.begins_with("me="):
+			_me_col = s.substr(3)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	call_deferred("_run")
 	get_tree().create_timer(240.0, true).timeout.connect(func():
@@ -112,6 +120,10 @@ func _all_text(root: Node) -> String:
 	return out
 
 func _run() -> void:
+	if _ai_col != "":
+		GameManager.ai_color = _ai_col
+	if _me_col != "":
+		GameManager.player_color = _me_col
 	main = load("res://scenes/Main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	await frames(5)
@@ -130,8 +142,10 @@ func _run() -> void:
 	await frames(3)
 	var ov: Node = _find(hud, "RedDefeatOverlay")
 	var txt: String = _all_text(ov) if ov != null else ""
-	verdict("R1 окно «Красный игрок разбит»: иллюстрация, «игра продолжается», «Продолжить»; пауза; не победа",
-		ov != null and txt.find("Красный игрок разбит") >= 0 and txt.find("продолжается") >= 0
+	var want_title: String = _Art.title_for(false, String(GameManager.ai_color))
+	var want_msg: String = _Art.message_for(false, String(GameManager.ai_color), "").split("\n")[0]
+	verdict("R1 окно «%s»: иллюстрация, «игра продолжается», «Продолжить»; пауза; не победа" % want_title,
+		ov != null and txt.find(want_title) >= 0 and txt.find(want_msg) >= 0 and txt.find("продолжается") >= 0
 		and _find(ov, "RedDefeatArt") != null and _find(ov, "RedDefeatContinue") != null
 		and get_tree().paused and not bool(main._victory_won) and gob0 > 0,
 		"орда построек %d, пауза %s, текст: %s" % [gob0, str(get_tree().paused), txt.replace("\n", " | ")])
@@ -150,6 +164,19 @@ func _run() -> void:
 	main._check_victory()
 	await frames(2)
 	verdict("R4 ручка red_defeat_modal=false: окна нет", _find(hud, "RedDefeatOverlay") == null)
+	# R4б (ТЗ 24.11.2026, п. 6): окно разгрома орды — свой заголовок, сцена,
+	# «на карте ещё <цвет> игрок»
+	hud.show_side_defeated(Constants.FACTION_GOBLIN)
+	await frames(3)
+	var gov: Node = _find(hud, "RedDefeatOverlay")
+	var gtxt: String = _all_text(gov) if gov != null else ""
+	var gwant: String = _Art.side_phrase(String(GameManager.ai_color))
+	verdict("R4б окно «Орда гоблинов разбита»: сцена, «на карте ещё %s»" % gwant,
+		gov != null and gtxt.find("Орда гоблинов разбита") >= 0 and gtxt.find(gwant) >= 0
+		and _find(gov, "RedDefeatArt") != null, gtxt.replace("\n", " | "))
+	await _shot("goblin")
+	hud.close_red_defeated()
+	await frames(2)
 	_Opt.red_defeat_modal = true
 	main.red_defeat_shown = true
 	await _kill_goblin_camp()
@@ -163,8 +190,13 @@ func _run() -> void:
 	var hint: Node = _find(hud, "PlacementHint")
 	verdict("R5 «ПОБЕДА!» без подписи о красном; сообщение орды — уведомлением, без подсказки постройки",
 		vb != null and vtxt.find("ПОБЕДА!") >= 0 and vtxt.find("Красный игрок") < 0
-		and notice != null and (notice as Label).text.find("Лагерь орды") >= 0
-		and (notice as Label).text.find("Выберите место") < 0 and hint == null,
+		# ТЗ 31.10.2026 (разворот): плашки «Лагерь орды уничтожен» нет, пока
+		# ручка horde_defeat_notice выключена — тогда уведомления быть не должно
+		and (((notice == null or (notice as Label).text.find("Лагерь орды") < 0)
+			and not _Opt.horde_defeat_notice)
+			or (notice != null and (notice as Label).text.find("Лагерь орды") >= 0
+			and (notice as Label).text.find("Выберите место") < 0))
+		and hint == null,
 		"баннер: %s | уведомление: %s" % [vtxt.replace("\n", " | "),
 			(notice as Label).text if notice != null else "нет"])
 	await _shot("victory")

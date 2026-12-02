@@ -323,11 +323,14 @@ func shown() -> int:
 func first_sprite() -> MeshInstance3D:
 	return _sprites[0] if not _sprites.is_empty() else null
 
-func _build_sprite(idx: int) -> MeshInstance3D:
-	var folder: String = GameManager.unit_sprite_folder(host.faction, "archer")
-	var path: String = folder + "/Archer_Idle.png"
-	if folder.is_empty() or not ResourceLoader.exists(path):
-		return null
+## Кадр часового по папке листа (ручка roof_sprite_cache): get_image листа —
+## копия всей ленты из видеопамяти, и на 30 лучников, разом поднявшихся на
+## крышу замка, это был кадр 36 мс и +5.7 МБ текстур (сторож .exe 22.11.2026)
+static var _frame_cache: Dictionary = {}
+
+static func _sentinel_tex(path: String) -> ImageTexture:
+	if _OptR.roof_sprite_cache and _frame_cache.has(path):
+		return _frame_cache[path]
 	var sheet := load(path) as Texture2D
 	if sheet == null:
 		return null
@@ -337,6 +340,18 @@ func _build_sprite(idx: int) -> MeshInstance3D:
 	var side: int = mini(img.get_height(), img.get_width())
 	var frame: Image = img.get_region(Rect2i(0, 0, side, side))
 	var tex := ImageTexture.create_from_image(frame)
+	if _OptR.roof_sprite_cache:
+		_frame_cache[path] = tex
+	return tex
+
+func _build_sprite(idx: int) -> MeshInstance3D:
+	var folder: String = GameManager.unit_sprite_folder(host.faction, "archer")
+	var path: String = folder + "/Archer_Idle.png"
+	if folder.is_empty() or not ResourceLoader.exists(path):
+		return null
+	var tex: ImageTexture = _sentinel_tex(path)
+	if tex == null:
+		return null
 	var quad := QuadMesh.new()
 	quad.size = Vector2(SPRITE_SIZE_M, SPRITE_SIZE_M)
 	quad.material = _BBUtilR.make_building_material(tex, Color.WHITE, 0.5)

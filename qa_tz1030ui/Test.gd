@@ -358,8 +358,11 @@ func _run() -> void:
 	if slot != null:
 		for b in slot.get_children():
 			var fg: Node = b.get_node_or_null("GroupFigure")
+			# ТЗ 24.11.2026: фигура режется из ленты покоя (AtlasTexture без
+			# своего пути) — род фигуры лежит меткой figure_uid
 			if fg != null and (fg as TextureRect).texture != null \
-					and (fg as TextureRect).texture.resource_path.ends_with("worker.png"):
+					and (String(fg.get_meta("figure_uid", "")) == "worker"
+						or (fg as TextureRect).texture.resource_path.ends_with("worker.png")):
 				fig_ok = true
 	verdict("F2 на ячейке рабочих — фигура рабочего", fig_ok)
 	hud._on_type_filter_pressed("worker")

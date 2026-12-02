@@ -156,10 +156,31 @@ static func texture_for(level: int, side: int = 0) -> Texture2D:
 const SIDE_KEY := 100000
 const SIDE_RED := 1
 
+## Жёлтая сторона (ТЗ 27.11.2026, ручка banner_side_color): жёлтое поле, младшие галочки белые, старшие — КРАСНЫЕ (золото на жёлтом не читается)
+const SIDE_YELLOW := 2
+const BANNER_YELLOW := Color(0.91, 0.745, 0.157)
+
 static func side_of(faction: int) -> int:
+	if _OptB.banner_side_color and (faction == 0 or faction == 1):
+		var ml: MainLoop = Engine.get_main_loop()
+		var gm: Node = (ml as SceneTree).root.get_node_or_null("GameManager") if ml is SceneTree else null
+		if gm != null:
+			var c: String = String(gm.color_of(faction))
+			if c == "Yellow":
+				return SIDE_YELLOW
+			if c == "Red":
+				return SIDE_RED
+			if c == "Blue":
+				return 0
 	return SIDE_RED if _OptB.faction_banners and faction == 1 else 0
 
 static func _side_tier(tier: Dictionary, side: int) -> void:
+	if side == SIDE_YELLOW:
+		tier["cloth"] = BANNER_YELLOW
+		var cc: Color = tier.get("chevron_col", Color.WHITE) as Color
+		if not cc.is_equal_approx(_UCfg.CHEV_WHITE):
+			tier["chevron_col"] = _UCfg.CHEV_RED
+		return
 	if side != SIDE_RED:
 		return
 	tier["cloth"] = _UCfg.BANNER_RED
@@ -378,8 +399,15 @@ static func _draw_elite_rank(img: Image, cx: int, x0: int, x1: int, y1: int, vet
 			var eg: bool = y == top or y == bottom or x == gx0 or x == gx1
 			var red: bool = side == SIDE_RED
 			var edge_col: Color = _UCfg.BANNER_PURPLE if legend else (_UCfg.BANNER_RED.darkened(0.45) if red else ELITE_PLATE_DARK)
-			img.set_pixel(x, y, edge_col if eg else (_UCfg.BANNER_RED if red else ELITE_PLATE))
+			var plate: Color = _UCfg.BANNER_RED if red else ELITE_PLATE
+			if side == SIDE_YELLOW:
+				plate = BANNER_YELLOW
+				if not legend:
+					edge_col = BANNER_YELLOW.darkened(0.45)
+			img.set_pixel(x, y, edge_col if eg else plate)
 	var col: Color = elite_chevron_color(vet_lvl)
+	if side == SIDE_YELLOW and not col.is_equal_approx(_UCfg.CHEV_WHITE):
+		col = _UCfg.CHEV_RED
 	var hw: int = ELITE_HALF - 4
 	for k in range(n):
 		var yt: int = lead + k * ELITE_GOLD_STEP
@@ -536,12 +564,10 @@ const GOB_RED := Color(0.80, 0.12, 0.12)
 const GOB_BLUE := Color(0.16, 0.36, 0.86)
 const GOB_YELLOW := Color(0.98, 0.84, 0.16)
 
-## Цвет знака орды по ступени 1-9: красный 1-3, синий 4-6, жёлтый 7-9
+## Цвет знака орды по рангу: красный 1-3, жёлтый 4-6 и легенда (шкала 6 рангов, ТЗ 27.11.2026; синей тройки больше нет)
 static func goblin_mark_color(step: int) -> Color:
 	if step <= 3:
 		return GOB_RED
-	if step <= 6:
-		return GOB_BLUE
 	return GOB_YELLOW
 
 static func goblin_pennant_texture(level: int, white: bool = false) -> Texture2D:
@@ -818,7 +844,10 @@ static func _render(tier: Dictionary) -> ImageTexture:
 		_UCfg.BANNER_GUIDON:
 			_draw_guidon(img, cloth, tier)
 		_:
-			_draw_pennant(img, cloth, tier)
+			if _OptB.banner_swallow and not bool(tier.get("legend", false)):
+				_draw_swallow(img, cloth, tier)
+			else:
+				_draw_pennant(img, cloth, tier)
 
 	# Древко ПОСЛЕ полотнища: оно должно лежать поверх его левого края, иначе
 	# на стыке видна ступенька, и знамя выглядит приклеенным сбоку, а не
@@ -873,6 +902,65 @@ static func _draw_pennant(img: Image, cloth: Color, tier: Dictionary) -> void:
 	if tier.has("edge"):
 		_frame_cloth(img, tier["edge"] as Color, FLAG_X0 + POLE_W, FLAG_TOP, x1, FLAG_TOP + FLAG_H)
 	_draw_chevrons(img, tier, FLAG_TOP, FLAG_H)
+
+## ── УЗКИЙ ФЛАГ С ДВУМЯ ЯЗЫКАМИ (ТЗ 27.11.2026, ручка banner_swallow) ──────
+## Набросок владельца утверждён 27.11 (вариант B, галочки): полотнище на треть
+## ниже вымпела (30 против 45), из свободного края вырезан клин; лычки —
+## широкие галочки остриём от древка, нижняя половина в тени. Цвет поля —
+## цвет стороны (tier["cloth"]), цвет галочек — tier["chevron_col"]
+const SW_H := 30
+const SW_LEN := 74
+const SW_NOTCH := 26
+const SW_TAPER := 2          ## на столько сходится каждая кромка к свободному краю
+const SW_CHEV_T := 6         ## толщина галочки
+const SW_CHEV_TIP := 9       ## вынос острия
+const SW_CHEV_X0 := 9        ## отступ первой галочки от древка
+const SW_CHEV_STEP := 12
+const SW_CHEV_PAD := 3       ## поле сверху и снизу
+
+static func _draw_swallow(img: Image, cloth: Color, tier: Dictionary) -> void:
+	var x0: int = FLAG_X0
+	var x1: int = x0 + SW_LEN
+	var top: int = FLAG_TOP
+	var mid: float = float(top) + float(SW_H) * 0.5
+	var dark: Color = cloth.darkened(0.22)
+	var hoist: Color = cloth.darkened(0.30)
+	var light: Color = cloth.lightened(0.15)
+	for x in range(x0, x1 + 1):
+		var t: float = float(x - x0) / float(SW_LEN)
+		var y_top: int = top + int(round(float(SW_TAPER) * t))
+		var y_bot: int = top + SW_H - int(round(float(SW_TAPER) * t))
+		var cut: float = 0.0
+		if x > x1 - SW_NOTCH:
+			cut = float(y_bot - y_top) * 0.5 * float(x - (x1 - SW_NOTCH)) / float(SW_NOTCH)
+		for y in range(y_top, y_bot + 1):
+			if absf(float(y) - mid) < cut:
+				continue
+			var col: Color = cloth
+			if x < x0 + POLE_W + 3:
+				col = hoist
+			elif y >= y_bot - 3:
+				col = dark
+			elif y == y_top + 1:
+				col = light
+			img.set_pixel(x, y, col)
+	if tier.has("edge"):
+		_frame_cloth(img, tier["edge"] as Color, x0 + POLE_W, top, x1, top + SW_H)
+	var n: int = int(tier.get("chevrons", 0))
+	var ccol: Color = tier.get("chevron_col", _UCfg.BANNER_CHEVRON) as Color
+	var cshade: Color = ccol.darkened(0.16)
+	var half: int = SW_H / 2 - SW_CHEV_PAD
+	var imid: int = top + SW_H / 2
+	for k in range(n):
+		var bx: int = x0 + POLE_W + SW_CHEV_X0 + k * SW_CHEV_STEP
+		for dy in range(-half, half + 1):
+			var sh: int = int(round(float(SW_CHEV_TIP) * (1.0 - float(absi(dy)) / float(half))))
+			var y2: int = imid + dy
+			for tt in range(SW_CHEV_T):
+				var px: int = bx + sh + tt
+				if px < 0 or px >= W or img.get_pixel(px, y2).a <= 0.5:
+					continue
+				img.set_pixel(px, y2, cshade if dy > 0 else ccol)
 
 ## Рамка полотнища в FRAME_PX пикселей: ткань, у которой в этом радиусе есть
 ## пустота, — край (фиолетовая рамка легенды, ТЗ 31.10.2026)
@@ -1041,6 +1129,10 @@ static func _draw_chevrons(img: Image, tier: Dictionary, top: int, h: int) -> vo
 ## фигурой: фигур четыре (древко, навершие, полотнище, бахрома), и обводить
 ## каждую по отдельности значило бы получить кант ВНУТРИ знамени на их стыках
 static func _outline(img: Image) -> void:
+	if _OptB.banner_outline_fast and img.get_format() == Image.FORMAT_RGBA8 \
+			and img.get_width() == W and img.get_height() == H:
+		_outline_fast(img)
+		return
 	var src := Image.create_from_data(W, H, false, Image.FORMAT_RGBA8,
 		img.get_data())
 	for y in range(H):
@@ -1063,3 +1155,47 @@ static func _outline(img: Image) -> void:
 					break
 			if near:
 				img.set_pixel(x, y, OUTLINE)
+
+## ── БЫСТРАЯ ОБВОДКА (рывки кадра 22.11.2026, ручка banner_outline_fast) ────
+## Прежний проход звал get_pixel до девяти раз на пиксель (≈150 тыс. вызовов на
+## полотно 128×160, 30-50 мс) — и делал это посреди боя: штандарт за общий
+## опыт, новая ступень знамени, лоскут орды. Тот же результат бит в бит:
+## маска непрозрачных (альфа ≥ 128 — то же, что get_pixel().a > 0.5)
+## расширяется восемью сдвигами blend_rect (маска 0/255 — смешение точное),
+## кант ложится туда, где расширенная маска есть, а исходной нет
+static func _outline_fast(img: Image) -> void:
+	var data: PackedByteArray = img.get_data()
+	var n: int = W * H
+	var mb := PackedByteArray()
+	mb.resize(n * 4)
+	for i in range(n):
+		if data[i * 4 + 3] >= 128:
+			var o: int = i * 4
+			mb[o] = 255
+			mb[o + 1] = 255
+			mb[o + 2] = 255
+			mb[o + 3] = 255
+	var mask := Image.create_from_data(W, H, false, Image.FORMAT_RGBA8, mb)
+	var dil := Image.create_empty(W, H, false, Image.FORMAT_RGBA8)
+	var full := Rect2i(0, 0, W, H)
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if dx != 0 or dy != 0:
+				dil.blend_rect(mask, full, Vector2i(dx, dy))
+	var db: PackedByteArray = dil.get_data()
+	# Байты канта — тем же преобразованием, каким их пишет set_pixel
+	var one := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+	one.set_pixel(0, 0, OUTLINE)
+	var ob: PackedByteArray = one.get_data()
+	var o0: int = ob[0]
+	var o1: int = ob[1]
+	var o2: int = ob[2]
+	var o3: int = ob[3]
+	for i in range(n):
+		var o: int = i * 4
+		if db[o + 3] != 0 and mb[o + 3] == 0:
+			data[o] = o0
+			data[o + 1] = o1
+			data[o + 2] = o2
+			data[o + 3] = o3
+	img.set_data(W, H, false, Image.FORMAT_RGBA8, data)

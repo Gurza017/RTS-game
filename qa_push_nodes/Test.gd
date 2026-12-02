@@ -607,5 +607,20 @@ func _block_d() -> void:
 		str(met), pmin, x0, x1, _mode(int(s1[0])), _mode(int(s2[0]))])
 	verdict("D1 «Защита» проигрывает по весу (P ≤ −зоны) — сцена воспроизведена", pmin <= -GameManager.PUSH_DEAD,
 		"P до %.2f" % pmin)
-	verdict("D2 «Защита»: передний ряд при живом строе не сдвинут массой (< 0.3 м)", absf(x1 - x0) < 0.3,
-		"%.2f м" % (x1 - x0))
+	# 01.12.2026 (push_wall_cmp, решение владельца): «Защита» упруго поджимается —
+	# передний ряд отходит не дальше запаса сжатия, тыл стоит
+	var dep0: float = (float(x0s[x0s.size() - 1]) - float(x0s[0])) if x0s.size() > 1 else 0.0
+	var budget: float = (dep0 * (1.0 - GameManager.PUSH_WALL_CMP_MIN) + 0.3) if _Opt.push_wall_cmp else 0.3
+	verdict("D2 «Защита»: передний ряд при живом строе не дальше упругого поджатия (< %.2f м)" % budget,
+		absf(x1 - x0) < budget, "%.2f м (глубина %.2f)" % [x1 - x0, dep0])
+	if _Opt.push_wall_cmp:
+		var rr_cut: float = float(x0s[int(x0s.size() / 3)]) if not x0s.is_empty() else 0.0
+		var rdx: Array = []
+		for m in _alive(sm):
+			var id3: int = (m as Unit).get_instance_id()
+			if post0.has(id3) and float(post0[id3]) <= rr_cut:
+				rdx.append((m as Unit).global_position.x - float(post0[id3]))
+		rdx.sort()
+		var rmed: float = float(rdx[rdx.size() / 2]) if not rdx.is_empty() else 0.0
+		print("  D: тыл «Защиты» (%d) %.2f м" % [rdx.size(), rmed])
+		verdict("D3 «Защита»: тыл не отступает целиком (< 0.3 м)", absf(rmed) < 0.3, "%.2f м" % rmed)

@@ -559,6 +559,8 @@ func _plant_tree_now() -> void:
 		return
 	_veg_base = global_position
 	_veg_slot = GameManager.veg.plant(_veg_tex, _veg_base, TREE_HEIGHT * tree_scale, root)
+	if _veg_slot != null:
+		_veg_slot.is_tree = true
 
 ## Снять дерево с общей отрисовки (срубили, выгрузили карту). Идемпотентно
 ## ── ПОДСВЕТКА ПРИ НАВЕДЕНИИ ─────────────────────────────────────────────────

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://c548uxv4k02u1"
+path="res://.godot/imported/universfield-confused-male-voice-huh-352694.mp3-ccca1918d22c23d5d694f48dabed9d89.mp3str"
+
+[deps]
+
+source_file="res://assets/factions/humans/Sounds Human/universfield-confused-male-voice-huh-352694.mp3"
+dest_files=["res://.godot/imported/universfield-confused-male-voice-huh-352694.mp3-ccca1918d22c23d5d694f48dabed9d89.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

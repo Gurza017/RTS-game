@@ -57,12 +57,52 @@ func _run() -> void:
 		gold.size.y >= wood.size.y * 0.8, "дерево %s, золото %s" % [str(wood.size), str(gold.size)])
 	var ed: LineEdit = p.get("_lot_edit")
 	verdict("A3 поле партии показывает «10 000»", ed != null and ed.text == "10 000", ed.text if ed != null else "-")
+	# ── ТЗ 23.11.2026: сетка колонок ряда «Количество», подписи по центру,
+	# итог и курс — в центральной секции (ширина четырёх колонок ресурсов)
+	var meat: Rect2 = ((p.get("_give_btns") as Dictionary)[Constants.RESOURCE_FOOD] as Button).get_global_rect()
+	var wood_b: Rect2 = ((p.get("_give_btns") as Dictionary)[Constants.RESOURCE_WOOD] as Button).get_global_rect()
+	var plus: Rect2 = (p.find_child("MarketPlus", true, false) as Control).get_global_rect()
+	var minus: Rect2 = (p.find_child("MarketMinus", true, false) as Control).get_global_rect()
+	verdict("A4 правый край «+» = правый край кнопки мяса", absf(plus.end.x - meat.end.x) <= 1.0,
+		"«+» %.1f, мясо %.1f" % [plus.end.x, meat.end.x])
+	verdict("A5 левый край «−» = левый край кнопки дерева", absf(minus.position.x - wood_b.position.x) <= 1.0,
+		"«−» %.1f, дерево %.1f" % [minus.position.x, wood_b.position.x])
+	var all_b: Rect2 = (p.find_child("MarketAll", true, false) as Control).get_global_rect()
+	var ic: Rect2 = (p.find_child("MarketIcon", true, false) as Control).get_global_rect()
+	verdict("A6 «Всё» в колонке иконки рынка", all_b.position.x >= meat.end.x and absf(all_b.end.x - ic.end.x) <= 1.0,
+		"Всё %s, иконка %s" % [str(all_b), str(ic)])
+	await _mid_check(p, wood_b.position.x, meat.end.x, "B")
 	await RenderingServer.frame_post_draw
 	var img: Image = get_viewport().get_texture().get_image()
 	img.save_png(_out + ".png")
 	print("  снимок: %s.png (окно %s)" % [_out, str(box)])
+	# Длинная строка: 20 000 камня → еда (самые длинные числа и имена)
+	p.call("_set_give", Constants.RESOURCE_STONE)
+	p.call("_set_get", Constants.RESOURCE_FOOD)
+	p.call("_set_lot", 20000.0)
+	for _i in range(3):
+		await get_tree().process_frame
+	await _mid_check(p, wood_b.position.x, meat.end.x, "C")
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(_out + "_long.png")
+	print("  снимок: %s_long.png" % _out)
 	print("\n═════ ИТОГ qa_market_ui: прошло %d, провалов: %d ═════" % [_pass, _fail])
 	get_tree().quit()
+
+## Итог и курс: текст (по ширине строки шрифта) внутри секции [x0, x1] и по её центру;
+## подписи строк — по центру колонки подписи
+func _mid_check(p: Node, x0: float, x1: float, tag: String) -> void:
+	for nm in ["MarketResult", "MarketRate"]:
+		var l: Label = p.find_child(nm, true, false) as Label
+		var r: Rect2 = l.get_global_rect()
+		var fs: int = l.get_theme_font_size("font_size")
+		var tw: float = l.get_theme_font("font").get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var cx: float = r.get_center().x
+		var ok: bool = absf(r.position.x - x0) <= 1.0 and absf(r.end.x - x1) <= 1.0 and tw <= (x1 - x0) + 0.5
+		verdict("%s %s в центральной секции" % [tag, nm], ok,
+			"«%s» кегль %d, текст %.0f px, ячейка %.0f..%.0f, секция %.0f..%.0f, центр %.0f" % [
+				l.text.replace("\n", " | "), fs, tw, r.position.x, r.end.x, x0, x1, cx])
+	await get_tree().process_frame
 
 func _all_controls(n: Node) -> Array:
 	var out: Array = []

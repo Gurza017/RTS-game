@@ -123,6 +123,7 @@ func _deep_start() -> void:
 	# Границы отрисовки — для разбора «вне физики и _process» (ТЗ 19.11.2026)
 	RenderingServer.frame_pre_draw.connect(_on_pre_draw)
 	RenderingServer.frame_post_draw.connect(_on_post_draw)
+	get_tree().root.window_input.connect(_on_window_input)
 
 var _t_pre: int = 0
 var _t_post: int = 0
@@ -139,10 +140,32 @@ func _fw_prof_peaks() -> String:
 static var fw_stat: Array = [0, 0, 0, 0]
 func _fw_mark() -> void:
 	_t_mark = Time.get_ticks_usec()
+## Партия .exe 01.12.2026: «кадр» 1834 мс на t=2050 — пауза. Узел сторожа на
+## паузе не тикает, а отрисовка идёт: кадр, рисовавшийся под паузой, помечается
+## здесь, и первый _process после снятия паузы его не считает (в нём физтакт уже
+## был, прежний фильтр «дольше 0.6 с без физтакта» его пропускал)
+var _fw_was_paused: bool = false
 func _on_pre_draw() -> void:
 	_t_pre = Time.get_ticks_usec()
+	if is_inside_tree() and get_tree().paused:
+		_fw_was_paused = true
 func _on_post_draw() -> void:
 	_t_post = Time.get_ticks_usec()
+
+## ── ВВОД В «МЕЖДУ КАДРАМИ» (партия .exe 27.11.2026) ─────────────────────────
+## Обработчики ввода (клик → выделение → панель) исполняются между отрисовкой
+## и физтактом: 42 рывка партии по 45-80 мс сидели там без подписи. Сигнал окна
+## приходит ДО узлов: от первого события кадра до физтакта — цена обработчиков
+var _fw_in_t0: int = 0
+var _fw_in_what: String = ""
+func _on_window_input(ev: InputEvent) -> void:
+	if _fw_in_t0 == 0:
+		_fw_in_t0 = Time.get_ticks_usec()
+		_fw_in_what = ""
+	if ev is InputEventMouseButton:
+		_fw_in_what = "мышь %d %s" % [(ev as InputEventMouseButton).button_index, "нажата" if ev.is_pressed() else "отпущена"]
+	elif ev is InputEventKey and not ev.is_echo():
+		_fw_in_what = "клавиша %s %s" % [OS.get_keycode_string((ev as InputEventKey).keycode), "нажата" if ev.is_pressed() else "отпущена"]
 
 func _edge_phys() -> void:
 	if _t_phys0 == 0:
@@ -240,6 +263,9 @@ func _fw_check(now: int) -> void:
 	fw_stat[2] += 1 if tail_us > 5000 else 0
 	fw_stat[3] += draw_us
 	var gap_us: int = maxi((_t_phys0 if _t_phys0 > 0 else now) - _t_post, 0) if _t_post >= _t_pre else 0
+	var in_us: int = clampi((_t_phys0 if _t_phys0 > 0 else now) - _fw_in_t0, 0, gap_us) if _fw_in_t0 >= _t_post and _fw_in_t0 > 0 else 0
+	var in_what: String = _fw_in_what
+	_fw_in_t0 = 0
 	var nodes: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	var objs: int = int(Performance.get_monitor(Performance.OBJECT_COUNT))
 	var tex_kb: int = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1024)
@@ -258,8 +284,13 @@ func _fw_check(now: int) -> void:
 		gc0 = c0 - _fw_gc0
 		_fw_gc0 = c0
 	# Пауза, сворачивание окна, загрузка — не кадр партии
-	if total <= int(_Opt.frame_watch_ms * 1000.0) or total > 5000000 or get_tree().paused or _frames < 30:
-		_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear()
+	# Кадр длиннее 0.6 с без единого физтакта — снятая пауза/свёрнутое окно
+	# (партия 27.11.2026: 7 ложных «кадров» по 0.7-5 с с «тактов 0»)
+	var was_paused: bool = _fw_was_paused
+	_fw_was_paused = false
+	if total <= int(_Opt.frame_watch_ms * 1000.0) or total > 5000000 or get_tree().paused or was_paused or _frames < 30 \
+			or (total > 600000 and _t_phys0 <= 0):
+		_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear(); _Opt.fw_art.clear()
 		return
 	heavy_frames += 1
 	var ms: float = float(total) * 0.001
@@ -267,7 +298,7 @@ func _fw_check(now: int) -> void:
 	# Кадр в 1.3 порога и длиннее пишется всегда: лимит строк глотал именно редкие пики
 	if ms < _Opt.frame_watch_ms * 1.3 and now - _fw_last_us < int(_Opt.frame_watch_gap_sec * 1000000.0):
 		_fw_skipped += 1
-		_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear()
+		_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear(); _Opt.fw_art.clear()
 		return
 	_fw_last_us = now
 	var phys_us: int = (now - _t_phys0) if _t_phys0 > 0 else 0
@@ -297,21 +328,23 @@ func _fw_check(now: int) -> void:
 	var units: int = GameManager.active_units() if GameManager.has_method("active_units") else 0
 	var rcpu: float = RenderingServer.viewport_get_measured_render_time_cpu(_vp_rid) + RenderingServer.get_frame_setup_time_cpu()
 	var rgpu: float = RenderingServer.viewport_get_measured_render_time_gpu(_vp_rid)
-	print("[ТЯЖЁЛЫЙ КАДР] t=%.0f кадр %.0f мс: физика %.1f (тактов %d; узлы %.1f, после узлов %.1f), _process %.1f (вне этапов %.1f), вне них %.1f [хвост кадра %.1f (из них отложенные вызовы %.1f), отрисовка %.1f, между кадрами %.1f; рендер CPU %.1f, GPU %.1f; узлов %+d, объектов %+d, текстуры %+d КБ, буферы %+d КБ, GC0 %d] | %s | приказов %d, сканов %d, A* %d | бойцов в тике %d%s" % [
+	print("[ТЯЖЁЛЫЙ КАДР] t=%.0f кадр %.0f мс: физика %.1f (тактов %d; узлы %.1f, после узлов %.1f), _process %.1f (вне этапов %.1f), вне них %.1f [хвост кадра %.1f (из них отложенные вызовы %.1f), отрисовка %.1f, между кадрами %.1f%s; рендер CPU %.1f, GPU %.1f; узлов %+d, объектов %+d, текстуры %+d КБ, буферы %+d КБ, GC0 %d] | %s | приказов %d, сканов %d, A* %d | бойцов в тике %d%s" % [
 		_clock(), ms, float(phys_us) * 0.001, ticks, float(physcb_us) * 0.001, float(phys_us - physcb_us) * 0.001, float(proc_us) * 0.001, float(proc_other) * 0.001,
 		maxf(ms - float(phys_us + proc_us) * 0.001, 0.0), float(tail_us) * 0.001, float(defer_us) * 0.001, float(draw_us) * 0.001, float(gap_us) * 0.001,
+		(" (из них ввод %.1f: %s)" % [float(in_us) * 0.001, in_what if in_what != "" else "движение мыши"]) if in_us >= 1000 else "",
 		rcpu, rgpu, d_nodes, d_objs, d_tex, d_buf, gc0, ", ".join(parts), cmd, scan, nav, units,
 		((" | сборка мусора .NET: gen1 %d, gen2 %d" % [gc1, gc2]) if gc1 + gc2 > 0 else "")
 		+ _fw_prof_peaks()
+		+ ((" | листы с диска: " + "; ".join(_Opt.fw_art)) if not _Opt.fw_art.is_empty() else "")
 		+ ((" | самый долгий тик бойца %.1f мс: %s" % [float(_Opt.fw_unit_us) * 0.001, _Opt.fw_unit_desc]) if _Opt.fw_unit_us >= 2000 else "")
 		+ ((" | пропущено строк: %d" % _fw_skipped) if _fw_skipped > 0 else "")])
 	GameManager.tm_event("heavy_frame", {"ms": snappedf(ms, 0.1), "phys": snappedf(float(phys_us) * 0.001, 0.1),
 		"ticks": ticks, "proc": snappedf(float(proc_us) * 0.001, 0.1), "top": top, "cmd": cmd, "scan": scan,
 		"nav": nav, "units": units, "skipped": _fw_skipped, "gc1": gc1, "gc2": gc2,
-		"tail": snappedf(float(tail_us) * 0.001, 0.1), "draw": snappedf(float(draw_us) * 0.001, 0.1), "gap": snappedf(float(gap_us) * 0.001, 0.1),
+		"tail": snappedf(float(tail_us) * 0.001, 0.1), "draw": snappedf(float(draw_us) * 0.001, 0.1), "gap": snappedf(float(gap_us) * 0.001, 0.1), "input": snappedf(float(in_us) * 0.001, 0.1), "input_what": in_what,
 		"d_nodes": d_nodes, "d_objs": d_objs, "d_tex_kb": d_tex, "d_buf_kb": d_buf})
 	_fw_skipped = 0
-	_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear()
+	_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear(); _Opt.fw_art.clear()
 
 ## Этапы, вложенные в другие этапы _process (в сумму «учтено» дважды не идут)
 const _FW_NESTED := {"go_production": 1, "go_prune": 1, "go_waves": 1, "go_guards": 1, "ld_sorties": 1,

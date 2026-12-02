@@ -310,7 +310,9 @@ func _d_charge() -> void:
 		p_ok = absf(p.pitch_scale - float(AudioManager.GALLOP_LAYER_PITCH[0]) * AudioManager.GALLOP_CHARGE_PITCH) < 0.001
 	verdict("D1 разгон — табун громче (+GALLOP_CHARGE_DB к цели) и чаще (питч ×1.08)",
 		not rec.is_empty() and bool(rec["charge"]) and p_ok
-		and float(rec["target"]) > float(rec0.get("target", 0.0)) * 1.2,
+		and AudioManager.GALLOP_CHARGE_DB > 0.0
+		and float(rec["target"]) > float(rec0.get("target", 0.0))
+			* lerpf(1.0, db_to_linear(AudioManager.GALLOP_CHARGE_DB), 0.8),
 		"цель %.2f → %.2f" % [float(rec0.get("target", 0.0)), float(rec.get("target", 0.0))])
 	verdict("D2 начало рывка открыло окно клича отряда", _win(sid, AudioManager.SLOT_CAV_CRY))
 	for u in _members(sid):
@@ -448,13 +450,14 @@ func _g_levels() -> void:
 	var run: AudioStream = AudioManager._stream(AudioManager.MARCH_RUN_LOOP)
 	AudioManager._loop(run, AudioManager.MARCH_RUN_START_SEC)
 	var L: float = herd.get_length()
-	var single: float = await _measure([[herd, AudioManager.GALLOP_HERD_DB, 1.0, 0.5]], 3.0)
+	var boost: float = AudioManager.gallop_boost_db()
+	var single: float = await _measure([[herd, AudioManager.GALLOP_HERD_DB + boost, 1.0, 0.5]], 3.0)
 	var lay: Array = []
 	for li in range(AudioManager.GALLOP_LAYERS):
-		lay.append([herd, AudioManager.GALLOP_LAYER_DB, float(AudioManager.GALLOP_LAYER_PITCH[li]),
+		lay.append([herd, AudioManager.GALLOP_LAYER_DB + boost, float(AudioManager.GALLOP_LAYER_PITCH[li]),
 			float(AudioManager.GALLOP_LAYER_PHASE[li]) * L + 0.5])
 	var layered: float = await _measure(lay, 3.0)
-	var lone_db: float = await _measure([[lone, AudioManager.GALLOP_LONE_DB, 1.0, 0.0]], 3.0)
+	var lone_db: float = await _measure([[lone, AudioManager.GALLOP_LONE_DB + boost, 1.0, 0.0]], 3.0)
 	var run_db: float = await _measure([[run, AudioManager.MARCH_RUN_DB, AudioManager.MARCH_RUN_PITCH,
 		AudioManager.MARCH_RUN_START_SEC]], 3.0)
 	var hit: AudioStream = AudioManager._stream(AudioManager.sfx_path("Sword_hit_armor 1.mp3"))
@@ -468,14 +471,18 @@ func _g_levels() -> void:
 	if single < -90.0 or run_db < -90.0:
 		verdict("G0 шина-зонд слышит (dummy-драйвер микширует)", false, "тишина")
 		return
-	verdict("G1 табун тише бега пехоты, но слышен (−8…0 дБ от бега)",
-		single < run_db and single > run_db - 8.0 and layered < run_db and layered > run_db - 8.0,
+	# 01.12.2026 (gallop_loud): владелец снял «табун тише бега» — скачка обязана
+	# читаться; без ручки — прежнее правило 13.11
+	var hi: float = AudioManager.GALLOP_LOUD_DB + 2.0 if boost > 0.0 else 0.0
+	var lo: float = 2.0 if boost > 0.0 else -8.0
+	verdict("G1 табун слышен относительно бега пехоты (%+.0f…%+.0f дБ от бега)" % [lo, hi],
+		single < run_db + hi and single > run_db + lo and layered < run_db + hi and layered > run_db + lo,
 		"цельный %+.1f, слоями %+.1f дБ к бегу" % [single - run_db, layered - run_db])
 	verdict("G2 три слоя по −4.77 дБ дают уровень цельного лупа (±1.5 дБ: сумма некогерентна)",
 		absf(layered - single) < 1.5, "%.1f против %.1f" % [layered, single])
 	verdict("G3 одиночка тише табуна", lone_db < single, "%.1f против %.1f" % [lone_db, single])
 	verdict("G4 клич и удар копыт тише попадания мечом (пик 100 мс)",
 		cry_pk < hit_pk and bu_pk < hit_pk, "клич %+.1f, копыта %+.1f дБ к sword_hit" % [cry_pk - hit_pk, bu_pk - hit_pk])
-	verdict("G5 разгон табуна не громче бега пехоты больше чем на 1 дБ",
-		single + AudioManager.GALLOP_CHARGE_DB < run_db + 1.0,
+	verdict("G5 разгон табуна не громче бега пехоты больше чем на %.0f дБ" % (hi + 1.0 if boost > 0.0 else 1.0),
+		single + AudioManager.GALLOP_CHARGE_DB < run_db + (hi + 1.0 if boost > 0.0 else 1.0),
 		"%.1f против %.1f" % [single + AudioManager.GALLOP_CHARGE_DB, run_db])

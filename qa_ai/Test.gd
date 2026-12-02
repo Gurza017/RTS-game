@@ -147,7 +147,7 @@ func _test_start() -> void:
 	for b in get_tree().get_nodes_in_group("enemy_buildings"):
 		blds.append((b as Building).display_name)
 	print("  рабочих=%d (конфиг START_WORKERS=%d), БОЕВЫХ=%d (должно быть 0)" % [
-		workers, _AICfg.START_WORKERS, combat])
+		workers, _AICfg.start_workers(), combat])
 	print("  постройки ИИ: %s" % str(blds))
 	# 14.09.2026: рудник ИИ на нижней горушке принадлежит ему с рождения —
 	# он не постройка ИИ по замыслу стенда (Main._spawn_gold_mines), отсеиваем
@@ -186,8 +186,8 @@ func _test_start() -> void:
 		if not GameManager.squad_is_home_guard(u.squad_id) or not u.dormant:
 			guard_ok = false
 	verdict("2 старт: %d рабочих, замок + %d башен, боевых на карте %d и все — спящая охрана" % [
-			_AICfg.START_WORKERS, want_towers, want_guard],
-		workers == _AICfg.START_WORKERS and has_castle and towers == want_towers
+			_AICfg.start_workers(), want_towers, want_guard],
+		workers == _AICfg.start_workers() and has_castle and towers == want_towers
 			and other.is_empty() and combat == want_guard and guard_ok,
 		"боевых=%d (надо %d, охрана+сон=%s) рабочих=%d башен=%d постройки=%s" % [
 			combat, want_guard, str(guard_ok), workers, towers, str(blds)])

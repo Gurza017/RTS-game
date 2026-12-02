@@ -67,7 +67,7 @@ const RIGHT_FACTIONS := [["Красные (люди и гоблины)", Constan
 	["Орда (зелёные)", Constants.FACTION_GOBLIN]]
 
 ## Роды с эквалайзером (первый этап): [род, подпись вкладки]
-const EQ_KINDS := [["spearman", "Копейщики"], ["pig_boss", "Свинобосс"], ["horseman", "Всадники"], ["goblin_rider", "Свиноконница"], ["dust", "Пыль"]]
+const EQ_KINDS := [["spearman", "Копейщики"], ["warrior", "Мечники"], ["swordsman", "Двуручники"], ["archer", "Лучники"], ["pig_boss", "Свинобосс"], ["horseman", "Всадники"], ["goblin_rider", "Свиноконница"], ["dust", "Пыль"]]
 ## Рода с панелью кавалерии: род -> префикс id ползунков
 const CAV_KINDS := {"horseman": "hcav", "goblin_rider": "cav"}
 const EQ_TABS := [["state", "Состояние"], ["atk", "Атака"], ["forge", "Кузница"]]
@@ -258,6 +258,12 @@ func _stat_base(kind: String, field: String) -> float:
 	var v: float = float(s.get(String(STAT_FIELDS[field]), 0.0))
 	if field == "max_health" and _Opt.ttk_press and kind in _UCfg.TTK_UNITS:
 		v *= _UCfg.TTK_HEALTH_MULT
+	# Постоянные настройки («КОНФИГ», GameTuning) боец получает при рождении
+	# поверх конфига — ползунок обязан показывать то же число, что у бойца
+	if _Opt.sandbox_cfg_chain:
+		var gt: Variant = _GameTuningSB._units.get(kind)
+		if gt != null and (gt as Dictionary).has(field):
+			v = float((gt as Dictionary)[field])
 	return v
 
 func _stat_get(kind: String, field: String) -> float:
@@ -339,6 +345,12 @@ func _add_common(kind: String, pre: String, hp_max: float, dmg_max: float, rng_m
 func _build_params() -> void:
 	# ── КОПЕЙЩИКИ ──────────────────────────────────────────────────────────────
 	_add_common("spearman", "sp", 600.0, 60.0, 5.0)
+	# ── МЕЧНИКИ, ДВУРУЧНИКИ, ЛУЧНИКИ (ТЗ 27.11.2026, п. 1): броню и запас
+	# рыцарей раньше было не покрутить вовсе — только правкой конфига
+	if _Opt.sandbox_cfg_chain:
+		_add_common("warrior", "wr", 1500.0, 120.0, 5.0)
+		_add_common("swordsman", "sw", 1500.0, 160.0, 5.0)
+		_add_common("archer", "ar", 600.0, 60.0, 40.0)
 	_static("rush_dist", "spearman", "Вольно: срыв на рывок за, м", 2.0, 25.0, 0.5, Unit, "EASE_RUSH_DIST", "%.1f")
 	_static("rush_mult", "spearman", "Вольно: скорость рывка, ×", 1.0, 3.0, 0.05, Unit, "EASE_RUSH_MULT")
 	_static("rush_wedge", "spearman", "Вольно: вклинивание удара рывка, м", 0.0, 4.0, 0.1, Unit, "EASE_RUSH_WEDGE", "%.1f")
@@ -938,8 +950,10 @@ func _doc() -> Dictionary:
 	var vals := {}
 	for p in _params:
 		vals[p["id"]] = float((p["get"] as Callable).call())
+	# "base" — числа конфига на миг записи: при загрузке нетронутый ползунок
+	# (значение = base) не перебивает конфиг, правленный после (ТЗ 27.11.2026, п. 1)
 	return {"saved_at": Time.get_datetime_string_from_system(false, true), "ver": TUNING_VER,
-		"values": vals, "cavalry": _cav.duplicate(true), "stats": _ovr.duplicate(true)}
+		"values": vals, "base": _defaults.duplicate(), "cavalry": _cav.duplicate(true), "stats": _ovr.duplicate(true)}
 
 ## Запись через временный файл: оборванная запись не портит прежний конфиг
 func _write_json(path: String, doc: Dictionary) -> bool:
@@ -1088,6 +1102,10 @@ func save_global() -> bool:
 		"statics": st, "cavalry": _cav.duplicate(true), "stats": _ovr.duplicate(true),
 		"pen": GameManager.sandbox_pen.duplicate(true)}
 	var ok: bool = _GameTuningSB.write(doc)
+	# Записанное действует сразу и в этой сессии (следующая партия без
+	# перезапуска игры получит те же числа), а не только после рестарта
+	if ok and _Opt.sandbox_cfg_chain:
+		_GameTuningSB.load_and_apply(true)
 	save_tuning(true)
 	global_saves += 1
 	_set_status("КОНФИГ %s: %d ручек и %d родов — в настройки игры (%s). Вернуть заводские — удалить файл" % [
@@ -1103,11 +1121,15 @@ const DEFAULT_FORGE := ["spearman_1d"]
 const TUNING_VER := 2
 
 func _load_tuning() -> void:
-	_read_values(SAVE_PATH)
+	_read_values(SAVE_PATH, _Opt.sandbox_cfg_chain)
 
 ## Значения из файла — в параметры (через те же сеттеры, что у ползунков).
 ## Число вне шкалы ползунка зажимается; не число — пропускается
-func _read_values(path: String) -> int:
+## skip_untouched — значение, равное числу конфига на миг записи ("base"),
+## пропускается: игрок его не трогал, а конфиг с тех пор мог поменяться
+## (броня всадника 8 → 20 в конфиге, а файл песочницы возвращал 8)
+var cfg_kept: int = 0
+func _read_values(path: String, skip_untouched: bool = false) -> int:
 	if not FileAccess.file_exists(path):
 		return 0
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -1122,9 +1144,13 @@ func _read_values(path: String) -> int:
 	# Файл до ТЗ 18.11.2026 хранит прежние рубеж разгона (14 м) и шок (2.5 с) —
 	# они перебили бы новые умолчания (6 м и 6 с); из старого файла не берём
 	var old: bool = int((d as Dictionary).get("ver", 1)) < TUNING_VER
+	var base: Variant = (d as Dictionary).get("base") if skip_untouched else null
 	if typeof(vals) == TYPE_DICTIONARY:
 		for id in vals:
 			if old and (String(id).ends_with("cav_range") or String(id).ends_with("_stun")):
+				continue
+			if typeof(base) == TYPE_DICTIONARY and (base as Dictionary).has(id) 					and absf(float((base as Dictionary)[id]) - float(vals[id])) < 1e-4:
+				cfg_kept += 1
 				continue
 			var p: Variant = _param_by_id.get(String(id))
 			var tv: int = typeof(vals[id])

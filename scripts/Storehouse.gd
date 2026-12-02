@@ -21,6 +21,10 @@ func _ready() -> void:
 	display_name = String(_UCfg.building_cfg("storehouse").get("name", "Склад"))
 	super._ready()
 
+## Склад — навес у жилы, а не укрепление: обзор маленький (ТЗ 28.11.2026)
+func vision_radius() -> float:
+	return _UCfg.STOREHOUSE_VISION
+
 ## СДАЧА С ЛЮБОЙ СТОРОНЫ: навес открыт на все четыре стороны, ворот у него
 ## нет — рабочий идёт к ближайшей к нему точке кромки, а не в обход к
 ## «двери» (Worker._dest_point спрашивает этот метод, если он есть).

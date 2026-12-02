@@ -25,6 +25,10 @@ const _UCfgT := preload("res://scripts/unit_stats_config.gd")
 class FullCastle extends Castle:
 	func garrison_limit() -> int:
 		return 0
+	# Крепость 2 + 8 (ТЗ 23.11.2026, castle_slots_2_8): «Лечение» считается
+	# отдельно от garrison_limit — полная крепость = ноль мест лечения
+	func heal_limit() -> int:
+		return 0
 	# Неуязвима: красные, добив мечников, сносили крепость, и следующая сцена
 	# получала освобождённый объект (SCRIPT ERROR в _scene, 12.11)
 	func take_damage(_amount: float, _attacker: Node = null) -> void:

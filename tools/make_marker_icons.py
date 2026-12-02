@@ -211,7 +211,8 @@ save("arrow", rot(arrow(), -35))
 save("arrows_cross", over(rot(arrow(), 38), rot(arrow(), -38)))
 save("shield", shield())
 save("fist", fist())
-save("horseman", horseman())
+# ТЗ 22.11.2026 п. 8: всадник — золотой спрайт, tools/make_marker_horseman_gold.py
+# save("horseman", horseman())
 save("alert_white", bang((246, 247, 250, 255), (196, 202, 212, 255)))
 save("stuck", ask((226, 56, 46, 255), (160, 30, 26, 255)))
 NAMES = ["sword", "swords_cross", "spear", "spears_cross", "arrows_cross", "shield", "fist", "horseman", "alert_white", "stuck"]

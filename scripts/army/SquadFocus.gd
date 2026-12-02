@@ -9,8 +9,8 @@ extends RefCounted
 ##   • ответ на удар всем отрядом (контратака) идёт только по общей цели;
 ##   • свободные бойцы добираются из общей цели раз в MOB_MS, отставшие
 ##     ускоряются (CATCHUP_MULT), чтобы войти в бой вместе с отрядом;
-##   • застрявший дольше 2 с (SquadProbes._rip_note) сбрасывает цель, идёт к
-##     центру своего отряда и получает цель заново (reconnect).
+##   • reconnect() — сброс цели, шаг к центру отряда и цель заново; звавшее
+##     его лечение бега на месте (SquadProbes._rip_note) снято 23.11.2026.
 ## Рода — KINDS (пехота и стрелки людей и орды). Конница, гиганты, гноллы,
 ## монахи, рабочие и одиночки живут по-прежнему.
 ## Владелец записей — этот объект (GameManager.focus); в отряде ничего не лежит.
@@ -210,6 +210,13 @@ func _mobilize(sid: int, fs: int, r: Array, now: int) -> void:
 	if lead._stance_holds_ground() or lead.player_order_active() or lead._disengaging \
 			or GameManager.am_marching.has(sid):
 		return
+	# Приказ игрока проверяется у ВСЕХ, а не у первого живого (партия .exe
+	# 27.11.2026: «attack_over_move, вызов squad_focus» — 75 бойцов ушли с хода:
+	# у первого замок приказа истёк/не дошёл очередью, остальные ещё шли)
+	if _Opt.focus_order_all:
+		for m in men:
+			if (m as Unit).player_order_active():
+				return
 	if free > 0:
 		mobs += 1
 		var pc: String = GameManager.probes.ctx

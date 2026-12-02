@@ -289,5 +289,12 @@ func _block_d() -> void:
 		desc += " (%.0f, %.0f): %d" % [(f[i][0] as Vector2).x, (f[i][0] as Vector2).y, int(f[i][1])]
 		for j in range(i + 1, f.size()):
 			dmin = minf(dmin, ((f[i][0] as Vector2) - (f[j][0] as Vector2)).length())
+	if _Opt.pumpkin_field_one:
+		# РАЗВОРОТ ТЗ 25.11.2026: одно большое поле левее золотого рудника орды
+		var ms: Vector3 = main.goblin_mine_spot()
+		var one_ok: bool = f.size() == 1 and (f[0][0] as Vector2).x < ms.x - 10.0 and int(f[0][1]) >= 120
+		verdict("D1 поле одно, большое, левее золотого рудника орды", one_ok,
+			"полей %d, рудник x %.0f, посажено:%s" % [f.size(), ms.x, desc])
+		return
 	verdict("D1 полей три, между центрами не меньше 35 м, на каждом посажено", f.size() == 3 and dmin >= 35.0 and nmin >= 20,
 		"полей %d, ближайшие центры %.0f м, посажено:%s" % [f.size(), dmin, desc])

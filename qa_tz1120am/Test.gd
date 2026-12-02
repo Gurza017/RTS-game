@@ -340,6 +340,8 @@ func _block_b() -> void:
 	print("  бой %.1f с: «стоят в тылу без дела» сред %.0f %% / макс %.0f %%; метались (≥ 4 разворотов по курсу) %d из %d" % [
 		float(tail_n) * 0.25, tail_avg * 100.0, tail_max * 100.0, flip_men, flips.size()])
 	verdict("B1 «задняя колбаса»: стоящих без дела в тылу в среднем ≤ 15 %", tail_avg <= 0.15, "%.0f %%" % (tail_avg * 100.0))
+	var _cmd_b2 = main.selection_manager._squad_cmd() if main.selection_manager.has_method("_squad_cmd") else null
+	print("  B: вписываний [A] по потерянным (am_lost_fit) %s" % (str(_cmd_b2.lost_fits) if _cmd_b2 != null else "?"))
 	verdict("B2 метания: метавшихся ≤ 10 % бойцов", float(flip_men) <= 0.10 * float(maxi(flips.size(), 1)), "%d из %d" % [flip_men, flips.size()])
 
 # ─────────────────────────────────────────────────────────────────────────────

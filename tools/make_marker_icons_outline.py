@@ -116,7 +116,8 @@ def hand():
     d.rounded_rectangle((236, 404, 430, 486), radius=36, fill=c)
     return im
 save("fist", compose([fist(), hand()], [(640, 90, 90), (120, 120, 64)]))
-save("horseman", compose([horseman()], [(660, 110, 90)]))
+# ТЗ 22.11.2026 п. 8: всадник — tools/make_marker_horseman_gold.py
+# save("horseman", compose([horseman()], [(660, 110, 90)]))
 
 NAMES = ["sword", "swords_cross", "spear", "spears_cross", "arrow", "arrows_cross", "shield", "fist", "horseman"]
 if len(sys.argv) > 1:

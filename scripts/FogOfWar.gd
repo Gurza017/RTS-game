@@ -79,7 +79,18 @@ var _permanent: Array = []      # [{"x": float, "z": float, "r": float}, ...]
 
 ## Выключатель. Стенды и режимы отладки гасят туман целиком: при false
 ## is_lit() отвечает true везде, и ни один юнит не прячется
-var enabled: bool = true
+var enabled: bool = true:
+	set(v):
+		if enabled == v:
+			return
+		enabled = v
+		# ── ВЫКЛЮЧИЛИ ТУМАН — ПОКАЗАТЬ СПРЯТАННЫЕ ПОСТРОЙКИ (ТЗ 23.11.2026) ──
+		# Постройку под пеленой гасит обход _apply_enemy_building_visibility,
+		# а он идёт только при включённом тумане: спрятанное до выключения
+		# (рудник, чужая база) так и оставалось с collision_layer 0 — клик по
+		# рисунку не попадал (песочница DevSandbox, стенды). Ручка fog_off_reveal
+		if not v and _Opt.fog_off_reveal and is_inside_tree():
+			_apply_enemy_building_visibility()
 
 func setup(half_x: float, half_z: float) -> void:
 	_half_x = half_x
@@ -429,7 +440,8 @@ func _collect_building_sources(out: Dictionary) -> void:
 		if int(st.get("faction")) != Constants.FACTION_PLAYER:
 			continue
 		var gp2 := st.global_position
-		_add_source(out, gp2.x, gp2.z, _UCfg.BUILDING_VISION + pad)
+		var vr2: float = _UCfg.STOREHOUSE_VISION if String(st.get("target_id")) == "storehouse" 			else _UCfg.BUILDING_VISION
+		_add_source(out, gp2.x, gp2.z, vr2 + pad)
 
 func _add_source(out: Dictionary, x: float, z: float, r: float) -> void:
 	var kx: int = int(floor(x / SRC_CELL))

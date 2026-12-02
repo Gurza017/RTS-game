@@ -1061,6 +1061,9 @@ func _castle_has_room(castle: Castle, sid: int) -> bool:
 		return false
 	if castle._slot_of(sid) >= 0 or castle._incoming.has(sid):
 		return true
+	# Крепость 2 + 8 (ТЗ 23.11.2026): место — в «Лечении» и без очереди у стены
+	if castle.split_slots():
+		return castle.garrison_has_room()
 	return castle.garrison.size() + castle._incoming.size() < castle.garrison_limit()
 
 ## Насколько в сторону от руин закладывается новая крепость, м
@@ -1139,6 +1142,8 @@ func _has_living_units() -> bool:
 # ЭКОНОМИКА
 # ─────────────────────────────────────────────────────────────────────────────
 const ECO_ASSIGN_USEC := 2000
+## Сколько раз рабочего отозвали от жилы у чужой крепости — стендам
+var res_keepout_recalls: int = 0
 var eco_assign_deferred: int = 0
 
 func _economy(castle: Castle) -> void:
@@ -1152,8 +1157,17 @@ func _economy(castle: Castle) -> void:
 	# пачкой десяток простоявших давал 12 мс в одном кадре; сверх
 	# ECO_ASSIGN_USEC — следующим тактом (рабочий постоит ещё 2 с)
 	var eco_deadline: int = Time.get_ticks_usec() + ECO_ASSIGN_USEC
+	# Уже идущие к жиле у чужой крепости — переназначаются (ТЗ 28.11.2026, п. 10)
+	var keep_pts: Array = main.res_keepout_points(Constants.FACTION_ENEMY) if main.has_method("res_keepout_points") else []
 	for w in workers:
 		var wk := w as Worker
+		if not keep_pts.is_empty() and wk.gather_target != null and is_instance_valid(wk.gather_target) and main.res_unsafe(keep_pts, (wk.gather_target as Node3D).global_position):
+			if _OptEA.ai_think_split and Time.get_ticks_usec() >= eco_deadline:
+				eco_assign_deferred += 1
+				break
+			res_keepout_recalls += 1
+			_assign_worker(wk)
+			continue
 		if wk.state == Unit.State.IDLE and not (eco.on() and _RedEco.is_farmer(wk)):
 			if _OptEA.ai_think_split and Time.get_ticks_usec() >= eco_deadline:
 				eco_assign_deferred += 1
@@ -1164,6 +1178,14 @@ func _economy(castle: Castle) -> void:
 	if castle == null:
 		workers_short = false
 		return
+	# ── ВОССТАНОВЛЕНИЕ ПОСЛЕ РАЗГРОМА (ТЗ 27.11.2026, п. 4, ручка red_recovery) ──
+	# Артель площадки назначалась один раз, при закладке: погибла — недострой
+	# стоял вечно (73 %, 1 %) и держал лимит площадок; ремонта замка у ИИ не
+	# было вовсе. Теперь каждый такт экономики: брошенной площадке — ближайший
+	# свободный рабочий, битому замку (врага рядом нет) — один-два на ремонт
+	if _OptEA.red_recovery:
+		_staff_orphan_sites(workers)
+		_repair_castle(castle, workers)
 	var queued := _queued_count(castle, "worker")
 	var wlimit: int = eco.worker_limit() if eco.on() else _Diff.ai_worker_limit()
 	if workers.size() + queued >= wlimit:
@@ -1202,6 +1224,75 @@ func _economy(castle: Castle) -> void:
 	if workers.size() + queued == 0:
 		castle.queue_unit("worker", {}, 8.0)
 		last_action += "|бесплатный рабочий (экономика вымерла)"
+		return
+	# Еды на рабочего нет и не будет (рынка нет, добытчиков 1-2) — «беженец» раз
+	# в RED_REFUGEE_SEC, пока бригада меньше трёх (ручка red_recovery)
+	if _OptEA.red_recovery and workers.size() + queued < 3 			and Unit.game_sec - _refugee_t >= RED_REFUGEE_SEC:
+		var wc: float = float(_UCfg.TRAINING.get("castle", {}).get("worker", {}).get("cost_food", 50.0))
+		if ResourceManager.get_amount(Constants.FACTION_ENEMY, Constants.RESOURCE_FOOD) < wc:
+			_refugee_t = Unit.game_sec
+			castle.queue_unit("worker", {}, 8.0)
+			recovery_refugees += 1
+			last_action += "|беженец-рабочий (еды нет, бригада %d)" % workers.size()
+
+## ── ВОССТАНОВЛЕНИЕ ПОСЛЕ РАЗГРОМА (ручка red_recovery) ──────────────────────
+const RED_REFUGEE_SEC := 60.0
+var _refugee_t: float = -1e9
+var recovery_refugees: int = 0
+var recovery_staffed: int = 0
+var recovery_repairs: int = 0
+
+func _crew_of(t: Node3D, workers: Array) -> int:
+	var n := 0
+	for w in workers:
+		if (w as Worker).build_target == t:
+			n += 1
+	return n
+
+func _free_worker_near(p: Vector3, workers: Array) -> Worker:
+	var best: Worker = null
+	var bd := INF
+	for w in workers:
+		var wk := w as Worker
+		if wk.build_target != null and is_instance_valid(wk.build_target):
+			continue
+		var d: float = wk.global_position.distance_squared_to(p)
+		if d < bd:
+			bd = d
+			best = wk
+	return best
+
+func _staff_orphan_sites(workers: Array) -> void:
+	for s in main.get_tree().get_nodes_in_group("construction_sites"):
+		if not is_instance_valid(s) or not (s is Building):
+			continue
+		if (s as Building).faction != Constants.FACTION_ENEMY or s.get("_done") == true:
+			continue
+		if (s as Building).is_dead():
+			continue
+		# Идущих тоже считаем (builder_count — только дошедшие)
+		if _crew_of(s as Node3D, workers) > 0:
+			continue
+		var wk: Worker = _free_worker_near((s as Node3D).global_position, workers)
+		if wk == null:
+			return
+		wk.command_build(s as Node3D)
+		recovery_staffed += 1
+		last_action += "|рабочий на брошенную стройку"
+
+func _repair_castle(castle: Castle, workers: Array) -> void:
+	if castle.is_dead() or not castle.needs_repair() or castle.current_health > castle.max_health * 0.97:
+		return
+	if GameManager.unit_grid != null 			and GameManager.unit_grid.enemy_at(castle.position, 25.0, Constants.FACTION_ENEMY) != null:
+		return
+	var want: int = 1 if workers.size() < 6 else 2
+	if _crew_of(castle, workers) >= want:
+		return
+	var wk: Worker = _free_worker_near(castle.global_position, workers)
+	if wk != null:
+		wk.command_build(castle)
+		recovery_repairs += 1
+		last_action += "|ремонт замка"
 
 func _assign_worker(w: Worker) -> void:
 	var order := [Constants.RESOURCE_WOOD, Constants.RESOURCE_GOLD,
@@ -1219,15 +1310,17 @@ func _assign_worker(w: Worker) -> void:
 		if v < best_v:
 			best_v = v
 			best_r = int(pair[0])
+	# Жилы у чужой крепости не раздаются (ТЗ 28.11.2026, п. 10)
+	var avoid: Array = main.res_keepout_points(Constants.FACTION_ENEMY) if main.has_method("res_keepout_points") else []
 	if best_r >= 0:
-		var t0: ResourceNode = main.find_nearest_resource(w.global_position, best_r)
+		var t0: ResourceNode = main.find_nearest_resource(w.global_position, best_r, avoid)
 		if t0 != null:
 			w.command_gather(t0)
 			return
 	for i in range(order.size()):
 		var res_type: int = order[(start + i) % order.size()]
 		# Тип указан явно: main объявлен как Node3D, поэтому := тут ничего не выводит
-		var target: ResourceNode = main.find_nearest_resource(w.global_position, res_type)
+		var target: ResourceNode = main.find_nearest_resource(w.global_position, res_type, avoid)
 		if target != null:
 			w.command_gather(target)
 			return
@@ -1547,6 +1640,10 @@ func _construction(castle: Castle) -> void:
 		sites_max = _AICfg.AI_REBUILD_SITES + (_sites_count() - lost_sites)
 	if _sites_count() >= sites_max:
 		return
+	# Разгром: бригада ниже пола — сначала экономика (склад у ресурсов, загоны,
+	# рынок обменять золото на еду), армейские постройки потом (red_recovery)
+	if _OptEA.red_recovery and _living_workers() < _AICfg.AI_WORKER_FLOOR 			and eco.on() and eco.build_step(castle, mini(crew, 2)):
+		return
 
 	if barracks == null and not _site_in_progress("barracks"):
 		# АВАРИЙНЫЙ БАРАК: без него ИИ не может нанимать пехоту вообще, поэтому
@@ -1790,6 +1887,10 @@ func _queued_orders(bld: Building) -> int:
 	return bld.orders_in_progress()
 
 func _train_army(castle: Castle) -> void:
+	# Бригада ниже пола — еда копится на рабочих, армия ждёт (red_recovery):
+	# копейщик за 35 еды съедал каждую каплю, и до 50 на рабочего не доходило
+	if _OptEA.red_recovery and workers_short and _living_workers() < _AICfg.AI_WORKER_FLOOR:
+		return
 	var barracks: Building = null
 	var archery: Building = null
 	var stable: Building = null
@@ -3941,6 +4042,11 @@ func _try_retreat(sq: Dictionary, castle: Castle) -> bool:
 			continue
 		seen[sid] = true
 		if _castle_has_room(castle, sid) and castle.request_garrison(sid):
+			sent = true
+		elif _OptEA.castle_slots_2_8 and _OptEA.red_heal_queue and castle.split_slots() \
+				and GameManager.squad_queue_at_castle(sid, castle):
+			# Крепость 2 + 8 полна (ТЗ 23.11.2026): те же правила, что у игрока —
+			# отряд встаёт в очередь у стены и заходит, когда освободится место
 			sent = true
 	if not sent:
 		return false          # гарнизон полон — деремся там, где стоим

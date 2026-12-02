@@ -35,6 +35,9 @@ const SHEETS := {
 	"recovery": "Troll_Recovery.png",
 	"death":    "Troll_Dead.png",
 }
+## Половины сломанной дубины: тот же холст 384×384 и тот же счёт кадров, что
+## у Troll_Dead, — накладываются на кадры туши (troll_club_parts)
+const CLUB_SHEETS := ["Troll_ClubPart1.png", "Troll_ClubPart2.png"]
 
 ## Логово, которое тролль охраняет (TrollLair). Null — вольный тролль
 var lair: Node3D = null
@@ -355,6 +358,26 @@ static func corpse_cut(mirror: bool) -> Array:
 		var h: int = img.get_height()
 		var frames: int = maxi(img.get_width() / maxi(h, 1), 1)
 		var fw: int = img.get_width() / frames
+		# Обломки дубины — поверх кадров туши, до поиска среза строк
+		# (обломок падает ниже ступней — срез обязан его захватить)
+		if _OptT.troll_club_parts:
+			img = img.duplicate() as Image
+			if img.is_compressed():
+				img.decompress()
+			img.convert(Image.FORMAT_RGBA8)
+			for cf in CLUB_SHEETS:
+				var ct := load(SHEET_DIR + String(cf)) as Texture2D
+				var ci: Image = ct.get_image() if ct != null else null
+				if ci == null:
+					continue
+				if ci.is_compressed():
+					ci.decompress()
+				ci.convert(Image.FORMAT_RGBA8)
+				if ci.get_height() != h:
+					continue
+				var cn: int = mini(ci.get_width() / maxi(h, 1), frames)
+				for f in range(cn):
+					img.blend_rect(ci, Rect2i(f * fw, 0, fw, h), Vector2i(f * fw, 0))
 		var top: int = h
 		var bot: int = 0
 		for f in range(frames):
@@ -541,9 +564,35 @@ func _sfx_hit() -> String:
 func is_winded() -> bool:
 	return now_ms < _winded_until_ms
 
-## Пока отдыхает — не бьёт (таймер удара зажимается в ноль, см. Unit)
+## ── ЗАМАХ ПЕРЕД УДАРОМ (troll_windup_cycle) ───────────────────────────────
+## _windup_until_ms — срок, когда замах отыгран (0 — замаха нет); _rest_at_ms —
+## срок одышки после ленты последнего удара серии (0 — не назначена)
+var _windup_until_ms: int = 0
+var _rest_at_ms: int = 0
+var windups: int = 0                 # стендам: сколько замахов начато
+var rests: int = 0                   # стендам: сколько одышек начато
+var strikes: int = 0                 # стендам: сколько ударов дубиной
+
+func is_winding_up() -> bool:
+	return _windup_until_ms > 0 and Unit.game_ms() < _windup_until_ms
+
+## Пока отдыхает, доигрывает последний удар серии или замахивается — не бьёт
+## (таймер удара зажимается в ноль, см. Unit). Удар готов — сперва замах
 func _may_strike_now() -> bool:
-	return not is_winded()
+	if is_winded():
+		return false
+	if not _OptT.troll_windup_cycle:
+		return true
+	if _rest_at_ms > 0:
+		return false
+	var t: int = Unit.game_ms()
+	# Нет замаха или готовый замах простоял дольше удержания — замах заново
+	if _windup_until_ms == 0 or t > _windup_until_ms + int(_GobCfgT.TROLL_WINDUP_HOLD_SEC * 1000.0):
+		_windup_until_ms = t + int(_GobCfgT.TROLL_WINDUP_SEC * 1000.0)
+		windups += 1
+		_play_attack_anim("windup", int(_GobCfgT.TROLL_WINDUP_SEC * 1000.0))
+		return false
+	return t >= _windup_until_ms
 
 ## УДАР ДУБИНОЙ: серия из TROLL_SWINGS, затем одышка. Дубина бьёт ДУГОЙ ПЕРЕД
 ## СПРАЙТОМ (заказ 09.09.2026): не больше TROLL_SWEEP_COUNT ближайших чужих в
@@ -575,8 +624,14 @@ func _strike_damage() -> float:
 		_series_target = tgt_now
 		_swings = 0
 	_swings += 1
+	strikes += 1
 	var dmg: float = attack_damage * _GobCfgT.TROLL_SWEEP_DMG_MULT
-	_play_attack_anim("attack", 600)
+	var cyc: bool = _OptT.troll_windup_cycle
+	if cyc:
+		# Замах уже отыгран — он часть паузы между ударами (темп прежний)
+		_windup_until_ms = 0
+		_attack_timer = maxf(_attack_timer - _GobCfgT.TROLL_WINDUP_SEC, 0.1)
+	_play_attack_anim("attack", int(_GobCfgT.TROLL_ATTACK_ANIM_SEC * 1000.0) if cyc else 600)
 	var mp: Vector3 = global_position
 	var tgt := attack_target as Node3D
 	var look: Vector3 = _facing
@@ -596,8 +651,13 @@ func _strike_damage() -> float:
 	_swing_target = tgt
 	_swing_left = _GobCfgT.TROLL_SWING_HIT_SEC
 	if _swings >= _GobCfgT.TROLL_SWINGS:
-		_swings = 0
-		_start_rest()
+		if cyc:
+			# Одышка — после доигранной ленты удара: прежде Recovery ставилась в
+			# том же вызове и стирала ленту последнего удара серии
+			_rest_at_ms = Unit.game_ms() + int(_GobCfgT.TROLL_ATTACK_ANIM_SEC * 1000.0)
+		else:
+			_swings = 0
+			_start_rest()
 	return dmg
 
 ## Дубина коснулась: урон цели и дуге, отлёт и падение накрытых
@@ -652,6 +712,7 @@ func _release_swing() -> void:
 		off2.y = 0.0
 		var dirn: Vector3 = off2.normalized() if off2.length_squared() > 1e-4 else look
 		v.apply_knockback(dirn, _GobCfgT.TROLL_SWEEP_KNOCKBACK, mp)
+		v._knock_src = _shock_src()
 		v.knock_down(_GobCfgT.TROLL_KNOCKDOWN_SEC)
 	# Цель, не попавшая в дугу (отошла на шаг), всё равно получает удар, если
 	# дубина до неё достаёт: так было и до синхронизации
@@ -719,11 +780,26 @@ func _shove_ring() -> void:
 func _start_rest() -> void:
 	var ms: int = int(_GobCfgT.TROLL_REST_SEC * 1000.0)
 	_winded_until_ms = now_ms + ms
+	_rest_at_ms = 0
+	_windup_until_ms = 0
+	_swings = 0
+	rests += 1
 	_play_attack_anim("recovery", ms)
 
 ## ── ТИК: ОДЫШКА СТОИТ НА МЕСТЕ, ПАТРУЛЬ, ЗАМАХ НА РАЗГОНЕ ──────────────────
 func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		bonus_ver: int = -1) -> void:
+	# Мёртвый не дышит и не расталкивает: ветка одышки ниже шла ДО базового
+	# тика и его проверки смерти (troll_windup_cycle)
+	if _OptT.troll_windup_cycle and state == State.DEAD:
+		_winded_until_ms = 0
+		_rest_at_ms = 0
+		_windup_until_ms = 0
+		super.tick_physics(delta, prof, bm, bonus_ver)
+		return
+	# Серия доиграна — одышка. Ставится и без цели (цель пала последним ударом)
+	if _rest_at_ms > 0 and Unit.game_ms() >= _rest_at_ms:
+		_start_rest()
 	# Отложенное касание дубины идёт и на одышке: замах начат до неё
 	if _swing_left > 0.0:
 		_swing_left -= delta
@@ -756,7 +832,7 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		if lair.has_method("adopt"):
 			lair.call("adopt", self)
 	# Замах — на входе в разгон (лента Windup), дальше базовый таран
-	if is_charging and not _was_charging:
+	if is_charging and not _was_charging and not is_winding_up():
 		_play_attack_anim("windup", 700)
 	_was_charging = is_charging
 	# В БОЮ БЫСТРЕЕ (заказ 10.09.2026): есть цель или разгон — ×1.2 к шагу,
@@ -1119,6 +1195,9 @@ func take_damage(amount: float, attacker: Node3D = null) -> void:
 ## ── СМЕРТЬ: ЦЕНА В УБИЙСТВАХ ДЕЛИТСЯ ПО УРОНУ ───────────────────────────────
 func _die() -> void:
 	is_dead_flag = true
+	_rest_at_ms = 0
+	_windup_until_ms = 0
+	_swing_left = 0.0
 	if not _raid.is_empty():
 		_raid_finish(false)
 	if state != State.DEAD:

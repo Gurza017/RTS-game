@@ -106,6 +106,15 @@ uniform vec3 depth_anchor = vec3(0.0);
 // пепелище ведёт себя как мусор на земле, чего и требовал заказ 10.09.2026
 uniform float ground_decal = 0.0;
 uniform float decal_lift = 0.04;
+// ── ПЛАВНЫЙ ПЕРЕЛИВ ЗНАМЕНИ ПАНИКИ (ТЗ 22.11.2026, п. 6) ────────────────────
+// Вторая лента (белый флаг) подмешивается долей mix_amt: 0 — свой рисунок
+// (ветка не исполняется вовсе), 1 — целиком вторая. mix_uv переводит UV квада
+// в UV второго квада другого размера/сдвига (x·sx + ox, y·sy + oy), вне [0,1]
+// вторая прозрачна. mix_frames — кадров во второй ленте
+uniform sampler2D mix_tex : source_color, filter_nearest_mipmap;
+uniform float mix_amt = 0.0;
+uniform vec4 mix_uv = vec4(1.0, 0.0, 1.0, 0.0);
+uniform float mix_frames = 1.0;
 varying float v_base_vz;
 varying float v_ground_y;
 
@@ -178,6 +187,15 @@ void fragment() {
 		}
 	}
 	vec4 col = texture(albedo_tex, uv);
+	if (mix_amt > 0.0) {
+		vec2 mu = vec2(UV.x * mix_uv.x + mix_uv.y, UV.y * mix_uv.z + mix_uv.w);
+		vec4 mc = vec4(0.0);
+		if (mu.x >= 0.0 && mu.x <= 1.0 && mu.y >= 0.0 && mu.y <= 1.0) {
+			float mf = min(fidx, mix_frames - 1.0);
+			mc = texture(mix_tex, vec2((mu.x + mf) / mix_frames, mu.y));
+		}
+		col = mix(col, mc, mix_amt);
+	}
 	col.rgb = mix(col.rgb, vec3(dot(col.rgb, vec3(0.299, 0.587, 0.114))), desaturate);
 	col *= modulate;
 	ALBEDO = col.rgb;

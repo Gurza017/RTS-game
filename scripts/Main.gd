@@ -288,6 +288,7 @@ const _Diff := preload("res://scripts/game_difficulty_config.gd")
 const _SaveLoad := preload("res://scripts/SaveLoadManager.gd")
 const _Opt       := preload("res://scripts/perf_config.gd")
 const _UnitCfgPW := preload("res://scripts/unit_stats_config.gd")
+const _SSParserPW := preload("res://scripts/SpriteSheetParser.gd")
 const _BlackBoxM := preload("res://scripts/BlackBox.gd")
 const _GSM := preload("res://scripts/game_settings.gd")
 ## ── DEV SANDBOX (ТЗ 02.11.2026) ──────────────────────────────────────────────
@@ -400,6 +401,7 @@ func _advance_clocks() -> float:
 	return gdt
 
 func _ready() -> void:
+	GameManager.goblin_war_declared = false
 	# ЗЕРНО БЕРЁТСЯ ИЗ СЛЕПКА, ЕСЛИ ПАРТИЮ ГРУЗЯТ. Читать его надо ЗДЕСЬ и
 	# больше нигде: лес, кусты и вода сажаются ниже по этой же функции, то есть
 	# ДО start_game(), и зерно, поставленное позже, дало бы чужой рельеф под
@@ -687,9 +689,23 @@ func start_game() -> void:
 		load("res://scripts/units/NewUnitArt.gd").prewarm([
 			GameManager.color_of(Constants.FACTION_PLAYER), GameManager.color_of(Constants.FACTION_ENEMY)])
 		load("res://scripts/units/CatapultStone.gd").prewarm()
+		# Ленты копейщика: первый копейщик партии читал 12 листов с диска —
+		# кадр 64 мс и +33.6 МБ текстур (сторож .exe 27.11.2026, t=295)
+		for _pf in [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY]:
+			var _lf: String = GameManager.unit_sprite_folder(_pf, "spearman")
+			for _ln in ["Idle", "Run", "Down_Attack", "Up_Attack", "Right_Attack", "UpRight_Attack", "DownRight_Attack",
+					"Down_Defence", "Up_Defence", "Right_Defence", "UpRight_Defence", "DownRight_Defence"]:
+				_SSParserPW._load_texture(_lf + "/Lancer_" + _ln + ".png")
+		# Картинки панели отряда/построек (партия .exe 27.11.2026, ui_tex_keep)
+		load("res://scripts/HUD.gd").prewarm_panel_art()
 		var _trs = load("res://scripts/goblin/Troll.gd")
 		_trs.corpse_cut(false)
 		_trs.corpse_cut(true)
+		# Рывки 22.11.2026 (сторож .exe): 32 рисунка баллисты попиксельно —
+		# 104-112 мс в миг первого выстрела (bld_ballista); перекрашенные
+		# ленты Свинобосса — 90-97 мс в миг первой покупки (go_production)
+		load("res://scripts/Ballista.gd").prewarm()
+		load("res://scripts/entities/bosses/PigBoss.gd")._armored_frames()
 		# Пулы значков над отрядами: 40 узлов с подписями заводились в миг
 		# первого повышения ранга — 48 мс одним кадром (die_credit по сторожу)
 		GameManager.float_markers()
@@ -859,6 +875,10 @@ func on_recon_changed(units: Array) -> void:
 		hud.show_recon(units)
 
 # Единственная точка добавления контента карты: всё — под World (identity transform)
+const _OptFB := preload("res://scripts/perf_config.gd")
+const _FrontDebug := preload("res://scripts/fx/FrontBandDebug.gd")
+var _front_dbg: Node3D = null
+
 func world_add(node: Node) -> void:
 	_world.add_child(node)
 
@@ -1131,6 +1151,29 @@ func _input(event: InputEvent) -> void:
 				hud.show_notice(cap)
 			get_viewport().set_input_as_handled()
 			return
+		# ── F6: ОТЛАДКА ЛЕНТЫ ФРОНТА (проект 27.11.2026, этап 1) ────────────
+		if fk == KEY_F6 and k.shift_pressed:
+			# Shift+F6 — удержание подпора и резерва (этап 2, ручка front_band_hold)
+			_OptFB.front_band_hold = not _OptFB.front_band_hold
+			var hcap: String = "Лента фронта: удержание тыла " + ("ВКЛ" if _OptFB.front_band_hold else "ВЫКЛ")
+			print(hcap)
+			if hud:
+				hud.show_notice(hcap)
+			get_viewport().set_input_as_handled()
+			return
+		if fk == KEY_F6:
+			var fon: bool = not _OptFB.front_band_debug
+			_OptFB.front_band_debug = fon
+			_OptFB.front_band = fon
+			if fon and (_front_dbg == null or not is_instance_valid(_front_dbg)):
+				_front_dbg = _FrontDebug.new()
+				world_add(_front_dbg)
+			var fcap: String = "Лента фронта: " + ("показ ВКЛ (жёлтый — удар, оранжевый — подпор, зелёный — резерв)" if fon else "показ ВЫКЛ")
+			print(fcap)
+			if hud:
+				hud.show_notice(fcap)
+			get_viewport().set_input_as_handled()
+			return
 		# ── F3: ТУМБЛЕР СЧЁТЧИКА FPS ────────────────────────────────────────
 		if (k.keycode == KEY_F3 or k.physical_keycode == KEY_F3) and hud:
 			hud.toggle_fps_counter()
@@ -1226,6 +1269,8 @@ func enter_building_placement(cost: Dictionary, ghost_size: Vector3, build_fn: C
 	_placing_build_fn = build_fn
 	_placing_repeat   = repeat_fn
 	_placing_refund   = cost
+	_placing_id       = building_id
+	_placing_size     = ghost_size
 	_phase = Phase.PLACING_BUILDING
 	_create_building_ghost(ghost_size, building_id)
 	hud.show_placement_hint(building_name)
@@ -1331,6 +1376,11 @@ func _create_building_ghost(ghost_size: Vector3, building_id: String = "") -> vo
 				foot.material_override = fm
 				_ghost_mats.append(fm)
 				foot.position.y = 0.08
+				# Кольцо — вокруг середины фундамента, ровно под курсором (ТЗ 26.11)
+				if _Opt.build_click_foundation:
+					var fc: Vector2 = build_foundation_centre(building_id, ghost_size)
+					foot.position.x = fc.x
+					foot.position.z = fc.y
 				_ghost.add_child(foot)
 				add_child(_ghost)
 				return
@@ -1362,8 +1412,115 @@ func _create_building_ghost(ghost_size: Vector3, building_id: String = "") -> vo
 	_ghost.add_child(foot)
 	add_child(_ghost)
 
+
+## ── КУРСОР — НА СЕРЕДИНЕ РИСУНКА, А НЕ НА ПОДОШВЕ (ТЗ 24.11.2026, п. 3,
+## ручка build_cursor_centre) ──────────────────────────────────────────────
+## Точка клика с 23.11 честно равна точке на рельефе, но начало координат
+## постройки — середина ОСНОВАНИЯ, а рисунок растёт от него вверх на 4-8 м
+## экрана: дом стоял «выше клика» на полрисунка. Камера ортографическая под
+## 45°, экранная вертикаль точки v = y − z, поэтому середина рисунка ложится
+## на курсор, если начало сдвинуть по Z на (низ + верх)/2 − плоскость рисунка
+## и по X на −смещение рисунка. Одна функция на фантом и на клик — где фантом,
+## там и здание. Рисунка нет (загон) — как было
+func build_point(screen_pos: Vector2, id: String = "") -> Vector3:
+	if _Opt.build_click_foundation:
+		return _build_point_foundation(screen_pos, id if id != "" else _placing_id)
+	var wp := _screen_to_world(screen_pos)
+	if wp == Vector3.ZERO or not _Opt.build_cursor_centre:
+		return wp
+	var bid: String = id if id != "" else _placing_id
+	if bid == "":
+		return wp
+	var m: PackedFloat32Array = build_draw_metrics(bid, _placing_size)
+	if m.is_empty():
+		return wp
+	var dz: float = (m[3] + m[4]) * 0.5 - m[2]
+	var x: float = clampf(wp.x - m[0], -MAP_CLAMP_X, MAP_CLAMP_X)
+	var z: float = clampf(wp.z + dz, -MAP_CLAMP_Z, MAP_CLAMP_Z)
+	# Подъём грунта в новой точке поднимает рисунок на экране — уводим на столько же по Z
+	z = clampf(z + (get_terrain_height(x, z) - wp.y), -MAP_CLAMP_Z, MAP_CLAMP_Z)
+	if _Opt.build_edge_footprint:
+		var c: Vector2 = clamp_build_origin(x, z, bid, _build_size_of(bid))
+		x = c.x
+		z = c.y
+	return Vector3(x, get_terrain_height(x, z), z)
+
+## ── КУРСОР — НА СЕРЕДИНЕ ФУНДАМЕНТА (ТЗ 26.11.2026, п. 1, build_click_foundation)
+## РАЗБОР. build_cursor_centre (24.11) ставил на курсор середину РИСУНКА
+## ГОТОВОГО здания и уводил начало постройки к камере на (низ+верх)/2 − сдвиг
+## рисунка: дом 2.4 м, бараки 2.0, замок 1.7, башня 4.0, кузница 4.75. А всё,
+## что игрок видит «на земле», живёт от начала: кольцо фантома, фундамент
+## (block_circles), точки строителей, ворота, навигация. Плюс по клику встаёт
+## НЕДОСТРОЙ, чей рисунок в 1.3-1.9 раза ниже, — его середина ложилась ещё на
+## 0.4-2.0 м ниже курсора. Отсюда «стройка встала в 2-3 м от клика».
+## ТЕПЕРЬ под курсором середина нарисованного фундамента — та же для фантома,
+## недостроя (site_foot_match) и готового здания, потому что от рисунка она
+## не зависит; рисунок растёт над ней вверх, как у любой изометрии
+func _build_size_of(bid: String) -> Vector3:
+	if bid == _placing_id:
+		return _placing_size
+	return _UCfg.building_size(bid)
+
+## Середина фундамента относительно начала постройки (x, z): по ширине —
+## середина рисунка, по глубине — между передней гранью (подошва рисунка, как
+## у Building.wall_front_z) и задней гранью коробки. Рисунка нет — (0, 0)
+func build_foundation_centre(bid: String, size: Vector3) -> Vector2:
+	var m: PackedFloat32Array = build_draw_metrics(bid, size) if bid != "" else PackedFloat32Array()
+	if m.is_empty():
+		return Vector2.ZERO
+	var hz: float = size.z * 0.5
+	var front: float = clampf(m[2] - m[3], -hz * 0.5, hz) if _Opt.block_front_draw else Building.BLOCK_FRONT
+	return Vector2(m[0], (front - hz) * 0.5)
+
+func _build_point_foundation(screen_pos: Vector2, bid: String) -> Vector3:
+	if _camera == null:
+		return Vector3.ZERO
+	var from := _camera.project_ray_origin(screen_pos)
+	var dir  := _camera.project_ray_normal(screen_pos)
+	if abs(dir.y) < 0.001:
+		return Vector3.ZERO
+	var wp: Vector3 = ray_ground(from, dir)
+	var lx: float = MAP_HALF_X - MAP_EDGE_MARGIN
+	var lz: float = MAP_HALF_Z - MAP_EDGE_MARGIN
+	wp.x = clampf(wp.x, -lx, lx)
+	wp.z = clampf(wp.z, -lz, lz)
+	wp.y = get_terrain_height(wp.x, wp.z)
+	var size: Vector3 = _build_size_of(bid)
+	var fc: Vector2 = build_foundation_centre(bid, size)
+	var x: float = wp.x - fc.x
+	var z: float = wp.z - fc.y
+	# Фундамент встанет на высоту грунта в НОВОЙ точке: на экране он поднимется
+	# на разницу — уводим на столько же по Z (камера 45°, v = y − z)
+	z += get_terrain_height(x, z) - wp.y
+	if _Opt.build_edge_footprint:
+		var c: Vector2 = clamp_build_origin(x, z, bid, size)
+		x = c.x
+		z = c.y
+	else:
+		x = clampf(x, -MAP_CLAMP_X, MAP_CLAMP_X)
+		z = clampf(z, -MAP_CLAMP_Z, MAP_CLAMP_Z)
+	return Vector3(x, get_terrain_height(x, z), z)
+
+## ── КРАЙ КАРТЫ ДЛЯ ПОСТРОЙКИ — ПО ФУНДАМЕНТУ (ТЗ 26.11.2026, п. 3) ─────────
+## Было: начало постройки зажималось в MAP_HALF − 5 (MAP_CLAMP), и кромка дома
+## вставала в 2-4 м от края поля ходьбы (MAP_HALF − MAP_EDGE_MARGIN), а сверху —
+## ещё дальше: build_cursor_centre сдвигал начало к камере ПОСЛЕ зажима клика.
+## Стало: коробка размещения (та же, что у проверки наложения, _bld_boxes:
+## коробка build_size, ширина рисунка, подошва) целиком в поле ходьбы — и ни
+## сантиметра запаса сверх этого
+func clamp_build_origin(x: float, z: float, bid: String, size: Vector3) -> Vector2:
+	var m: PackedFloat32Array = build_draw_metrics(bid, size) if bid != "" else PackedFloat32Array()
+	var r: Rect2 = _bld_boxes(0.0, 0.0, 0.0, size, m)[0]
+	var lx: float = MAP_HALF_X - MAP_EDGE_MARGIN
+	var lz: float = MAP_HALF_Z - MAP_EDGE_MARGIN
+	var x0: float = -lx - r.position.x
+	var x1: float = lx - r.end.x
+	var z0: float = -lz - r.position.y
+	var z1: float = lz - r.end.y
+	return Vector2(clampf(x, x0, maxf(x0, x1)), clampf(z, z0, maxf(z0, z1)))
+
 func _try_place_building(screen_pos: Vector2) -> void:
-	var world_pos := _screen_to_world(screen_pos)
+	var world_pos := build_point(screen_pos)
 	if world_pos == Vector3.ZERO:
 		return
 	# ВНЕ ЗОНЫ СТРОИТЬ НЕЛЬЗЯ. Режим постройки при этом НЕ сбрасывается: игрок
@@ -1372,6 +1529,13 @@ func _try_place_building(screen_pos: Vector2) -> void:
 	if not can_build_at(world_pos.x, world_pos.z):
 		hud.show_notice("Здесь туман войны — место не разведано!")
 		return
+	# Наложение на другую постройку (ТЗ 23.11.2026, п. 2а) — фантом уже красный,
+	# режим размещения остаётся
+	if not build_spot_free(world_pos.x, world_pos.z, _placing_id, _placing_size):
+		build_overlap_rejects += 1
+		hud.show_notice("Здесь мешает другая постройка")
+		return
+	last_build_point = world_pos
 	if _ghost:
 		_ghost.queue_free(); _ghost = null
 	_ghost_mats.clear()
@@ -1396,12 +1560,163 @@ func _screen_to_world(screen_pos: Vector2) -> Vector3:
 	var dir  := _camera.project_ray_normal(screen_pos)
 	if abs(dir.y) < 0.001:
 		return Vector3.ZERO
-	var t  := -from.y / dir.y
-	var wp := from + dir * t
+	var wp := ray_ground(from, dir)
 	wp.x = clampf(wp.x, -MAP_CLAMP_X, MAP_CLAMP_X)
 	wp.z = clampf(wp.z, -MAP_CLAMP_Z, MAP_CLAMP_Z)
 	wp.y = get_terrain_height(wp.x, wp.z)
 	return wp
+
+## ── ТОЧКА ЗЕМЛИ ПОД КУРСОРОМ — НА РЕЛЬЕФЕ (ТЗ 23.11.2026, п. 2б) ──────────
+## Было: пересечение луча с плоскостью y = 0, а здание затем ставилось на
+## высоту грунта в ЭТОЙ точке. Рельеф ±RELIEF_AMP (0.85 м) и борта русла
+## уводили точку на высоту/tan 45° вдоль взгляда: на гребне +0.8 м дом
+## вставал на 0.8 м дальше по Z и на 0.8 м выше — на экране «чуть выше
+## клика», во впадине — ниже. Итерации «высота в точке → пересечение с
+## плоскостью этой высоты» сходятся на любом склоне игры (тот же приём, что
+## SelectionManager._pick_at); один вызов на кадр фантома
+func ray_ground(from: Vector3, dir: Vector3) -> Vector3:
+	var t: float = -from.y / dir.y
+	var wp: Vector3 = from + dir * t
+	if not _Opt.build_ray_terrain:
+		return wp
+	for _it in range(5):
+		var hy: float = get_terrain_height(wp.x, wp.z)
+		var t2: float = (hy - from.y) / dir.y
+		if t2 <= 0.0:
+			break
+		var np: Vector3 = from + dir * t2
+		var done: bool = absf(np.x - wp.x) + absf(np.z - wp.z) < 0.005
+		wp = np
+		if done:
+			break
+	return wp
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ПОСТРОЙКИ НЕ НАЛЕЗАЮТ ДРУГ НА ДРУГА (ТЗ 23.11.2026, п. 2а)
+#
+# Скриншот владельца: два дома вплотную, крыша одного легла на другой. Проверки
+# не было НИКАКОЙ — размещение смотрело только на туман (can_build_at). Два
+# правила, оба по ВСЕМ постройкам карты (all_buildings: свои, чужие, недострои,
+# рудники, пень):
+#   1. основание: коробка build_size (вперёд — до земли, на которую на экране
+#      ложится низ рисунка: z₀ − base_y) плюс зазор build_gap_m не пересекается
+#      с чужой;
+#   2. рисунок на экране: камера ортографическая под 45°, поэтому экранная
+#      вертикаль точки — v = y − z (масштаб у высоты и глубины один, cos 45 =
+#      sin 45), горизонталь — x. Непрозрачная часть рисунка — прямоугольник
+#      x ∈ cx ± half_w, v ∈ [base_y − z₀, top_y − z₀] (z₀ — плоскость рисунка,
+#      y — уже с V_STRETCH). Рисунки, перекрытые по x (с зазором), не должны
+#      перекрываться по v больше BUILD_SCREEN_TOL_M: дом спереди не заходит
+#      крышей на дом позади. Отсюда минимальный зазор по Z — высота рисунка
+#      переднего (top_y − base_y); бок о бок — только зазор по x.
+# ─────────────────────────────────────────────────────────────────────────────
+const BUILD_SCREEN_TOL_M := 0.25
+## Плотная застройка: допустимое перекрытие рисунков по экранной вертикали —
+## доля высоты меньшего из двух
+const BUILD_DENSE_FRAC := 0.45
+## Зазор основания при плотной застройке, м (без неё — perf_config.build_gap_m)
+const BUILD_DENSE_GAP_M := 0.25
+var _placing_id: String = ""
+var _placing_size: Vector3 = Vector3(3.0, 2.0, 3.0)
+var _bld_metric_cache: Dictionary = {}
+## Стендам: точка последней поставленной постройки, отказы по наложению,
+## с кем пересеклось в последней проверке и почему
+var last_build_point: Vector3 = Vector3.INF
+var build_overlap_rejects: int = 0
+var build_block_reason: String = ""
+var build_block_with: Node = null
+
+## Нарисованный габарит постройки id относительно её начала координат:
+## [cx, half_w, z_рисунка, base_y, top_y] (м, y — с V_STRETCH); пусто — рисунка нет
+func build_draw_metrics(id: String, size: Vector3, faction: int = Constants.FACTION_PLAYER) -> PackedFloat32Array:
+	var key: String = "%s|%d|%.2f|%.2f" % [id, faction, size.x, size.z]
+	var hit: Variant = _bld_metric_cache.get(key)
+	if hit != null:
+		return hit
+	var out := PackedFloat32Array()
+	var path: String = GameManager.building_sprite_path(faction, id) if id != "" else ""
+	if path != "" and ResourceLoader.exists(path):
+		var tex := load(path) as Texture2D
+		if tex != null:
+			var quad := QuadMesh.new()
+			quad.size = Building.sprite_quad_size(tex, size)
+			var r: Rect2 = _BBUtil.opaque_rect(tex)
+			var vs: float = _BBUtil.V_STRETCH
+			out.append(quad.size.x * (r.position.x + r.size.x * 0.5 - 0.5))
+			out.append(quad.size.x * r.size.x * 0.5)
+			out.append(Building.front_shift_for(id, tex, quad))
+			out.append(quad.size.y * (1.0 - r.end.y) * vs)
+			out.append(quad.size.y * (1.0 - r.position.y) * vs)
+	_bld_metric_cache[key] = out
+	return out
+
+## Габарит стоящей постройки: готовая — по своему обмеру, недострой — по
+## рисунку того здания, которым он станет
+func _bld_metrics_of(b: Building) -> PackedFloat32Array:
+	if b.is_in_group("construction_sites"):
+		var tid: Variant = b.get("target_id")
+		return build_draw_metrics(String(tid) if tid != null else "", b.build_size, b.faction)
+	if b._draw_half_w > 0.0 and b._draw_top_y > b._draw_base_y:
+		return PackedFloat32Array([b._draw_cx, b._draw_half_w, b._draw_z, b._draw_base_y, b._draw_top_y])
+	return PackedFloat32Array()
+
+## Свободно ли место под постройку id с габаритом size в точке (x, z)
+func build_spot_free(x: float, z: float, id: String, size: Vector3) -> bool:
+	build_block_reason = ""
+	build_block_with = null
+	if not _Opt.build_no_overlap:
+		return true
+	var gap: float = BUILD_DENSE_GAP_M if _Opt.build_dense else _Opt.build_gap_m
+	var m: PackedFloat32Array = build_draw_metrics(id, size)
+	var a: Array = _bld_boxes(x, z, get_terrain_height(x, z), size, m)
+	var fa: Rect2 = (a[0] as Rect2).grow(gap * 0.5)
+	var sa: Rect2 = a[1]
+	for n in get_tree().get_nodes_in_group("all_buildings"):
+		if n == null or not is_instance_valid(n) or n.is_queued_for_deletion():
+			continue
+		var b := n as Building
+		if b == null or b._dead or not b.is_inside_tree():
+			continue
+		var bp: Vector3 = b.global_position
+		var bm: PackedFloat32Array = _bld_metrics_of(b)
+		var c: Array = _bld_boxes(bp.x, bp.z, bp.y, b.build_size, bm)
+		if fa.intersects((c[0] as Rect2).grow(gap * 0.5)):
+			build_block_reason = "footprint"
+			build_block_with = b
+			return false
+		if not _Opt.build_screen_overlap or m.is_empty() or bm.is_empty():
+			continue
+		var sc: Rect2 = c[1]
+		# По x — с зазором, по экранной вертикали — с допуском (касание крыши о подошву)
+		var ox: float = minf(sa.end.x, sc.end.x) - maxf(sa.position.x, sc.position.x)
+		var ov: float = minf(sa.end.y, sc.end.y) - maxf(sa.position.y, sc.position.y)
+		# Плотная застройка (ТЗ 24.11.2026, п. 3, build_dense): крыше переднего
+		# дома разрешено лечь на нижнюю часть заднего (как в любой изометрии),
+		# запрещено — закрыть его больше чем на BUILD_DENSE_FRAC высоты
+		var tol: float = BUILD_SCREEN_TOL_M
+		if _Opt.build_dense:
+			tol = maxf(tol, BUILD_DENSE_FRAC * minf(sa.size.y, sc.size.y))
+		if ox > -gap and ov > tol:
+			build_block_reason = "screen"
+			build_block_with = b
+			return false
+	return true
+
+## [основание (x, z) Rect2, рисунок на экране (x, v = y − z) Rect2]
+static func _bld_boxes(x: float, z: float, y: float, size: Vector3, m: PackedFloat32Array) -> Array:
+	var hx: float = size.x * 0.5
+	var hz: float = size.z * 0.5
+	var x0: float = x - hx
+	var x1: float = x + hx
+	var z1: float = z + hz
+	var scr := Rect2()
+	if not m.is_empty():
+		x0 = minf(x0, x + m[0] - m[1])
+		x1 = maxf(x1, x + m[0] + m[1])
+		z1 = maxf(z1, z + m[2] - m[3])
+		var z0p: float = z + m[2]
+		scr = Rect2(x + m[0] - m[1], y + m[3] - z0p, m[1] * 2.0, m[4] - m[3])
+	return [Rect2(x0, z - hz, x1 - x0, z1 - (z - hz)), scr]
 
 func _try_place_castle(screen_pos: Vector2) -> void:
 	if _camera == null:
@@ -1410,8 +1725,7 @@ func _try_place_castle(screen_pos: Vector2) -> void:
 	var dir  := _camera.project_ray_normal(screen_pos)
 	if abs(dir.y) < 0.001:
 		return
-	var t         := -from.y / dir.y
-	var world_pos := from + dir * t
+	var world_pos := ray_ground(from, dir)
 	# ── ЗАМОК ЗАЖИМАЕТСЯ ТЕМ ЖЕ КРАЕМ, ЧТО И ЛЮБАЯ ДРУГАЯ ПОСТРОЙКА ─────────
 	# Здесь стоял GameManager.clamp_to_map, а он держит предел ХОДЬБЫ БОЙЦА
 	# (map_lim = MAP_HALF − MAP_EDGE_MARGIN). У построек край свой и ближе к
@@ -1499,7 +1813,7 @@ func _crew_to_first_castle(origin: Vector3, site: Node3D) -> void:
 		if c != null and not c.is_dead() and c.is_stronghold():
 			return
 	var crew: Array = _living_workers(Constants.FACTION_PLAYER,
-		START_WORKER_RESOURCES.size())
+		start_worker_count())
 	if crew.is_empty():
 		_spawn_starting_workers(origin, site)
 		return
@@ -1571,12 +1885,25 @@ const START_WORKER_RESOURCES := [
 ## успеть нанять ещё людей, и у них свои дела
 var _start_crew: Array = []
 
+## Сколько рабочих в стартовой бригаде игрока: 15 по ручке start_workers_15
+## (unit_stats_config.PLAYER_START_WORKERS), иначе — по списку ресурсов (5).
+## Ресурсы раздаются по START_WORKER_RESOURCES по кругу
+func start_worker_count() -> int:
+	if _Opt.start_workers_15:
+		return maxi(_UCfg.PLAYER_START_WORKERS, 1)
+	return START_WORKER_RESOURCES.size()
+
 func _spawn_starting_workers(origin: Vector3, site: Node3D = null) -> void:
 	_start_crew.clear()
-	var n: int = START_WORKER_RESOURCES.size()
+	var n: int = start_worker_count()
+	# Пятнадцать в одно кольцо 3.5 м стоят плечом к плечу — кольца по 8
+	const RING_N := 8
 	for i in range(n):
-		var angle  := TAU * float(i) / float(n)
-		var offset := Vector3(cos(angle) * 3.5, 0.0, sin(angle) * 3.5)
+		var ring: int = i / RING_N
+		var in_ring: int = mini(n - ring * RING_N, RING_N)
+		var angle  := TAU * (float(i % RING_N) + 0.5 * float(ring)) / float(in_ring)
+		var rad: float = 3.5 + 2.0 * float(ring)
+		var offset := Vector3(cos(angle) * rad, 0.0, sin(angle) * rad)
 		var w      := Worker.new()
 		w.faction  = Constants.FACTION_PLAYER
 		_world.add_child(w)
@@ -1590,7 +1917,7 @@ func _spawn_starting_workers(origin: Vector3, site: Node3D = null) -> void:
 			w.command_build(site)
 		elif GameManager.castle_count(Constants.FACTION_PLAYER) > 0:
 			# Замок уже стоит готовым (так делают стенды): сразу на ресурсы
-			_send_worker_to_resource(w, int(START_WORKER_RESOURCES[i]))
+			_send_worker_to_resource(w, int(START_WORKER_RESOURCES[i % START_WORKER_RESOURCES.size()]))
 		# ── КРЕПОСТИ НЕТ — БРИГАДА СТОИТ И ЖДЁТ (спринт 19, письмо 9) ──────
 		# Партия открывается пятью рабочими в чистом поле, и они тут же
 		# разбегались по лесу и руде без единого приказа. Заказ владельца:
@@ -1644,6 +1971,9 @@ func _update_pen_glow(mouse: Vector2) -> void:
 	# светлеет (весь квадрат ограды), не только при пустом выделении
 	if selection_manager.selected_units.is_empty() 			or (_Opt.cleaver_cursor and selection_manager.selection_has_worker()):
 		pen = selection_manager.hover_pen(mouse)
+		# ТЗ 24.11.2026, п. 7: без выделения светлеет ЛЮБОЕ здание под курсором
+		if pen == null and _Opt.bld_finger_all and selection_manager.selected_units.is_empty():
+			pen = selection_manager.hover_building(mouse)
 	if pen == _glow_pen:
 		return
 	if _glow_pen != null and is_instance_valid(_glow_pen):
@@ -1992,6 +2322,14 @@ func _update_hover_highlight(rn: ResourceNode) -> void:
 			center = info["center"]
 			var h: Vector2 = info["half"]
 			half = h + Vector2(CLUSTER_RIM, CLUSTER_RIM)
+	# ОБВОДКА КУЧИ — КРУГ НА ЗЕМЛЕ (ТЗ 25.11.2026, п. 7, ручка ore_ring_round):
+	# овал по габариту кучи, вытянутый вглубь карты, под наклоном камеры
+	# складывался на экране в ровный плоский круг. Круг на земле на экране —
+	# всегда овал в перспективе, как кольца выделения
+	if _Opt.ore_ring_round and rn.resource_type != Constants.RESOURCE_WOOD:
+		var rr2: float = maxf(half.x, half.y)
+		half = Vector2(rr2, rr2)
+		yaw = 0.0
 	# Полуоси уходят в шейдер В МЕТРАХ: только зная их, он может держать линию
 	# одинаково тонкой по обеим осям вытянутого овала
 	_hl_mat.set_shader_parameter("half_size", half)
@@ -2054,7 +2392,18 @@ func _update_ghost(_delta: float) -> void:
 	var mouse   := get_viewport().get_mouse_position()
 	var from    := _camera.project_ray_origin(mouse)
 	var dir     := _camera.project_ray_normal(mouse)
-	if abs(dir.y) > 0.001:
+	if abs(dir.y) > 0.001 and _Opt.build_ray_terrain:
+		# ТЗ 23.11.2026, п. 2б: фантом стоит РОВНО там, где встанет здание по
+		# клику — та же точка на рельефе и тот же зажим края (MAP_CLAMP), что у
+		# _screen_to_world / _try_place_castle (clamp_to_map держит край ходьбы
+		# бойца, на 3.5 м дальше строительного)
+		var gp := build_point(mouse) if _phase == Phase.PLACING_BUILDING else _screen_to_world(mouse)
+		_ghost.global_position = gp
+		var ok: bool = can_build_at(gp.x, gp.z)
+		if ok and _phase == Phase.PLACING_BUILDING:
+			ok = build_spot_free(gp.x, gp.z, _placing_id, _placing_size)
+		_tint_ghost(ok)
+	elif abs(dir.y) > 0.001:
 		var t := -from.y / dir.y
 		var wp := from + dir * t
 		# СТАРТОВЫЙ ЗАМОК зажимается в угол игрока, ОБЫЧНОЕ здание — только в
@@ -2439,13 +2788,42 @@ func quit_game() -> void:
 # RESOURCE HELPERS
 # ─────────────────────────────────────────────────────────────────────────────
 
-func find_nearest_resource(from_pos: Vector3, res_type: int) -> ResourceNode:
+## ── РАБОЧИЕ ИИ НЕ ДОБЫВАЮТ У ЧУЖОЙ КРЕПОСТИ (ТЗ 28.11.2026, п. 10; ручка
+## ai_res_keepout) ── Партия 28.11: свои жилы красного кончились, «ближайшая
+## по карте» оказалась камнем на базе игрока — туда шла бригада за бригадой и
+## там же закладывался склад. Точки запрета — крепости противника стороны fac
+## (для красного — игрока); жила ближе AI_RES_KEEPOUT_M к любой
+## из них рабочим ИИ не раздаётся
+const AI_RES_KEEPOUT_M := 65.0
+func res_keepout_points(fac: int) -> Array:
+	var pts: Array = []
+	if not _Opt.ai_res_keepout or fac != Constants.FACTION_ENEMY:
+		return pts
+	for b in get_tree().get_nodes_in_group("player_buildings"):
+		if b == null or not is_instance_valid(b) or not (b is Castle):
+			continue
+		if (b as Castle).is_stronghold():
+			pts.append((b as Node3D).global_position)
+	return pts
+
+static func res_unsafe(pts: Array, p: Vector3) -> bool:
+	for q in pts:
+		var c: Vector3 = q
+		var dx: float = c.x - p.x
+		var dz: float = c.z - p.z
+		if dx * dx + dz * dz < AI_RES_KEEPOUT_M * AI_RES_KEEPOUT_M:
+			return true
+	return false
+
+func find_nearest_resource(from_pos: Vector3, res_type: int, avoid: Array = []) -> ResourceNode:
 	var nearest: ResourceNode = null
 	var best_dist := INF
 	for n in get_tree().get_nodes_in_group("resource_nodes"):
 		if not is_instance_valid(n):
 			continue
 		if n.resource_type != res_type or n.remaining <= 0.0:
+			continue
+		if not avoid.is_empty() and res_unsafe(avoid, n.global_position):
 			continue
 		var d := from_pos.distance_to(n.global_position)
 		if d < best_dist:
@@ -2525,7 +2903,7 @@ func _nearest_gatherable(from_pos: Vector3, res_type: int, max_dist: float,
 ## СЛЕДУЮЩАЯ КУЧА ЦЕЛИКОМ — для рабочих ИИ, которым «застревать» запрещено.
 ## Возвращает ближайший кусок ЧУЖОЙ (не выработанной) кучи того же типа
 func find_next_cluster_resource(from_pos: Vector3, res_type: int,
-		exclude_cluster: int = 0) -> ResourceNode:
+		exclude_cluster: int = 0, avoid: Array = []) -> ResourceNode:
 	var best: ResourceNode = null
 	var best_d2 := INF
 	for n in get_tree().get_nodes_in_group("resource_nodes"):
@@ -2533,6 +2911,8 @@ func find_next_cluster_resource(from_pos: Vector3, res_type: int,
 		if rn == null or not is_instance_valid(rn):
 			continue
 		if rn.resource_type != res_type or rn.remaining <= 0.0:
+			continue
+		if not avoid.is_empty() and res_unsafe(avoid, rn.global_position):
 			continue
 		if exclude_cluster > 0 and rn.cluster_id == exclude_cluster:
 			continue
@@ -3209,6 +3589,11 @@ const CAMP_PUMPKIN_FIELDS := [Vector2(-44.0, 10.0), Vector2(-38.0, 30.0), Vector
 ## Стендам: [центр поля, посажено] по каждому тыквенному полю
 var camp_field_plants: Array = []
 const CAMP_PUMPKIN_FIELDS_WIDE := [Vector2(-58.0, 6.0), Vector2(-30.0, 38.0), Vector2(18.0, 50.0)]
+## ТЗ 25.11.2026, п. 1: три поля слиты в одно большое — левее золотого рудника орды
+## (смещение от рудника; ручка pumpkin_field_one)
+const CAMP_PUMPKIN_ONE_FROM_MINE := Vector2(-30.0, 0.0)
+const CAMP_PUMPKIN_ONE_BLOBS := Vector2i(8, 10)   # куртин в большом поле
+const CAMP_PUMPKIN_ONE_SPREAD := 15.0              # разлёт куртин от центра, м
 const CAMP_THICKETS := [Vector2(-52.0, 24.0), Vector2(-28.0, 46.0), Vector2(-46.0, -4.0), Vector2(4.0, 48.0)]
 const CAMP_SHRINE := Vector2(24.0, 22.0)    # «капище» — правый передний угол лагеря
 const _SKULL_SPIKES := ["res://assets/factions/orc/Troll/Root Troll/Skull Spike_01.png",
@@ -3269,15 +3654,16 @@ func _camp_bush_h(rng: RandomNumberGenerator, tex: Texture2D, lo: float, hi: flo
 ## Билборд не поворачивается, поэтому разнообразие даёт зеркало рисунка
 ## (VegetationRenderer.plant, mirror) и разброс высоты. Жребий — rng лагеря
 func _camp_pumpkin_wild(rng: RandomNumberGenerator, fc: Vector2, center: Vector3, huts: Array,
-		pumpkins: Array, leaves: Array, bushes: Array) -> void:
+		pumpkins: Array, leaves: Array, bushes: Array, one_big: bool = false) -> void:
 	var ph := Vector4(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)
 	var placed: Array = []                       # Vector3(x, z, радиус чистоты)
 	var blobs: Array = []                        # [центр, ось, полуоси]
-	var nb: int = rng.randi_range(2, 4)
+	var nb: int = rng.randi_range(CAMP_PUMPKIN_ONE_BLOBS.x, CAMP_PUMPKIN_ONE_BLOBS.y) if one_big else rng.randi_range(2, 4)
 	for _i in range(nb):
 		var ba: float = rng.randf() * TAU
 		var wide: float = 1.7 if _Opt.pumpkin_fields_wide else 1.0   # куртины поля врозь и шире
-		var bo: float = rng.randf_range(0.0, 4.5) * wide
+		# Большое поле: куртины равномерно по площади круга, а не кучкой у центра
+		var bo: float = sqrt(rng.randf()) * CAMP_PUMPKIN_ONE_SPREAD if one_big else rng.randf_range(0.0, 4.5) * wide
 		var bc: Vector2 = fc + Vector2(cos(ba), sin(ba)) * bo
 		var rot: float = rng.randf() * PI
 		var grow: float = 1.25 if _Opt.pumpkin_fields_wide else 1.0
@@ -3401,7 +3787,15 @@ func _decorate_goblin_camp(center: Vector3) -> void:
 	# ── 2. ТЫКВЕННЫЕ ПОЛЯ: «дикое поле» куртинами (ТЗ 14.11) или грядами ──
 	if not pumpkins.is_empty() and _Opt.pumpkin_wild_field:
 		camp_field_plants.clear()
-		for f in (CAMP_PUMPKIN_FIELDS_WIDE if _Opt.pumpkin_fields_wide else CAMP_PUMPKIN_FIELDS):
+		var fields: Array = CAMP_PUMPKIN_FIELDS_WIDE if _Opt.pumpkin_fields_wide else CAMP_PUMPKIN_FIELDS
+		if _Opt.pumpkin_field_one:
+			var ms: Vector3 = goblin_mine_spot()
+			var one := Vector2(ms.x, ms.z) + CAMP_PUMPKIN_ONE_FROM_MINE
+			var n0: int = camp_deco_placed
+			_camp_pumpkin_wild(rng, one, center, huts, pumpkins, leaves, bushes, true)
+			camp_field_plants.append([one, camp_deco_placed - n0])
+			fields = []
+		for f in fields:
 			var fw: Vector2 = f
 			var n_before: int = camp_deco_placed
 			_camp_pumpkin_wild(rng, Vector2(center.x + fw.x, center.z + fw.y), center, huts,
@@ -4018,6 +4412,9 @@ func _spawn_territory_guards() -> void:
 ## стоит вне радиуса захвата рудника (Mine.CAPTURE_RADIUS), иначе охрана
 ## захватила бы ничейный рудник себе. Отряд встаёт на пост и сразу засыпает
 ## (GoblinAI.register_mine_guard): ни патруля, ни переприказов
+const GUARD_ARC_RAD := 1.5            # ширина дуги постов, рад
+const GUARD_ARC_CLOCK := 0.61         # центр дуги: 35° над осью +X («1-2 часа»)
+const GUARD_ARC_RING_MAX := 34.0      # дальше — охрана за поводком GoblinAI.GUARD_LEASH
 func _spawn_mine_guard(mine: Node3D, roster: Array) -> int:
 	var spot: Vector3 = mine.global_position
 	var radii: Array = []
@@ -4033,6 +4430,17 @@ func _spawn_mine_guard(mine: Node3D, roster: Array) -> int:
 		circ += 2.0 * hr + 3.0
 		rmax = maxf(rmax, hr)
 	var ring: float = maxf(_Spawn.GUARD_MINE_CLEAR + rmax, circ / TAU)
+	# ── ОХРАНА РУДНИКА СТОРОНЫ — ДУГОЙ НА «1-2 ЧАСА» (ТЗ 25.11.2026, вечер,
+	# п. 5; ручка mine_guard_arc) ── кольцо вокруг рудника игрока открывалось
+	# туманом у самого выхода с базы. Посты — дугой GUARD_ARC_RAD с центром
+	# на «1-2 часа» (вправо и чуть вверх на экране: +X, −Z), дальше от рудника;
+	# у рудника красного — зеркально по Z. Рудник лагеря орды — прежнее кольцо
+	var arc_mode: bool = _Opt.mine_guard_arc and _territory_mines.has(mine)
+	var arc_mid: float = 0.0
+	if arc_mode:
+		ring = clampf(circ / GUARD_ARC_RAD, _Spawn.GUARD_MINE_CLEAR + rmax, GUARD_ARC_RING_MAX)
+		var zs: float = 1.0 if spot.distance_to(PLAYER_BASE_ANCHOR) <= spot.distance_to(ENEMY_BASE_ANCHOR) else -1.0
+		arc_mid = atan2(-sin(GUARD_ARC_CLOCK) * zs, cos(GUARD_ARC_CLOCK))
 	var made := 0
 	var acc := 0.0
 	for i in range(roster.size()):
@@ -4044,6 +4452,8 @@ func _spawn_mine_guard(mine: Node3D, roster: Array) -> int:
 		var hr2: float = float(radii[i])
 		# Посты — по всей окружности, с зазорами в долю суммы диаметров
 		var ang: float = TAU * (acc + hr2 + 1.5) / maxf(circ, 0.001)
+		if arc_mode:
+			ang = arc_mid + GUARD_ARC_RAD * ((acc + hr2 + 1.5) / maxf(circ, 0.001) - 0.5)
 		acc += 2.0 * hr2 + 3.0
 		var base: Vector3 = GameManager.land_target(Vector3(spot.x + cos(ang) * ring, 0.0, spot.z + sin(ang) * ring))
 		# Деревья под постом вырубаются: о стволы толпа не встаёт на свои места
@@ -4407,7 +4817,8 @@ func _spawn_enemy_base() -> void:
 		Constants.RESOURCE_GOLD,
 		Constants.RESOURCE_STONE,
 	]
-	for i in range(_AICfg.START_WORKERS):
+	var ai_n: int = _AICfg.start_workers()
+	for i in range(ai_n):
 		var w := Worker.new()
 		w.faction = Constants.FACTION_ENEMY
 		_world.add_child(w)
@@ -4415,6 +4826,11 @@ func _spawn_enemy_base() -> void:
 		# рабочие обязаны появляться у своего замка, куда бы тот ни уехал
 		var wx: float = anchor.x - 3.0 + float(i % 2) * 3.0
 		var wz: float = anchor.z - 5.0 + float(i / 2) * 2.0
+		if ai_n > 6:
+			# 15 рабочих двумя колонками ушли бы рядами сквозь замок (z до +9):
+			# пять колонок по 3 м, ряды ОТ замка (z −5, −7, −9)
+			wx = anchor.x - 6.0 + float(i % 5) * 3.0
+			wz = anchor.z - 5.0 - float(i / 5) * 2.0
 		w.global_position = Vector3(wx, get_terrain_height(wx, wz), wz)
 		# Стартовые рабочие ИИ — тоже отряды из одного (см. _spawn_starting_workers)
 		GameManager.add_to_squad(GameManager.new_squad(w.faction, "worker"), w)
@@ -4648,7 +5064,8 @@ func _spawn_home_defense(castle: Castle) -> void:
 		var sid_c: int = _spawn_squad_block("archer", ef, cpos + front * 6.0, front, side,
 			n_ar, START_SQUAD_COLS, START_SQUAD_SPACING)
 		if sid_c > 0:
-			castle.garrison_now(sid_c)
+			# Явно на крышу: у крепости 2 + 8 «Гарнизон» — только по решению хозяина
+			castle.garrison_now(sid_c, 1)
 	# 3) ОХРАНА — УРОВЕНЬ 1: КОЛЬЦОМ ВОКРУГ КРЕПОСТИ, ЛИЦОМ НАРУЖУ (ТЗ
 	#    25.09.2026). Прежняя колонна «за замком, по оси от центра карты»
 	#    уходила в угол поля; посты кольца обходят башни и жилы базы

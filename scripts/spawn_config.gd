@@ -16,11 +16,11 @@ const GOBLIN_SQUAD_SIZE := {
 }
 ## Стартовая орда у деревни (старая система, см. заметки)
 const GOBLIN_START_SQUADS := [
-	{"unit": "goblin_spearman", "count": 0, "vet": 3, "picks": 3},
-	{"unit": "goblin_spearman", "count": 0, "vet": 3, "picks": 3},
-	{"unit": "goblin_spearman", "count": 0, "vet": 3, "picks": 3},
-	{"unit": "goblin_spearman", "count": 0, "vet": 3, "picks": 3},
-	{"unit": "goblin_rider",    "count": 0, "vet": 3, "picks": 3},
+	{"unit": "goblin_spearman", "count": 0, "vet": 2, "picks": 2},
+	{"unit": "goblin_spearman", "count": 0, "vet": 2, "picks": 2},
+	{"unit": "goblin_spearman", "count": 0, "vet": 2, "picks": 2},
+	{"unit": "goblin_spearman", "count": 0, "vet": 2, "picks": 2},
+	{"unit": "goblin_rider",    "count": 0, "vet": 2, "picks": 2},
 	{"unit": "goblin_spearman", "count": 0, "vet": 0, "picks": 0},
 	{"unit": "goblin_spearman", "count": 0, "vet": 0, "picks": 0},
 	{"unit": "goblin_rider",    "count": 0, "vet": 0, "picks": 0},
@@ -35,19 +35,19 @@ const GOBLIN_SQUAD_FOOD_COST := 90.0
 const GOBLIN_SQUAD_BUILD_SEC := 90.0
 ## Охрана рудника орды (старая система)
 const GOBLIN_MINE_GUARD := [
-	{"unit": "goblin_rider",    "count": 0, "vet": 3, "picks": 3},
-	{"unit": "goblin_spearman", "count": 0, "vet": 3, "picks": 3},
-	{"unit": "goblin_spearman", "count": 0, "vet": 3, "picks": 3},
+	{"unit": "goblin_rider",    "count": 0, "vet": 2, "picks": 2},
+	{"unit": "goblin_spearman", "count": 0, "vet": 2, "picks": 2},
+	{"unit": "goblin_spearman", "count": 0, "vet": 2, "picks": 2},
 ]
 ## Спящий резерв за лагерем (будит только штурм лагеря) и его состав
 const GOBLIN_RESERVE_ENABLED := true
 const GOBLIN_RESERVE_SQUADS := [
 	{"unit": "goblin_rider",    "count": 0, "vet": 1, "picks": 1},
 	{"unit": "goblin_rider",    "count": 0, "vet": 1, "picks": 1},
+	{"unit": "goblin_rider",    "count": 0, "vet": 2, "picks": 2},
+	{"unit": "goblin_rider",    "count": 0, "vet": 2, "picks": 2},
 	{"unit": "goblin_rider",    "count": 0, "vet": 3, "picks": 3},
 	{"unit": "goblin_rider",    "count": 0, "vet": 3, "picks": 3},
-	{"unit": "goblin_rider",    "count": 0, "vet": 4, "picks": 4},
-	{"unit": "goblin_rider",    "count": 0, "vet": 4, "picks": 4},
 	{"unit": "big_goblin",      "count": 0, "vet": 0, "picks": 0},
 	{"unit": "goblin_spearman", "count": 0, "vet": 0, "picks": 0},
 	{"unit": "goblin_spearman", "count": 0, "vet": 0, "picks": 0},
@@ -219,9 +219,9 @@ const CAMP_MINE_GUARD := [
 	{"unit": "big_goblin",      "count": 0, "vet": 2, "picks": 2},
 	{"unit": "big_goblin",      "count": 0, "vet": 2, "picks": 2},
 	{"unit": "big_goblin",      "count": 0, "vet": 2, "picks": 2},
-	{"unit": "goblin_rider",    "count": 0, "vet": 4, "picks": 4},
-	{"unit": "goblin_rider",    "count": 0, "vet": 4, "picks": 4},
-	{"unit": "goblin_rider",    "count": 0, "vet": 4, "picks": 4},
+	{"unit": "goblin_rider",    "count": 0, "vet": 3, "picks": 3},
+	{"unit": "goblin_rider",    "count": 0, "vet": 3, "picks": 3},
+	{"unit": "goblin_rider",    "count": 0, "vet": 3, "picks": 3},
 ]
 const TERRITORY_MINE_GUARD := [
 	{"unit": "goblin_spearman", "count": 0, "vet": 2, "picks": 2},
@@ -336,8 +336,8 @@ const AI_HOME_TOWER_ARCHERS := 1        # отрядов лучников в к�
 const AI_HOME_CASTLE_ARCHERS := 1       # отрядов лучников на крыше крепости
 ## Охрана крепости (спит до штурма); "vet" — уровень по VET_BANNER_TIERS
 const AI_HOME_GUARD_SQUADS := [
-	{"unit": "warrior",  "count": 0, "vet": 4, "picks": 4},
-	{"unit": "warrior",  "count": 0, "vet": 4, "picks": 4},
+	{"unit": "warrior",  "count": 0, "vet": 3, "picks": 3},
+	{"unit": "warrior",  "count": 0, "vet": 3, "picks": 3},
 	{"unit": "spearman", "count": 0, "vet": 2, "picks": 2},
 	{"unit": "spearman", "count": 0, "vet": 2, "picks": 2},
 	{"unit": "spearman", "count": 0, "vet": 2, "picks": 2},

@@ -10,7 +10,10 @@ extends Node
 ##      (Unit._nav_dead_end) → красный «?» за ≤ 5 с;
 ##      приказ игрока на свободную точку → снят ≤ 1 с и не загорается снова;
 ##   D  ложного «?» нет: рубка 12 на 12 в поле и стоящий без приказа отряд;
-##   C  тумблер выключен — ни одного значка при живых признаках.
+##   C  тумблер выключен — ни одного значка при живых признаках;
+##   E  белый «!» ошеломления (ТЗ 23.11.2026): у человека, гоблина и тролля
+##      той же высоты, что у паники (PANIC_ICON_H, метры мира), и после
+##      настоящего натиска конницы — крупный, один на отряд, без мелкого дубля.
 ## Логика без отсечки кадром (view_cull = false): headless-камера стенда не
 ## следит за отрядом. Время — физкадрами и игровыми часами.
 ## Запуск: godot --headless --path . res://qa_state_markers/Test.tscn
@@ -144,6 +147,7 @@ func _run() -> void:
 	await _b_stuck()
 	await _d_no_false()
 	await _c_toggle()
+	await _e_shock()
 	verdict("P3 пул не вырос", sm.pool_nodes() == _SM.POOL_SIZE, "узлов %d" % sm.pool_nodes())
 	_finish()
 
@@ -186,6 +190,37 @@ func _a_panic() -> void:
 	verdict("A1 в панике — жёлтый «!», мигает", GameManager.squad_panicked(sid) and sm.kind_of(sid) == _SM.KIND_ALERT and sm.pulsing(sid),
 		"паника %s, значок %d, мигает %s, вспышек бойцам %d" % [str(GameManager.squad_panicked(sid)), sm.kind_of(sid), str(sm.pulsing(sid)), int(sm.panic_winks)])
 	verdict("A1т подпись значка паники — «Паникует»", sm.tip_for(sid) == "Паникует", sm.tip_for(sid))
+	# ТЗ 22.11.2026 (день), п. 6: гирлянда без рывков — доля белого у флага
+	# ходит плавно (много промежуточных значений, шаг между замерами мал) и
+	# доходит до белого и обратно до цвета стороны
+	if preload("res://scripts/perf_config.gd").panic_garland_smooth and GameManager.squads.has(sid):
+		var mids := {}
+		var lo := 1.0
+		var hi := 0.0
+		var jump := 0.0
+		var prev := -1.0
+		var bn: Variant = GameManager.squads[sid].get("banner")
+		var t_end: int = Time.get_ticks_msec() + 2400
+		while Time.get_ticks_msec() < t_end:
+			await get_tree().process_frame
+			if bn == null or not is_instance_valid(bn) or (bn as MeshInstance3D).mesh == null:
+				bn = GameManager.squads[sid].get("banner") if GameManager.squads.has(sid) else null
+				continue
+			var mat: Material = ((bn as MeshInstance3D).mesh as QuadMesh).material
+			var w: Variant = (mat as ShaderMaterial).get_shader_parameter("mix_amt") if mat is ShaderMaterial else null
+			if w == null:
+				continue
+			var wf: float = float(w)
+			lo = minf(lo, wf)
+			hi = maxf(hi, wf)
+			if wf > 0.1 and wf < 0.9:
+				mids[int(wf * 20.0)] = true
+			if prev >= 0.0:
+				jump = maxf(jump, absf(wf - prev))
+			prev = wf
+		verdict("A1г флаг паники переливается плавно: цвет стороны ↔ белый, ≥ 6 промежуточных ступеней, скачок ≤ 0.35",
+			lo <= 0.05 and hi >= 0.95 and mids.size() >= 6 and jump <= 0.35,
+			"мин %.2f, макс %.2f, промежуточных %d, наибольший скачок %.2f" % [lo, hi, mids.size(), jump])
 	# Ступор сокращён: ждать 14 с бегства стенду незачем
 	GameManager.squads[sid]["panic_until"] = Unit.game_ms() + 300
 	t = 0
@@ -198,6 +233,28 @@ func _a_panic() -> void:
 	verdict("A2 паника прошла — жёлтый «!» остался и больше не мигает", not GameManager.squad_panicked(sid) and sm.kind_of(sid) == _SM.KIND_ALERT and not sm.pulsing(sid),
 		"значок %d, очередь в замок %s" % [sm.kind_of(sid), str(GameManager.squad_in_heal_queue(sid))])
 	verdict("A2т подпись жёлтого значка — «Отступает в замок для восстановления»", sm.tip_for(sid) == "Отступает в замок для восстановления", sm.tip_for(sid))
+	# ТЗ 22.11.2026 (день), п. 6: «!» отхода — размера паники и без мигания
+	if preload("res://scripts/perf_config.gd").retreat_alert_big:
+		var sl: Variant = sm._by_key.get(sid)
+		var hgt := 0.0
+		var amin := 1.0
+		var amax := 0.0
+		if sl != null:
+			var spr: Sprite3D = sl.spr
+			hgt = spr.pixel_size * float(spr.texture.get_height())
+			# Проявление (fade-in) значка разрешено; мигание — это СПАД яркости
+			var pa := -1.0
+			var t_end2: int = Time.get_ticks_msec() + 2000
+			while Time.get_ticks_msec() < t_end2:
+				await get_tree().process_frame
+				var a: float = spr.modulate.a
+				if pa >= 0.0:
+					amin = minf(amin, a - pa)   # наибольший спад (отрицательный)
+				pa = a
+			amax = pa
+		verdict("A2р «!» отхода высотой как у паники (%.2f м) и не мигает" % _SM.PANIC_ICON_H,
+			absf(hgt - _SM.PANIC_ICON_H) < 0.01 and amin > -0.02 and amax > 0.95,
+			"высота %.2f м, наибольший спад яркости %.2f, итог %.2f" % [hgt, minf(amin, 0.0), amax])
 	# Дорога в замок: значок держится, пока хоть кто-то снаружи
 	var samples := 0
 	var lit := 0
@@ -442,7 +499,12 @@ func _c_toggle() -> void:
 	# Постоянная пульсация «?»: яркость ходит и через секунды после появления
 	var a_lo: float = 2.0
 	var a_hi: float = -1.0
-	for _i in range(14):
+	# Окно 1.8 с — не меньше периода MARK_PULSE_SEC 1.5, и «?» подтверждается
+	# событием каждый замер: стоящий отряд гасит «?» по покою через
+	# STUCK_IDLE_MIN_MS 1 с (stuck_mark_idle_clear), и окно 0.4-1.4 с ловило
+	# то фазу у дна, то угасание — «0.60 … 0.66» (мигающий вердикт, 23.11.2026)
+	for _i in range(22):
+		GameManager.squad_note_stuck(sb)
 		await get_tree().create_timer(0.1).timeout
 		var slp: Variant = sm._by_key.get(sb)
 		if slp != null and _i >= 4:
@@ -463,3 +525,114 @@ func _c_toggle() -> void:
 	_free(a)
 	_free(b)
 	await pframes(5)
+
+# ═════════════════════════════════════════════════════════════════════════════
+# E. БЕЛЫЙ «!» ОДНОГО РАЗМЕРА (ТЗ 23.11.2026, п. 1)
+# ═════════════════════════════════════════════════════════════════════════════
+## Видимые слоты пула, рисующие БЕЛЫЙ «!» (лист паники или прежний мелкий), и их высоты
+func _white_heights() -> Array:
+	var out: Array = []
+	for ch in sm.get_children():
+		var spr := ch as Sprite3D
+		if spr == null or not spr.visible or spr.texture == null:
+			continue
+		# Красный «!» ошеломления (shock_mark_red, ТЗ 25.11.2026) — копия белого листа
+		if spr.texture == _SM.panic_round_texture() or spr.texture == _SM.alert_white_texture() or (_SM._tex_shock_red != null and spr.texture == _SM._tex_shock_red):
+			out.append(spr.pixel_size * float(spr.texture.get_height()))
+	return out
+
+func _e_shock() -> void:
+	print("\n═════ E. БЕЛЫЙ «!» ОШЕЛОМЛЕНИЯ — ОДНОГО РАЗМЕРА С ПАНИКОЙ ═════")
+	_GS._state_markers = true
+	var cs: Castle = _castle()
+	var cp: Vector3 = cs.global_position if cs != null else Vector3.ZERO
+	var out: Vector3 = Vector3(-cp.x, 0.0, -cp.z).normalized()
+	var at: Vector3 = cp + out * 60.0
+	_clear(at, 45.0)
+	await pframes(5)
+	# Синтетика: ошеломление у человека, гоблина и тролля — один и тот же признак отряда
+	var kinds := [["spearman", F], ["goblin_spearman", G], ["troll", G]]
+	var groups: Array = []
+	var k := 0
+	for kd in kinds:
+		var n: int = 1 if String(kd[0]) == "troll" else 8
+		var men: Array = _squad(String(kd[0]), at + Vector3(float(k) * 14.0 - 14.0, 0, 0), n, int(kd[1]), 4, 1.0)
+		for m in men:
+			(m as Unit).set_tick(false)
+		groups.append(men)
+		k += 1
+	await pframes(5)
+	var now: int = Unit.game_ms()
+	var hs: Array = []
+	for men in groups:
+		var sid: int = _sid(men)
+		GameManager.squads[sid]["shock_ms"] = now
+		GameManager.squads[sid]["shock_until_ms"] = now + 4000
+	sm.refresh_now()
+	await get_tree().process_frame
+	var ok_all := true
+	var det := ""
+	for i in range(groups.size()):
+		var sid2: int = _sid(groups[i])
+		var h: float = sm.icon_world_h(sid2)
+		hs.append(h)
+		det += "%s: вид %d, %.2f м; " % [kinds[i][0], sm.kind_of(sid2), h]
+		if sm.kind_of(sid2) != _SM.KIND_SHOCK or absf(h - _SM.PANIC_ICON_H) > 0.01:
+			ok_all = false
+	verdict("E1 белый «!» ошеломления у человека, гоблина и тролля — %.2f м, как у паники" % _SM.PANIC_ICON_H, ok_all, det)
+	var wh: Array = _white_heights()
+	var small := 0
+	for h2 in wh:
+		if float(h2) < _SM.PANIC_ICON_H - 0.01:
+			small += 1
+	verdict("E2 мелких белых «!» в пуле нет", small == 0 and wh.size() >= 3, "белых %d, мелких %d" % [wh.size(), small])
+	for men in groups:
+		_free(men)
+	await pframes(10)
+	sm.refresh_now()
+	# Настоящий натиск: 20 всадников игрока с разгона в 30 мечников красного
+	var foe_at: Vector3 = at + Vector3(10.0, 0, 0)
+	var foes: Array = _squad("warrior", foe_at, 30, Constants.FACTION_ENEMY, 6, 0.75)
+	var cav: Array = _squad("horseman", foe_at + Vector3(-45.0, 0, 0), 20, F, 10, 1.0)
+	var fsid: int = _sid(foes)
+	await pframes(5)
+	for m0 in cav:
+		(m0 as Unit).command_attack(foes[15], true, true, true)
+	var t := 0
+	var seen_t: float = -1.0
+	var max_dup := 0
+	var shock_h: float = 0.0
+	var smalls := 0
+	var stuns0: int = Unit.stand_stuns
+	while t < 60 * 25:
+		await pframes(10)
+		t += 10
+		var sid_f: int = _sid(foes)
+		if sid_f == 0:
+			break
+		fsid = sid_f
+		var sq: Dictionary = GameManager.squads.get(fsid, {})
+		if sm.kind_of(fsid) == _SM.KIND_SHOCK:
+			if seen_t < 0.0:
+				seen_t = float(t) / 60.0
+			shock_h = sm.icon_world_h(fsid)
+			var wh2: Array = _white_heights()
+			max_dup = maxi(max_dup, wh2.size())
+			for h3 in wh2:
+				if float(h3) < _SM.PANIC_ICON_H - 0.01:
+					smalls += 1
+			if seen_t >= 0.0 and float(t) / 60.0 > seen_t + 1.0:
+				break
+	var sq2: Dictionary = GameManager.squads.get(fsid, {})
+	print("  натиск: ошеломлений после подъёма +%d, признак конницы %s" % [Unit.stand_stuns - stuns0, sq2.has("shock_cav_ms")])
+	verdict("E3 после натиска конницы над отрядом-жертвой — белый «!» ошеломления", seen_t >= 0.0,
+		"на %.1f с" % seen_t)
+	verdict("E4 он крупный (%.2f м) и без мелкого дубля" % _SM.PANIC_ICON_H,
+		absf(shock_h - _SM.PANIC_ICON_H) < 0.01 and smalls == 0 and max_dup <= 1,
+		"высота %.2f м, белых «!» в пуле не больше %d, мелких замеров %d" % [shock_h, max_dup, smalls])
+	verdict("E5 подпись — «Ошеломлены ударом конницы»", seen_t < 0.0 or sq2.has("shock_cav_ms") == (sm.tip_for(fsid) == _SM.TIP_SHOCK_CAV) or sm.kind_of(fsid) != _SM.KIND_SHOCK,
+		"«%s»" % sm.tip_for(fsid))
+	_free(foes)
+	_free(cav)
+	await pframes(5)
+

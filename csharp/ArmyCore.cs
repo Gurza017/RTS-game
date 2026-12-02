@@ -776,6 +776,9 @@ public partial class ArmyCore : RefCounted
     // и просто давит — иначе каждый заблокированный шаг возвращал бойца в
     // автомат), 2 — МАРШ СТЕНЫ к точке _pressX/Z (Unit._phalanx_march)
     private byte[] _gateMode = Array.Empty<byte>();
+    // «Стоять» у постройки (AutopilotArmStand): ряд при взводе + 1 (0 — не следить);
+    // ряд стал меньше (выбит передний) — назад в GDScript сразу, а не по сроку
+    private int[] _standRank = Array.Empty<int>();
     public const byte GatePull = 1;
     public const byte GateGoal = 2;
     // АРЕНДА МАРША (ТЗ 01.11.2026, ручка march_core): тот же ход к точке, что
@@ -791,6 +794,15 @@ public partial class ArmyCore : RefCounted
     private byte[] _apPull = Array.Empty<byte>();
     private float[] _apLX = Array.Empty<float>(), _apLZ = Array.Empty<float>();
     private float[] _apLR2 = Array.Empty<float>();
+    // ЗАМЕС ПОД ДРЁМОЙ (ручка perf_config.mix_core, 26.11.2026): передний ряд
+    // вжимается в чужой строй шагом ядра, пока остывает удар, — боец при этом
+    // дремлет, а не входит в GDScript-автомат каждый такт ради одного шага.
+    // Скорость (м/с, 0 — замеса нет) и дистанция «центр к центру», до которой жмём
+    private float[] _snMixV = Array.Empty<float>();
+    private float[] _snMixD = Array.Empty<float>();
+    public int MixCoreSteps;
+    // До какого живого ряда включительно жмём (Unit.MIX_MAX_RANK): ряд сменился под дрёмой — шага нет
+    public static int MixMaxRank = 1;
     // ПРОБЕГ РАЗГОНА КОННИЦЫ (ТЗ 01.11.2026, ручка charge_core): путь, который
     // GDScript копил по тикам (Unit._charge_path/_charge_last), на время аренды
     // копит ядро — в такт шага строки (i % shards == phase), то есть с той же
@@ -1705,9 +1717,10 @@ public partial class ArmyCore : RefCounted
         Array.Resize(ref _pressV2, cap); Array.Resize(ref _pressLim, cap);
         Array.Resize(ref _gateT, cap); Array.Resize(ref _gateEl, cap);
         Array.Resize(ref _sideS, cap); Array.Resize(ref _flankB, cap);
-        Array.Resize(ref _gateMode, cap);
+        Array.Resize(ref _gateMode, cap); Array.Resize(ref _standRank, cap);
         Array.Resize(ref _apPull, cap); Array.Resize(ref _apLX, cap);
         Array.Resize(ref _apLZ, cap); Array.Resize(ref _apLR2, cap);
+        Array.Resize(ref _snMixV, cap); Array.Resize(ref _snMixD, cap);
         Array.Resize(ref _chTrk, cap); Array.Resize(ref _chLX, cap);
         Array.Resize(ref _chLZ, cap); Array.Resize(ref _chPath, cap);
         Array.Resize(ref _mScR, cap); Array.Resize(ref _mRef, cap);
@@ -1744,7 +1757,7 @@ public partial class ArmyCore : RefCounted
         Array.Resize(ref _pcls, cap);
         for (int w = oldW; w < cap; w++) { _tgtW[w] = 1.0f; _tgtWc[w] = 1.0f; }
         Array.Resize(ref _speed, cap);
-        Array.Resize(ref _sepT, cap); Array.Resize(ref _sepR, cap); Array.Resize(ref _gapR, cap); Array.Resize(ref _van, cap); Array.Resize(ref _anch, cap); Array.Resize(ref _visR, cap);
+        Array.Resize(ref _sepT, cap); Array.Resize(ref _sepR, cap); Array.Resize(ref _wetPad, cap); Array.Resize(ref _gapR, cap); Array.Resize(ref _van, cap); Array.Resize(ref _anch, cap); Array.Resize(ref _visR, cap);
         Array.Resize(ref _bodyR, cap);
         Array.Resize(ref _slX, cap); Array.Resize(ref _slZ, cap);
         Array.Resize(ref _stpX, cap); Array.Resize(ref _stpZ, cap);
@@ -1797,7 +1810,7 @@ public partial class ArmyCore : RefCounted
         // Фаза разбора наложения разводится по номеру строки: иначе весь отряд,
         // вышедший из барака одним заказом, разбирается в один и тот же кадр
         _sepT[i] = (i & 7) * 0.008f;
-        _sepR[i] = 0.0f;
+        _sepR[i] = 0.0f; _wetPad[i] = 0.0f;
         _gapR[i] = 0.0f;
         if (i < _lkFlipHold.Length) { _lkFlipHold[i] = 0; _lkFlipSince[i] = 0; _lkFlipOk[i] = 0; }
         _van[i] = 0;
@@ -1946,6 +1959,62 @@ public partial class ArmyCore : RefCounted
         if (old > 0) SqUnlink(i, old);
         _sq[i] = s;
         if (s > 0) SqLink(i, s);
+    }
+
+    // ── СВОДКА ОТРЯДА ДЛЯ ХВОСТА ТИКА (ручка perf_config.tail_core, 26.11.2026) ──
+    // Смыкание, подтяг к бою и мораль судят отряд обходом members в GDScript
+    // (is_instance_valid, приведение типа, чтение полей у каждого). Счёт по
+    // состояниям и подпись «кто где стоит» ядро даёт одним вызовом по списку
+    // строк отряда: строк | живых | покой | идут | в атаке, по 12 бит.
+    // Подпись (состояние + точка до 5 см по каждой строке) — признак «с прошлого
+    // суда никто не сдвинулся и не сменил состояние»
+    public long SquadTailSigLast;
+    public long SquadTailSig() => SquadTailSigLast;
+    public long SquadTailScan(int sid, int idleSt, int movSt, int atkSt)
+    {
+        int h;
+        SquadTailSigLast = 0;
+        if (!_sqHead.TryGetValue(sid, out h)) return 0;
+        int dead = DeadState;
+        long rows = 0, live = 0, idle = 0, mov = 0, atk = 0;
+        ulong sig = 1469598103934665603UL;
+        for (int i = h; i >= 0; i = _sqNext[i])
+        {
+            rows++;
+            int st = _st[i];
+            if (st == dead) continue;
+            live++;
+            if (st == idleSt) idle++;
+            else if (st == movSt) mov++;
+            else if (st == atkSt) atk++;
+            sig = (sig ^ (ulong)(uint)(i * 8 + st)) * 1099511628211UL;
+            sig = (sig ^ (ulong)(uint)(int)Math.Floor(_px[i] * 20.0f)) * 1099511628211UL;
+            sig = (sig ^ (ulong)(uint)(int)Math.Floor(_pz[i] * 20.0f)) * 1099511628211UL;
+        }
+        if (rows > 4095) return 0;
+        SquadTailSigLast = (long)(sig >> 1) | 1L;
+        return rows | (live << 12) | (idle << 24) | (mov << 36) | (atk << 48);
+    }
+
+    /// Масса сторон вокруг отряда (GameManager._sweep_mass, режим узлов давления):
+    /// для каждого отряда в бою — сумма весов по сторонам среди центров в r2.
+    /// Тот же порядок сложения, что у цикла GDScript; ответ — n × nf
+    public float[] MassAcc(float[] xs, float[] zs, int[] fs, float[] ws, byte[] on, float r2, int nf)
+    {
+        int n = xs.Length;
+        var res = new float[n * nf];
+        for (int i = 0; i < n; i++)
+        {
+            if (on[i] == 0) continue;
+            float xi = xs[i], zi = zs[i];
+            int o = i * nf;
+            for (int j = 0; j < n; j++)
+            {
+                float dx = xs[j] - xi, dz = zs[j] - zi;
+                if (dx * dx + dz * dz <= r2) res[o + fs[j]] += ws[j];
+            }
+        }
+        return res;
     }
 
     /// Строк в списке отряда (стендам)
@@ -2273,6 +2342,547 @@ public partial class ArmyCore : RefCounted
         }
         return count;
     }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // ЛЕНТА ФРОНТА (проект 27.11.2026, этапы 0-1): РАСЧЁТ, БЕЗ ВЛИЯНИЯ НА БОЙ
+    // ═══════════════════════════════════════════════════════════════════════
+    // Фронт — объект ядра, а не мнение бойца. Раз в такт (4 Гц, зовёт
+    // GameManager под ручкой front_band) на каждый отряд, у которого есть
+    // строки с чужим телом в досягаемости: точка F (середина между своими
+    // контактными и их ближайшими чужими), нормаль n (от нас к врагу),
+    // полуширина. Каждой строке отряда — глубина v за фронтом, колонка u и
+    // пояс: УДАР (в контакте или v ≤ глубины удара отряда), ПОДПОР (следующие
+    // supportDepth метров), РЕЗЕРВ (глубже). Отряд без своего контакта, но за
+    // союзным фронтом (центр позади F не дальше inheritR) — целиком резерв
+    // того фронта. Этапы 0-1 ТОЛЬКО считают: ни шаг, ни бой колонки не читают.
+    public const byte FbNone = 0, FbStrike = 1, FbSupport = 2, FbReserve = 3;
+    public const int FbRec = 15;
+    private byte[] _fbBand = Array.Empty<byte>();
+    private byte[] _fbHit = Array.Empty<byte>();
+    private float[] _fbU = Array.Empty<float>(), _fbV = Array.Empty<float>();
+    private float[] _fbEx = Array.Empty<float>(), _fbEz = Array.Empty<float>();
+    private readonly System.Collections.Generic.Dictionary<int, float> _fbSqDepth = new();
+    private struct FbSq { public int Rows; public float ColW; }
+    private readonly System.Collections.Generic.Dictionary<int, FbSq> _fbSqPar = new();
+    private long[] _fbKey = new long[128];
+    private int[] _fbItem = new int[128];
+    private float[] _fbPendX = new float[64], _fbPendZ = new float[64];
+    private int[] _fbPendN = new int[64], _fbPendF = new int[64];
+    private byte[] _fbHeld = Array.Empty<byte>();
+    private int[] _fbWake = new int[64];
+    private int _fbWakeN = 0;
+    public int FbWakes = 0;
+
+    /// Ряды пояса удара и ширина колонки отряда (ставит GameManager.new_squad)
+    public void FrontSetSquad(int sid, int rows, float colW)
+    {
+        _fbSqPar[sid] = new FbSq { Rows = rows < 1 ? 1 : rows, ColW = colW < 0.2f ? 0.2f : colW };
+    }
+
+    /// Строка встала под удержание ленты (Unit._fb_hold): смена пояса её разбудит
+    public void FrontHoldMark(int i)
+    {
+        FbEnsure();
+        if (i >= 0 && i < _fbHeld.Length) { _fbHeld[i] = 1; _fbThr[i] = 1e9f; }
+    }
+
+    /// Удержание резерва одним переходом границы: «стоять» в ядре (цель в
+    /// досягаемости stop и чужой в длине руки будят, как у AutopilotArm со
+    /// скоростью 0) на долгий срок cadence + метка ленты: будят смена пояса и
+    /// уход фронта дальше thr (глубина за фронтом, с которой пора идти следом)
+    public void FrontHoldArm(int i, float stop, float cadence, float sideSign, float thr)
+    {
+        if (i < 0 || i >= _capacity) return;
+        FbEnsure();
+        AutopilotArm(i, 0.0f, 0.0f, stop, -1.0f, cadence, sideSign);
+        _fbHeld[i] = 1; _fbThr[i] = thr;
+    }
+    private float[] _fbThr = Array.Empty<float>();
+
+    /// Побудка удержанных, чей пояс сменился. ПЕРЕД проходом автопилота: список
+    /// проснувшихся разбирает GameManager сразу после него
+    public int FrontWakeFlush()
+    {
+        int n = 0;
+        for (int k = 0; k < _fbWakeN; k++)
+        {
+            int i = _fbWake[k];
+            if (i < 0 || i >= _capacity || (_flags[i] & FAutopilot) == 0) continue;
+            PressWake(i);
+            n++;
+        }
+        _fbWakeN = 0;
+        FbWakes += n;
+        return n;
+    }
+
+    /// Снимок глубины за фронтом по номеру строки (Unit._fb_hold: слепок места)
+    public float[] FrontDepths()
+    {
+        FbEnsure();
+        var res = new float[_fbV.Length];
+        Array.Copy(_fbV, res, res.Length);
+        return res;
+    }
+    private float[] _fbOut = new float[FbRec * 64];
+    private int[] _fbPend = new int[64];
+    public int FrontCount = 0;
+    public int FbTotStrike = 0, FbTotSupport = 0, FbTotReserve = 0, FbTotNone = 0;
+    public long FrontPassUsec = 0;
+    public int FrontPasses = 0;
+
+    /// Глубина пояса удара отряда, м от F (ряды × интервал; ставит GameManager.new_squad)
+    public void FrontSetSquadDepth(int sid, float depth)
+    {
+        if (depth > 0.0f) _fbSqDepth[sid] = depth; else _fbSqDepth.Remove(sid);
+    }
+
+    public int FrontBandOf(int i) => (i >= 0 && i < _fbBand.Length) ? _fbBand[i] : 0;
+    public float FrontDepthOf(int i) => (i >= 0 && i < _fbV.Length) ? _fbV[i] : 0.0f;
+    public float FrontColOf(int i) => (i >= 0 && i < _fbU.Length) ? _fbU[i] : 0.0f;
+
+    private void FbEnsure()
+    {
+        int cap = _px.Length;
+        if (_fbBand.Length >= cap) return;
+        Array.Resize(ref _fbBand, cap); Array.Resize(ref _fbHit, cap); Array.Resize(ref _fbHeld, cap); Array.Resize(ref _fbThr, cap);
+        Array.Resize(ref _fbU, cap); Array.Resize(ref _fbV, cap);
+        Array.Resize(ref _fbEx, cap); Array.Resize(ref _fbEz, cap);
+    }
+
+    /// Ближайшее чужое живое тело ближе r: пишет его точку, отвечает «нашёл»
+    private bool FbNearestEnemy(int i, float r, int dead, out float ex, out float ez)
+    {
+        ex = 0.0f; ez = 0.0f;
+        float x = _px[i], z = _pz[i];
+        int cx0 = (int)((x - r - _gx0) * _ginv);
+        int cz0 = (int)((z - r - _gz0) * _ginv);
+        int cx1 = (int)((x + r - _gx0) * _ginv);
+        int cz1 = (int)((z + r - _gz0) * _ginv);
+        if (cx1 < 0 || cz1 < 0 || cx0 >= _gw || cz0 >= _gh) return false;
+        if (cx0 < 0) cx0 = 0;
+        if (cz0 < 0) cz0 = 0;
+        if (cx1 >= _gw) cx1 = _gw - 1;
+        if (cz1 >= _gh) cz1 = _gh - 1;
+        int mySlot = FacSlot(_fac[i]);
+        float best = r * r;
+        bool hit = false;
+        for (int cz = cz0; cz <= cz1; cz++)
+        {
+            int b = cz * _gw;
+            for (int cx = cx0; cx <= cx1; cx++)
+            {
+                for (int fs = 0; fs < Factions; fs++)
+                {
+                    if (fs == mySlot) continue;
+                    int j = _head[(b + cx) * Factions + fs];
+                    while (j != -1)
+                    {
+                        if (_st[j] != dead)
+                        {
+                            float dx = _px[j] - x, dz = _pz[j] - z;
+                            float d2 = dx * dx + dz * dz;
+                            if (d2 < best) { best = d2; ex = _px[j]; ez = _pz[j]; hit = true; }
+                        }
+                        j = _next[j];
+                    }
+                }
+            }
+        }
+        return hit;
+    }
+
+    private void FbPushRec(ref int n, int sid, int fac, float fx, float fz, float nx, float nz,
+        float halfW, int nc, int ns, int np, int nr, int flag)
+    {
+        if (n + FbRec > _fbOut.Length) Array.Resize(ref _fbOut, _fbOut.Length * 2);
+        _fbOut[n] = sid; _fbOut[n + 1] = fac; _fbOut[n + 2] = fx; _fbOut[n + 3] = fz;
+        _fbOut[n + 4] = nx; _fbOut[n + 5] = nz; _fbOut[n + 6] = halfW; _fbOut[n + 7] = nc;
+        _fbOut[n + 8] = ns; _fbOut[n + 9] = np; _fbOut[n + 10] = nr; _fbOut[n + 11] = flag;
+        _fbOut[n + 12] = fx; _fbOut[n + 13] = fz; _fbOut[n + 14] = 0.0f;
+        n += FbRec;
+    }
+
+    /// Расчёт лент. Ответ — записи по FbRec float на отряд в ленте:
+    /// [sid, сторона, Fx, Fz, nx, nz, полуширина, контактных, удар, подпор, резерв,
+    ///  признак: 0 свой фронт, 1 окружён (все — удар), 2 резерв чужого фронта]
+    /// НАРЕЗКА ПО КАДРАМ: контакт строк (дорогая часть) считается долями —
+    /// за вызов только строки с k % phases == phase; на последней фазе цикла
+    /// собираются фронты и пояса. Ответ null — цикл ещё идёт, записи прежние
+    public long FrontMaxUsec = 0;
+    public float[] FrontPass(float reachSlack, float meleeCap, float strikeDef,
+        float supportDepth, float inheritR, float coherenceMin, int phases = 1, int phase = 0)
+    {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_gw == 0) return null;
+        FbEnsure();
+        int dead = DeadState;
+        if (phases < 1) phases = 1;
+        // ── 1. Контакт по строкам: грубая сетка отсекает всех, у кого чужих рядом нет
+        for (int k = phase; k < _liveCount; k += phases)
+        {
+            int i = _liveRows[k];
+            _fbHit[i] = 0;
+            if ((_flags[i] & FPosValid) == 0 || _st[i] == dead) continue;
+            float ar = _atkRange[i];
+            if (ar > meleeCap) ar = meleeCap;
+            float r = ar + reachSlack;
+            if (!EnemyNear(_px[i], _pz[i], _fac[i], r)) continue;
+            float ex, ez;
+            if (FbNearestEnemy(i, r, dead, out ex, out ez))
+            {
+                _fbHit[i] = 1; _fbEx[i] = ex; _fbEz[i] = ez;
+            }
+        }
+        if (phase != phases - 1)
+        {
+            long us0 = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000000L / System.Diagnostics.Stopwatch.Frequency;
+            FrontPassUsec += us0;
+            if (us0 > FrontMaxUsec) FrontMaxUsec = us0;
+            return null;
+        }
+        FrontCount = 0;
+        FbTotStrike = 0; FbTotSupport = 0; FbTotReserve = 0; FbTotNone = 0;
+        for (int k = 0; k < _liveCount; k++)
+        {
+            int i = _liveRows[k];
+            _fbBand[i] = FbNone; _fbU[i] = 0.0f; _fbV[i] = 0.0f;
+        }
+        // ── 2. Свой фронт отряда
+        int on = 0, pend = 0;
+        foreach (var kv in _sqHead)
+        {
+            int sid = kv.Key;
+            if (sid <= 0) continue;
+            int cnt = 0, n = 0, fc = -1;
+            float sdx = 0.0f, sdz = 0.0f, smx = 0.0f, smz = 0.0f;
+            for (int i = kv.Value; i >= 0; i = _sqNext[i])
+            {
+                if ((_flags[i] & FPosValid) == 0 || _st[i] == dead) continue;
+                if (fc < 0) fc = _fac[i];
+                n++;
+                if (_fbHit[i] == 0) continue;
+                float dx = _fbEx[i] - _px[i], dz = _fbEz[i] - _pz[i];
+                float d = MathF.Sqrt(dx * dx + dz * dz);
+                if (d > 1e-4f) { sdx += dx / d; sdz += dz / d; }
+                smx += (_px[i] + _fbEx[i]) * 0.5f; smz += (_pz[i] + _fbEz[i]) * 0.5f;
+                cnt++;
+            }
+            if (n == 0) continue;
+            if (cnt == 0)
+            {
+                if (pend >= _fbPend.Length) Array.Resize(ref _fbPend, _fbPend.Length * 2);
+                _fbPend[pend++] = sid;
+                continue;
+            }
+            float len = MathF.Sqrt(sdx * sdx + sdz * sdz);
+            if (len < coherenceMin * cnt)
+            {
+                // Враг со всех сторон: фронта нет, весь отряд — пояс удара
+                for (int i = kv.Value; i >= 0; i = _sqNext[i])
+                {
+                    if ((_flags[i] & FPosValid) == 0 || _st[i] == dead) continue;
+                    _fbBand[i] = FbStrike;
+                }
+                FbTotStrike += n;
+                FbPushRec(ref on, sid, fc, smx / cnt, smz / cnt, 0.0f, 0.0f, 0.0f, cnt, n, 0, 0, 1);
+                continue;
+            }
+            float nx = sdx / len, nz = sdz / len;
+            float fx = smx / cnt, fz = smz / cnt;
+            // Уточнение: нормаль и точка — только по ЛОБОВЫМ контактам (чужой по
+            // первой нормали). Иначе один враг сбоку перекашивает фронт отряда
+            {
+                float tdx = 0.0f, tdz = 0.0f, tmx = 0.0f, tmz = 0.0f;
+                int tc = 0;
+                for (int i = kv.Value; i >= 0; i = _sqNext[i])
+                {
+                    if (_fbHit[i] == 0 || (_flags[i] & FPosValid) == 0 || _st[i] == dead) continue;
+                    float dx = _fbEx[i] - _px[i], dz = _fbEz[i] - _pz[i];
+                    float d = MathF.Sqrt(dx * dx + dz * dz);
+                    if (d <= 1e-4f || dx * nx + dz * nz < 0.6f * d) continue;
+                    tdx += dx / d; tdz += dz / d;
+                    tmx += (_px[i] + _fbEx[i]) * 0.5f; tmz += (_pz[i] + _fbEz[i]) * 0.5f;
+                    tc++;
+                }
+                float tl = MathF.Sqrt(tdx * tdx + tdz * tdz);
+                if (tc > 0 && tl > 1e-4f)
+                {
+                    nx = tdx / tl; nz = tdz / tl;
+                    fx = tmx / tc; fz = tmz / tc;
+                }
+            }
+            // ── ПОЯС — ПО МЕСТУ В КОЛОНКЕ (этап 2) ─────────────────────────────
+            // Колонка — полоса шириной colW вдоль фронта; первые sRows бойцов
+            // колонки (ближние к фронту) — удар, следующие supRows — подпор,
+            // остальные — резерв. Выбит передний — следующий становится первым
+            // на ближайшем цикле: это и есть подача. Чужой вплотную или сбоку —
+            // удар при любом месте
+            int sRows = 1; float colW = 0.6f;
+            FbSq sqp;
+            if (_fbSqPar.TryGetValue(sid, out sqp)) { sRows = sqp.Rows; colW = sqp.ColW; }
+            int supRows = (int)supportDepth;
+            float halfW = 0.0f, scx = 0.0f, scz = 0.0f;
+            int ns = 0, np = 0, nr = 0, m = 0;
+            for (int i = kv.Value; i >= 0; i = _sqNext[i])
+            {
+                if ((_flags[i] & FPosValid) == 0 || _st[i] == dead) continue;
+                float rx = _px[i] - fx, rz = _pz[i] - fz;
+                float v = -(rx * nx + rz * nz);
+                float u = rx * -nz + rz * nx;
+                _fbV[i] = v; _fbU[i] = u;
+                scx += _px[i]; scz += _pz[i];
+                bool forced = false;
+                if (_fbHit[i] != 0)
+                {
+                    float au = u < 0.0f ? -u : u;
+                    if (au > halfW) halfW = au;
+                    float hx = _fbEx[i] - _px[i], hz = _fbEz[i] - _pz[i];
+                    float hd = MathF.Sqrt(hx * hx + hz * hz);
+                    forced = hd <= 1.3f || hx * nx + hz * nz < 0.5f * hd;
+                }
+                _fbBand[i] = forced ? FbStrike : FbNone;
+                if (m >= _fbKey.Length) { Array.Resize(ref _fbKey, m * 2); Array.Resize(ref _fbItem, m * 2); }
+                float vc = v < -100.0f ? -100.0f : (v > 900.0f ? 900.0f : v);
+                _fbKey[m] = ((long)MathF.Floor(u / colW) + 4096L) * 1000000L + (long)((vc + 100.0f) * 100.0f);
+                _fbItem[m] = i;
+                m++;
+            }
+            Array.Sort(_fbKey, _fbItem, 0, m);
+            long prevB = -1; int rank = 0;
+            for (int k = 0; k < m; k++)
+            {
+                long bkt = _fbKey[k] / 1000000L;
+                if (bkt != prevB) { prevB = bkt; rank = 0; }
+                int i = _fbItem[k];
+                byte bd = _fbBand[i];
+                if (bd != FbStrike)
+                    bd = rank < sRows ? FbStrike : (rank < sRows + supRows ? FbSupport : FbReserve);
+                _fbBand[i] = bd;
+                rank++;
+                if (bd == FbStrike) ns++; else if (bd == FbSupport) np++; else nr++;
+            }
+            FbTotStrike += ns; FbTotSupport += np; FbTotReserve += nr;
+            FbPushRec(ref on, sid, fc, fx, fz, nx, nz, halfW, cnt, ns, np, nr, 0);
+            _fbOut[on - FbRec + 12] = scx / m; _fbOut[on - FbRec + 13] = scz / m;
+        }
+        // ── 3. Отряды без своего контакта: позади отряда в ленте — резерв его
+        // фронта. ЦЕПОЧКОЙ: за резервом встаёт следующий резерв (до 4 звеньев
+        // за проход) — глубокая масса стоит эшелонами, а не течёт в свалку
+        for (int p = 0; p < pend; p++)
+        {
+            int sid = _fbPend[p];
+            int h;
+            float sx = 0.0f, sz = 0.0f;
+            int n = 0, fc = -1;
+            if (_sqHead.TryGetValue(sid, out h))
+                for (int i = h; i >= 0; i = _sqNext[i])
+                {
+                    if ((_flags[i] & FPosValid) == 0 || _st[i] == dead) continue;
+                    if (fc < 0) fc = _fac[i];
+                    sx += _px[i]; sz += _pz[i]; n++;
+                }
+            if (p >= _fbPendX.Length) { Array.Resize(ref _fbPendX, _fbPend.Length); Array.Resize(ref _fbPendZ, _fbPend.Length); Array.Resize(ref _fbPendN, _fbPend.Length); Array.Resize(ref _fbPendF, _fbPend.Length); }
+            _fbPendN[p] = n; _fbPendF[p] = fc;
+            if (n > 0) { _fbPendX[p] = sx / n; _fbPendZ[p] = sz / n; }
+        }
+        bool chained = inheritR > 0.0f;
+        for (int pass = 0; pass < 4 && chained; pass++)
+        {
+            chained = false;
+            int lim = on;
+            for (int p = 0; p < pend; p++)
+            {
+                int n = _fbPendN[p];
+                if (n <= 0) continue;
+                int fc = _fbPendF[p];
+                float cx = _fbPendX[p], cz = _fbPendZ[p];
+                int bestRec = -1;
+                float bestD = inheritR * inheritR;
+                for (int q = 0; q < lim; q += FbRec)
+                {
+                    if ((int)_fbOut[q + 1] != fc || (int)_fbOut[q + 11] == 1) continue;
+                    // Опора — центр отряда в ленте; он обязан быть ВПЕРЕДИ меня
+                    float ox = _fbOut[q + 12] - cx, oz = _fbOut[q + 13] - cz;
+                    float d2 = ox * ox + oz * oz;
+                    if (d2 >= bestD) continue;
+                    float qnx = _fbOut[q + 4], qnz = _fbOut[q + 5];
+                    if (ox * qnx + oz * qnz <= 0.0f) continue;
+                    // …и я — в полосе его фронта
+                    float dx = _fbOut[q + 2] - cx, dz = _fbOut[q + 3] - cz;
+                    if (dx * qnx + dz * qnz <= 0.0f) continue;
+                    float u0 = dx * qnz - dz * qnx;
+                    if (u0 < 0.0f) u0 = -u0;
+                    float hw = _fbOut[q + 6] < 4.0f ? 4.0f : _fbOut[q + 6];
+                    if (u0 > hw + inheritR * 0.5f) continue;
+                    bestD = d2; bestRec = q;
+                }
+                if (bestRec < 0) continue;
+                float bfx = _fbOut[bestRec + 2], bfz = _fbOut[bestRec + 3];
+                float bnx = _fbOut[bestRec + 4], bnz = _fbOut[bestRec + 5];
+                float bhw = _fbOut[bestRec + 6];
+                int h;
+                if (!_sqHead.TryGetValue(_fbPend[p], out h)) continue;
+                for (int i = h; i >= 0; i = _sqNext[i])
+                {
+                    if ((_flags[i] & FPosValid) == 0 || _st[i] == dead) continue;
+                    float rx = _px[i] - bfx, rz = _pz[i] - bfz;
+                    _fbV[i] = -(rx * bnx + rz * bnz);
+                    _fbU[i] = rx * -bnz + rz * bnx;
+                    _fbBand[i] = FbReserve;
+                }
+                FbTotReserve += n;
+                FbPushRec(ref on, _fbPend[p], fc, bfx, bfz, bnx, bnz, bhw, 0, 0, 0, n, 2);
+                _fbOut[on - FbRec + 12] = cx; _fbOut[on - FbRec + 13] = cz;
+                // Вес глубины (этап 3): люди цепочки резерва копятся у отряда,
+                // чей фронт она подпирает (поле 14: у фронта — подпирающих, у
+                // звена цепочки — смещение записи этого фронта)
+                int root = (int)_fbOut[bestRec + 11] == 2 ? (int)_fbOut[bestRec + 14] : bestRec;
+                _fbOut[root + 14] += n;
+                _fbOut[on - FbRec + 14] = root;
+                _fbPendN[p] = 0;
+                chained = true;
+            }
+        }
+        for (int p = 0; p < pend; p++) FbTotNone += _fbPendN[p];
+        // ── 4. Удержанные (этап 2): пояс стал ударом или лента кончилась — будить.
+        // Список отдаётся FrontWakeFlush перед проходом автопилота того же кадра
+        _fbWakeN = 0;
+        for (int k = 0; k < _liveCount; k++)
+        {
+            int i = _liveRows[k];
+            if (_fbHeld[i] == 0) continue;
+            if ((_flags[i] & FAutopilot) == 0) { _fbHeld[i] = 0; continue; }
+            if (_fbBand[i] > FbStrike && _fbV[i] <= _fbThr[i]) continue;
+            _fbHeld[i] = 0;
+            if (_fbWakeN >= _fbWake.Length) Array.Resize(ref _fbWake, _fbWake.Length * 2);
+            _fbWake[_fbWakeN++] = i;
+        }
+        FrontCount = on / FbRec;
+        // Строки вне отрядов (sid 0) и отряды вдали от боя — «вне ленты»
+        for (int k = 0; k < _liveCount; k++)
+        {
+            int i = _liveRows[k];
+            if (_sq[i] <= 0 && (_flags[i] & FPosValid) != 0 && _st[i] != dead) FbTotNone++;
+        }
+        var res = new float[on];
+        Array.Copy(_fbOut, res, on);
+        long us1 = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000000L / System.Diagnostics.Stopwatch.Frequency;
+        FrontPassUsec += us1;
+        if (us1 > FrontMaxUsec) FrontMaxUsec = us1;
+        FrontPasses++;
+        return res;
+    }
+
+    /// Отладочная отрисовка: [x, z, пояс] на каждую живую строку в ленте
+    public float[] FrontRows()
+    {
+        FbEnsure();
+        int dead = DeadState, n = 0;
+        for (int k = 0; k < _liveCount; k++)
+        {
+            int i = _liveRows[k];
+            if (_fbBand[i] != FbNone && _st[i] != dead) n++;
+        }
+        var res = new float[n * 3];
+        int o = 0;
+        for (int k = 0; k < _liveCount; k++)
+        {
+            int i = _liveRows[k];
+            if (_fbBand[i] == FbNone || _st[i] == dead) continue;
+            res[o++] = _px[i]; res[o++] = _pz[i]; res[o++] = _fbBand[i];
+        }
+        return res;
+    }
+
+    /// ЗОНД ЭТАПА 0 (не покадровый путь): плотность и глубина контакта.
+    /// Читает пояса последнего FrontPass. Ответ:
+    ///  [0] живых, [1] в состоянии атаки, [2] с чужим в досягаемости,
+    ///  [3] сумма своих соседей ближе allyR по всем, [4] то же по атакующим,
+    ///  [5] строк с ≥ 4 своими ближе allyR,
+    ///  [6..11] атакующие по дистанции до ближайшего чужого: <1.5, <3, <5, <8, <12, дальше,
+    ///  [12..15] атакующих по поясам: вне, удар, подпор, резерв,
+    ///  [16..19] всех строк по поясам, [20..23] сумма своих соседей по поясам
+    public float[] ContactProbe(float allyR, int attackingState, float farR)
+    {
+        var res = new float[24];
+        if (_gw == 0) return res;
+        FbEnsure();
+        int dead = DeadState;
+        float lim = allyR * allyR;
+        for (int k = 0; k < _liveCount; k++)
+        {
+            int i = _liveRows[k];
+            if ((_flags[i] & FPosValid) == 0 || _st[i] == dead) continue;
+            res[0] += 1.0f;
+            bool atk = _st[i] == attackingState;
+            if (atk) res[1] += 1.0f;
+            if (_fbHit[i] != 0) res[2] += 1.0f;
+            float x = _px[i], z = _pz[i];
+            int cx0 = (int)((x - allyR - _gx0) * _ginv);
+            int cz0 = (int)((z - allyR - _gz0) * _ginv);
+            int cx1 = (int)((x + allyR - _gx0) * _ginv);
+            int cz1 = (int)((z + allyR - _gz0) * _ginv);
+            int nb = 0;
+            if (!(cx1 < 0 || cz1 < 0 || cx0 >= _gw || cz0 >= _gh))
+            {
+                if (cx0 < 0) cx0 = 0;
+                if (cz0 < 0) cz0 = 0;
+                if (cx1 >= _gw) cx1 = _gw - 1;
+                if (cz1 >= _gh) cz1 = _gh - 1;
+                int mySlot = FacSlot(_fac[i]);
+                for (int cz = cz0; cz <= cz1; cz++)
+                {
+                    int b = cz * _gw;
+                    for (int cx = cx0; cx <= cx1; cx++)
+                    {
+                        int j = _head[(b + cx) * Factions + mySlot];
+                        while (j != -1)
+                        {
+                            if (j != i && _st[j] != dead)
+                            {
+                                float dx = x - _px[j], dz = z - _pz[j];
+                                if (dx * dx + dz * dz < lim) nb++;
+                            }
+                            j = _next[j];
+                        }
+                    }
+                }
+            }
+            int bd = _fbBand[i];
+            res[3] += nb;
+            if (atk) res[4] += nb;
+            if (nb >= 4) res[5] += 1.0f;
+            res[16 + bd] += 1.0f;
+            res[20 + bd] += nb;
+            if (!atk) continue;
+            res[12 + bd] += 1.0f;
+            float ex, ez;
+            int bin = 5;
+            if (EnemyNear(x, z, _fac[i], farR) && FbNearestEnemy(i, farR, dead, out ex, out ez))
+            {
+                float dx = ex - x, dz = ez - z;
+                float d = MathF.Sqrt(dx * dx + dz * dz);
+                bin = d < 1.5f ? 0 : d < 3.0f ? 1 : d < 5.0f ? 2 : d < 8.0f ? 3 : d < 12.0f ? 4 : 5;
+            }
+            res[6 + bin] += 1.0f;
+        }
+        return res;
+    }
+
+    /// Снимок поясов по номеру строки (зонду: цена GDScript-тика по поясам)
+    public byte[] FrontBands()
+    {
+        FbEnsure();
+        var res = new byte[_fbBand.Length];
+        Array.Copy(_fbBand, res, res.Length);
+        return res;
+    }
+
+    /// [лент, удар, подпор, резерв, вне ленты, мкс всего, проходов]
+    public float[] FrontStat() => new float[] { FrontCount, FbTotStrike, FbTotSupport,
+        FbTotReserve, FbTotNone, FrontPassUsec, FrontPasses, FrontMaxUsec };
+    public void FrontStatReset() { FrontPassUsec = 0; FrontPasses = 0; FrontMaxUsec = 0; }
 
     public int AlliesCountNear(int row, float atX, float atZ, float radius, int limit)
     {
@@ -3089,6 +3699,25 @@ public partial class ArmyCore : RefCounted
             trunkClear, reliefAmp, gm);
     }
 
+    // ── ШАГ НЕ ВХОДИТ В ВОДУ ПОСЛЕ ОБХОДА (ТЗ 23.11.2026, ручка step_water_recheck) ──
+    // Вода проверялась ПЕРВОЙ, до обходов скалы, ствола, фундамента, чужого
+    // тела и своего «пола»: обход разворачивал уже проверенный шаг (бегущий
+    // всадник у чужого тела — касательная той же длины) прямо в кромку брода.
+    // Теперь итоговая точка, если её сдвинул обход, проверяется ещё раз:
+    // в воду с суши — стоим (выход из воды — можно). Сырой шаг в воду ведёт
+    // прежняя ветка slide_around_water/_wadeWant, этот упор её не трогает
+    public bool StepWaterRecheck = false;
+    // Диагностика (зонд qa_cav_ford): входы в воду по ветке, сдвинувшей
+    // строку последней. 0 — прямой шаг, 1 скала, 2 ствол, 3 фундамент,
+    // 4 касательная бегущего у чужого тела, 5 скольжение у чужого тела,
+    // 6 пол/обход своих, 7 разведение, 8 отказ рекурсии (стоим)
+    public bool WetDiag = false;
+    public int[] WetEntry = new int[9];
+    public int WetEntryLastRow = -1;
+    public int WetEntryLastBranch = -1;
+    public void WetDiagReset() { Array.Clear(WetEntry, 0, WetEntry.Length); WetEntryLastRow = -1; WetEntryLastBranch = -1; }
+    public int WetEntryAt(int b) => b >= 0 && b < WetEntry.Length ? WetEntry[b] : 0;
+
     /// `rows` == null — обойти всю ёмкость (запасной путь); иначе только
     /// перечисленные строки, что заметно дешевле: заявок сотни, строк тысячи
     private int BatchMoveRows(int[] rows, float limX, float limZ, bool boundsOn,
@@ -3134,6 +3763,7 @@ public partial class ArmyCore : RefCounted
             // стоит ничего. Переносить генерацию озера сюда ради этого — цена
             // выше выгоды
             _wadeWant[i] = 0;
+            int redir = 0;   // ветка, сдвинувшая шаг последней (см. WetDiag)
             if (waterOn && gm != null)
             {
                 if (IsWaterAt(nx, nz, gm))
@@ -3144,6 +3774,16 @@ public partial class ArmyCore : RefCounted
                     sx = slid.X; sz = slid.Z;
                     if (sx * sx + sz * sz < 1e-8f) continue;
                     nx = x + sx; nz = z + sz;
+                }
+                // Перёд корпуса (см. _wetPad): в воду — скольжение по осям,
+                // без признака «упёрся в воду» (тонуть не за что — центр сух)
+                if (StepWaterRecheck && _wetPad[i] > 0.0f && PadWet(i, x, z, nx, nz, gm))
+                {
+                    if (!PadWet(i, x, z, x + sx, z, gm) && Math.Abs(sx) > 1e-4f) { sz = 0.0f; }
+                    else if (!PadWet(i, x, z, x, z + sz, gm) && Math.Abs(sz) > 1e-4f) { sx = 0.0f; }
+                    else { if (WetDiag) WetEntry[8]++; continue; }
+                    nx = x + sx; nz = z + sz;
+                    if (IsWaterAt(nx, nz, gm)) continue;
                 }
             }
             // ── СКАЛА: скольжение вдоль обрыва, в лоб — стоим ───────────────
@@ -3206,6 +3846,7 @@ public partial class ArmyCore : RefCounted
                 _cliffFree[i] = 0;
                 sx = ux; sz = uz;
                 nx = x + sx; nz = z + sz;
+                redir = 1;
             }
             else if (_cliffSide[i] != 0)
             {
@@ -3243,6 +3884,7 @@ public partial class ArmyCore : RefCounted
                         sx = nx - x; sz = nz - z;
                     }
                     if (sx * sx + sz * sz < 1e-8f) continue;
+                    redir = 2;
                 }
             }
             // ── ФУНДАМЕНТ ПОСТРОЙКИ ────────────────────────────────────────
@@ -3291,6 +3933,7 @@ public partial class ArmyCore : RefCounted
                         if (sx * sx + sz * sz < 1e-8f) continue;
                     }
                     nx = x + sx; nz = z + sz;
+                    redir = 3;
                 }
                 else _bldSide[i] = 0;
             }
@@ -3387,6 +4030,7 @@ public partial class ArmyCore : RefCounted
                             float ax = 0.0f, az = 0.0f;
                             ScanBlock(i, nx, nz, cr, cr * cr, FacSlot(myf), dead, ref ax, ref az);
                             if (ax != 0.0f || az != 0.0f) continue;
+                            redir = 4;
                         }
                         else
                         {
@@ -3445,6 +4089,7 @@ public partial class ArmyCore : RefCounted
                             float ax = 0.0f, az = 0.0f;
                             ScanBlock(i, nx, nz, br, brSq, FacSlot(myf), dead, ref ax, ref az, awayOk);
                             if (ax != 0.0f || az != 0.0f) continue;
+                            redir = 5;
                         }
                     }
                 }
@@ -3539,6 +4184,7 @@ public partial class ArmyCore : RefCounted
                             if (ax2 != 0.0f || az2 != 0.0f) continue;
                             sx = tx; sz = tz; nx = tnx; nz = tnz;
                             okStep = true;
+                            redir = 6;
                             if (detour) BmAllyDetour++;
                             break;
                         }
@@ -3562,6 +4208,21 @@ public partial class ArmyCore : RefCounted
             {
                 _thX[i] = nx; _thZ[i] = nz;
                 _thY[i] = Height(nx, nz, reliefAmp);
+            }
+            // Обход (redir > 0) развернул уже проверенный на воду шаг: итог
+            // спрашивается ещё раз. Диагностика считает входы с суши в воду
+            if (waterOn && gm != null && (WetDiag || (StepWaterRecheck && redir > 0))
+                && ((IsWaterAt(nx, nz, gm) && !IsWaterAt(x, z, gm))
+                    || (StepWaterRecheck && redir > 0 && PadWet(i, x, z, nx, nz, gm))))
+            {
+                if (StepWaterRecheck && redir > 0)
+                {
+                    if (WetDiag) WetEntry[8]++;
+                    _thX[i] = x; _thZ[i] = z; _thY[i] = _py[i];
+                    continue;
+                }
+                WetEntry[redir]++;
+                WetEntryLastRow = i; WetEntryLastBranch = redir;
             }
             float ny = _thY[i];
             _px[i] = nx; _py[i] = ny; _pz[i] = nz;
@@ -3591,6 +4252,9 @@ public partial class ArmyCore : RefCounted
     /// выключена целиком. Семантику ломает (тела проходят друг сквозь друга),
     /// нужна только чтобы узнать ПОТОЛОК выигрыша любой замены этой проверки
     public bool SkipBodyScan = false;
+    /// Лента фронта, этап 4: удержанный в ядре резерв/подпор (стоит на месте,
+    /// _fbHeld) разведение тел не считает — соседи разводятся своим разбором
+    public bool FrontSkipSep = false;
 
     // Норма, от которой считан пол своего отряда: личный радиус (_sepR) у
     // крупных переводится в пол той же долей. Ставится вместе с полом
@@ -3833,6 +4497,31 @@ public partial class ArmyCore : RefCounted
         if (on) { _mdX[row] = 0.0f; _mdZ[row] = 0.0f; _mdTX[row] = 0.0f; _mdTZ[row] = 0.0f; }
     }
 
+    // ── КОРПУС НАД ВОДОЙ (ТЗ 23.11.2026, конница у кромки брода) ──────────────
+    // Вода проверяется по ЦЕНТРУ строки, а конь длиной в два метра: всадник,
+    // ставший центром на кромку проходимой полосы, висел корпусом над руслом —
+    // «конник в реке» (зонд qa_cav_ford: 9-29 всадников, 40-190 всадник-секунд
+    // за бой). Строка с запасом > 0 при StepWaterRecheck мерит шаг ещё и
+    // ПЕРЕДОМ корпуса: перёд был на суше и уходит в воду — шаг не идёт (по
+    // осям — скольжение вдоль кромки). Уже нависший выходит свободно
+    private float[] _wetPad = Array.Empty<float>();
+    public void SetWetPad(int row, float r)
+    {
+        if (row < 0 || row >= _capacity) return;
+        _wetPad[row] = r > 0.0f ? r : 0.0f;
+    }
+    // Перёд корпуса строки i при ходе (x,z)→(nx,nz) входит в воду с суши
+    private bool PadWet(int i, float x, float z, float nx, float nz, GodotObject gm)
+    {
+        float pad = _wetPad[i];
+        if (pad <= 0.0f) return false;
+        float dx = nx - x, dz = nz - z;
+        float l = Mathf.Sqrt(dx * dx + dz * dz);
+        if (l < 1e-6f) return false;
+        float fx = dx / l * pad, fz = dz / l * pad;
+        return IsWaterAt(nx + fx, nz + fz, gm) && !IsWaterAt(x + fx, z + fz, gm);
+    }
+
     public void SetSepRadius(int row, float r)
     {
         if (row < 0 || row >= _capacity) return;
@@ -4033,6 +4722,7 @@ public partial class ArmyCore : RefCounted
                 float cNear = Mathf.Max(crossMin - deadzone, 0.0f);
                 crossNearSq = cNear * cNear;
             }
+            if (FrontSkipSep && i < _fbHeld.Length && _fbHeld[i] != 0 && (_flags[i] & FAutopilot) != 0) continue;
             float t = _sepT[i] - delta;
             if (t > 0.0f) { _sepT[i] = t; continue; }
             _sepT[i] = interval;
@@ -4285,6 +4975,9 @@ public partial class ArmyCore : RefCounted
                 if (DrownPressSec > 0.0f && _sepHard[i] != 0) WetAccum(i, wetGap);
                 continue;
             }
+            // Корпус над воду разведением не выдавливаем (см. _wetPad); давления
+            // «в воду» не копим — центр сух, тонуть не за что
+            if (waterOn && StepWaterRecheck && _wetPad[i] > 0.0f && PadWet(i, _px[i], _pz[i], nx2, nz2, gm)) continue;
             if (_cliffOn && waterOn && IsCliffAt(nx2, nz2) && !IsCliffAt(_px[i], _pz[i])) continue;   // на скалу не выталкиваем
             if (BldCount > 0 && waterOn && BldDepth(nx2, nz2, 0.0f) > 0.0f && BldDepth(_px[i], _pz[i], 0.0f) <= 0.0f) continue;   // и в дом тоже
             float ny = Height(nx2, nz2, reliefAmp);
@@ -4807,6 +5500,21 @@ public partial class ArmyCore : RefCounted
         if (i < 0 || i >= _capacity) return;
         _atkCd[i] = cd;
         _atkReach[i] = reach;
+        _snMixV[i] = 0.0f;
+        _flags[i] |= FAtkSnooze;
+    }
+
+    /// Дрёма с замесом: до пробуждения шаг к цели (скорость mixV, пока дальше
+    /// mixD) кладёт AutopilotPass — тем же пакетным шагом и с тем же билетом
+    /// прохода, что давал Unit._commit_step под _mixing
+    public void AtkSnoozeArmMix(int i, float cd, float reach, float mixV, float mixD, int maxRank)
+    {
+        if (i < 0 || i >= _capacity) return;
+        MixMaxRank = maxRank;
+        _atkCd[i] = cd;
+        _atkReach[i] = reach;
+        _snMixV[i] = mixV;
+        _snMixD[i] = mixD;
         _flags[i] |= FAtkSnooze;
     }
 
@@ -5267,8 +5975,19 @@ public partial class ArmyCore : RefCounted
         _pressV[i] = speed; _pressV2[i] = pullSpeed; _pressStop[i] = stop;
         _pressLim[i] = pullLim; _gateT[i] = cadence; _gateEl[i] = 0.0f;
         _sideS[i] = sideSign; _flankB[i] = 0; _gateMode[i] = 0;
-        _apPull[i] = 0; _chTrk[i] = 0;
+        _apPull[i] = 0; _chTrk[i] = 0; _apLR2[i] = -1.0f;
         _flags[i] |= FAutopilot;
+    }
+
+    /// Поводок подхода (ТЗ 26.11.2026, Unit._arm_autopilot, ручка approach_leash_core):
+    /// цель за поводком отряда — шаг всё равно ведёт ядро, а строку будит выход
+    /// САМОГО бойца за leashR от якоря (lx, lz); дальше решает Unit._leash_check.
+    /// Зовётся сразу после AutopilotArm той же строки
+    public void AutopilotLeash(int i, float lx, float lz, float leashR)
+    {
+        if (i < 0 || i >= _capacity) return;
+        _apLX[i] = lx; _apLZ[i] = lz;
+        _apLR2[i] = leashR > 0.0f ? leashR * leashR : -1.0f;
     }
 
     /// Аренда подтягивания (см. _apPull): тот же автопилот, но только в окне
@@ -5313,8 +6032,22 @@ public partial class ArmyCore : RefCounted
         _pressX[i] = gx; _pressZ[i] = gz;
         _pressLim[i] = -1.0f; _gateT[i] = cadence; _gateEl[i] = 0.0f;
         _flankB[i] = 0; _gateMode[i] = GateGoal;
-        _apPull[i] = 0; _chTrk[i] = 0;
+        _apPull[i] = 0; _chTrk[i] = 0; _standRank[i] = 0;
         _flags[i] |= FAutopilot;
+    }
+
+    /// «Стоять» на своей точке (скорость 0, ТЗ 23.11.2026, ручка bld_wait_core)
+    /// с ВЗГЛЯДОМ, который строка нарисовала: прежний режим «стоять» колонку
+    /// взгляда не трогал, в ней оставалось направление последнего шага ядра,
+    /// и надзор тихой строки (повод 6 «взгляд ведомого») будил её в каждом
+    /// кадре отрисовки — сотни бойцов второй линии у постройки по полному
+    /// визуальному пути (зонд qa_stump_click)
+    public void AutopilotArmStand(int i, float fx, float fz, float cadence)
+    {
+        if (i < 0 || i >= _capacity) return;
+        AutopilotArmGoal(i, 0.0f, _px[i], _pz[i], 0.0f, cadence);
+        if (fx * fx + fz * fz > 1e-8f) { _fx[i] = fx; _fz[i] = fz; }
+        _standRank[i] = _rank[i] + 1;
     }
 
     /// Аренда марша (Unit._arm_march): к точке gx,gz со скоростью speed, стоп —
@@ -5402,6 +6135,31 @@ public partial class ArmyCore : RefCounted
         {
             int i = _liveRows[k];
             int fl = _flags[i];
+            if ((fl & FAtkSnooze) != 0 && _snMixV[i] > 0.0f)
+            {
+                // Замес под дрёмой: шаг в свой такт нарезки, цель жива и дальше mixD
+                if ((i % shards) == phase && (fl & (FPosValid | FDormant)) == FPosValid && _st[i] != dead
+                    && _rank[i] <= MixMaxRank)
+                {
+                    int mt = _tgt[i];
+                    if (mt >= 0 && mt < _capacity && (_flags[mt] & FPosValid) != 0 && _st[mt] != dead)
+                    {
+                        float mdx = _px[mt] - _px[i], mdz = _pz[mt] - _pz[i];
+                        float md2 = mdx * mdx + mdz * mdz;
+                        float mD = _snMixD[i];
+                        if (md2 > mD * mD)
+                        {
+                            float md = Mathf.Sqrt(md2);
+                            float mv = _snMixV[i] * sdelta / md;
+                            _stpX[i] = mdx * mv;
+                            _stpZ[i] = mdz * mv;
+                            _flags[i] = fl | FOrderPass | FStepPending;
+                            MixCoreSteps++;
+                        }
+                    }
+                }
+                continue;
+            }
             if ((fl & FAutopilot) == 0) continue;
             if ((fl & (FPosValid | FDormant)) != FPosValid || _st[i] == dead)
             { _flags[i] = fl & ~FAutopilot; continue; }
@@ -5436,6 +6194,7 @@ public partial class ArmyCore : RefCounted
             if (goal && _pressV[i] <= 0.0f)
             {
                 _vx[i] = 0; _vz[i] = 0;
+                if (_standRank[i] > 0 && _rank[i] + 1 < _standRank[i]) { ApWhy[1]++; PressWake(i); continue; }
                 if (scanMod > 1 && ((i + tick) % scanMod) == 0
                     && EnemyNear(x, z, _fac[i], scanR))
                     PressWake(i);
@@ -5459,6 +6218,12 @@ public partial class ArmyCore : RefCounted
             // GDScript-ветке _should_pull_up), дальше — полным шагом
             float lim = _pressLim[i];
             bool pull = lim > 0.0f && d2 <= lim * lim;
+            // Поводок подхода (AutopilotLeash): боец вышел за радиус от якоря
+            if (_apPull[i] == 0 && !goal && _apLR2[i] > 0.0f)
+            {
+                float qx = x - _apLX[i], qz = z - _apLZ[i];
+                if (qx * qx + qz * qz > _apLR2[i]) { ApWhy[5]++; PressWake(i); continue; }
+            }
             if (_apPull[i] != 0)
             {
                 // Аренда подтягивания: вне окна — решает полный автомат
@@ -5474,6 +6239,10 @@ public partial class ArmyCore : RefCounted
             // Идущему маршем — в радиусе перехвата марша (Unit._arm_march)
             else if (scanMod > 1 && ((i + tick) % scanMod) == 0
                 && (_gateMode[i] != GateMarch || _mScR[i] > 0.0f)
+                // Удержанный лентой фронта: чужого вплотную видит расчёт фронта
+                // (точно, по телам) и будит сменой пояса; грубая сетка 16 м будила
+                // бы весь резерв у линии каждый такт
+                && (i >= _fbHeld.Length || _fbHeld[i] == 0)
                 && EnemyNear(x, z, _fac[i], _gateMode[i] == GateMarch ? _mScR[i] : scanR))
             { if (_gateMode[i] == GateMarch) MarchWhy[2]++; ApWhy[3]++; PressWake(i); continue; }
             float d = Mathf.Sqrt(d2);
@@ -6297,6 +7066,56 @@ public partial class ArmyCore : RefCounted
         if (i < 0 || i >= _capacity) return;
         _ringB[i] = ringB; _shB[i] = shB; _decI[i] = idx;
     }
+    /// Кольцо и тень бойца одним переходом (ТЗ 28.11.2026: «выделить всё» на
+    /// 1300 бойцах — 4-5 переходов на каждого, 70 мс кадра): оба трансформа и
+    /// привязка строки. kx/kz — масштаб кольца по осям, shk — тени
+    public void DecalPlace(int i, int ringB, int shB, int idx,
+        float kx, float kz, float shk, float x, float y, float z)
+    {
+        var r = _rb[ringB];
+        int o = idx * RbStride;
+        var buf = r.Buf;
+        buf[o] = kx; buf[o + 1] = 0f; buf[o + 2] = 0f; buf[o + 3] = x;
+        buf[o + 4] = 0f; buf[o + 5] = 1f; buf[o + 6] = 0f; buf[o + 7] = y + _ringY;
+        buf[o + 8] = 0f; buf[o + 9] = 0f; buf[o + 10] = kz; buf[o + 11] = z;
+        r.Dirty = true;
+        r = _rb[shB];
+        buf = r.Buf;
+        buf[o] = shk; buf[o + 1] = 0f; buf[o + 2] = 0f; buf[o + 3] = x;
+        buf[o + 4] = 0f; buf[o + 5] = 0f; buf[o + 6] = -shk; buf[o + 7] = y + _shadowY;
+        buf[o + 8] = 0f; buf[o + 9] = 1f; buf[o + 10] = 0f; buf[o + 11] = z;
+        r.Dirty = true;
+        if (i >= 0 && i < _capacity) { _ringB[i] = ringB; _shB[i] = shB; _decI[i] = idx; }
+    }
+    /// То же от нарисованной точки самой строки (привязанный к ядру боец)
+    public void DecalPlaceRow(int i, int ringB, int shB, int idx, float kx, float kz, float shk)
+    {
+        if (i < 0 || i >= _capacity) return;
+        if ((_flags[i] & FDrawInit) == 0) DecalPlace(i, ringB, shB, idx, kx, kz, shk, _px[i], _py[i], _pz[i]);
+        else DecalPlace(i, ringB, shB, idx, kx, kz, shk, _drawX[i], _drawY[i], _drawZ[i]);
+    }
+    /// Пачкой (ТЗ 30.11.2026, ручка sel_decal_batch): выделение/Tab на тысячу
+    /// бойцов — один переход вместо тысячи (k — тройки kx, kz, shk)
+    public void DecalPlaceRows(int[] rows, int ringB, int shB, int[] idx, float[] k, int n)
+    {
+        n = Math.Min(n, Math.Min(rows.Length, idx.Length));
+        for (int j = 0; j < n; j++)
+            DecalPlaceRow(rows[j], ringB, shB, idx[j], k[3 * j], k[3 * j + 1], k[3 * j + 2]);
+    }
+    public void DecalDrops(int[] rows, int ringB, int shB, int[] idx, int n)
+    {
+        n = Math.Min(n, Math.Min(rows.Length, idx.Length));
+        for (int j = 0; j < n; j++) DecalDrop(rows[j], ringB, shB, idx[j]);
+    }
+    /// Снять кольцо и тень одним переходом
+    public void DecalDrop(int i, int ringB, int shB, int idx)
+    {
+        var r = _rb[ringB];
+        Array.Clear(r.Buf, idx * RbStride, RbStride); r.Dirty = true;
+        r = _rb[shB];
+        Array.Clear(r.Buf, idx * RbStride, RbStride); r.Dirty = true;
+        if (i >= 0 && i < _capacity) { _ringB[i] = -1; _shB[i] = -1; }
+    }
     public void DecalUnbind(int i)
     {
         if (i < 0 || i >= _capacity) return;
@@ -6681,6 +7500,18 @@ public partial class ArmyCore : RefCounted
     private float[] _lkJx = Array.Empty<float>(), _lkJz = Array.Empty<float>(), _lkJGross = Array.Empty<float>();
     private int[] _lkJMs = Array.Empty<int>();
     private byte[] _lkJit = Array.Empty<byte>();
+    /// Покачивание шага по фактическому сдвигу рисунка (ТЗ 23.11.2026,
+    /// perf_config.bob_fact); false — прежнее, по velocity строки
+    public bool BobFact = true;
+    /// Покачивание шага, лежащее сейчас в слоте строки, м (стендам:
+    /// scripts/qa/RunInPlaceCheck.gd «подпрыгивает на месте»)
+    public float RowBob(int i)
+    {
+        if (i < 0 || i >= _capacity) return 0.0f;
+        int b = _rbB[i];
+        if (b < 0) return 0.0f;
+        return _rb[b].Buf[_rbI[i] * RbStride + 7] - _py[i] - _rbBaseY[i];
+    }
     public void SetLookJitter(bool on, int ms, float gross, float netFrac)
     {
         LookJitterGuard = on; LookJitterMs = ms; LookJitterGross = gross; LookJitterNetFrac = netFrac;
@@ -6938,6 +7769,49 @@ public partial class ArmyCore : RefCounted
             RowAnim(i, frames, fps, loop, loop ? _lkAnimOff[i] * frames : 0.0f);
     }
 
+    /// Окно хода строки (тот же замер, что Unit._sample_movement) и
+    /// предохранитель качания: _lkWalkUntil / _lkJit / _lkDx,_lkDz
+    private void LookWindow(int i, int nowMs, float walkMin2Def)
+    {
+        float px = _px[i], pz = _pz[i];
+        int ms = _lkMs[i];
+        if (ms == 0) { _lkPx[i] = px; _lkPz[i] = pz; _lkMs[i] = nowMs; }
+        else
+        {
+            int win = nowMs - ms;
+            if (win >= LookSampleMs)
+            {
+                float mdx = px - _lkPx[i], mdz = pz - _lkPz[i];
+                float wsec = win * 0.001f;
+                float d2 = mdx * mdx + mdz * mdz;
+                float wm2 = _lkWalkMin2[i] > 0.0f ? _lkWalkMin2[i] : walkMin2Def;
+                if (d2 > wm2 * wsec * wsec)
+                {
+                    _lkWalkUntil[i] = nowMs + LookHoldMs;
+                    float ml = Mathf.Sqrt(d2);
+                    _lkDx[i] = mdx / ml; _lkDz[i] = mdz / ml;
+                }
+                if (LookJitterGuard)
+                {
+                    // Путь копится от точки начала окна качания (_lkPx до сдвига)
+                    if (_lkJMs[i] == 0) { _lkJx[i] = _lkPx[i]; _lkJz[i] = _lkPz[i]; _lkJMs[i] = ms; _lkJGross[i] = 0f; }
+                    _lkJGross[i] += Mathf.Sqrt(d2);
+                    if (nowMs - _lkJMs[i] >= LookJitterMs)
+                    {
+                        float jx = px - _lkJx[i], jz = pz - _lkJz[i];
+                        float g = _lkJGross[i];
+                        bool jit = g >= LookJitterGross && jx * jx + jz * jz < g * g * LookJitterNetFrac * LookJitterNetFrac;
+                        if (jit && _lkJit[i] == 0) LookJitterSets++;
+                        _lkJit[i] = (byte)(jit ? 1 : 0);
+                        _lkJx[i] = px; _lkJz[i] = pz; _lkJMs[i] = nowMs; _lkJGross[i] = 0f;
+                    }
+                }
+                else if (_lkJit[i] != 0) _lkJit[i] = 0;
+                _lkPx[i] = px; _lkPz[i] = pz; _lkMs[i] = nowMs;
+            }
+        }
+    }
+
     /// Решения ленты и зеркала для привязанных к таблице строк — один
     /// последовательный проход в кадре отрисовки (до параллельного VisRange)
     private void LookPass(int nowMs, float walkMin2Def, float camRx, float camRz, bool camOk)
@@ -6946,7 +7820,13 @@ public partial class ArmyCore : RefCounted
         for (int k = 0; k < _liveCount; k++)
         {
             int i = _liveRows[k];
-            if (_lkTable[i] < 0) continue;
+            if (_lkTable[i] < 0)
+            {
+                // Строка без таблицы (копейщик с направленными листами): ленту
+                // ведёт GDScript, но окно хода нужно покачиванию шага (BobFact)
+                if (BobFact && _rbB[i] >= 0 && _st[i] != dead) LookWindow(i, nowMs, walkMin2Def);
+                continue;
+            }
             if (_lkPending[i] >= 0)
             {
                 // Прошлый переезд ждал роста бакета — пробуем снова
@@ -6955,43 +7835,7 @@ public partial class ArmyCore : RefCounted
             }
             if (_rbB[i] < 0 || _st[i] == dead) continue;
             // ── ОКНО ХОДА: тот же замер, что Unit._sample_movement ─────────
-            float px = _px[i], pz = _pz[i];
-            int ms = _lkMs[i];
-            if (ms == 0) { _lkPx[i] = px; _lkPz[i] = pz; _lkMs[i] = nowMs; }
-            else
-            {
-                int win = nowMs - ms;
-                if (win >= LookSampleMs)
-                {
-                    float mdx = px - _lkPx[i], mdz = pz - _lkPz[i];
-                    float wsec = win * 0.001f;
-                    float d2 = mdx * mdx + mdz * mdz;
-                    float wm2 = _lkWalkMin2[i] > 0.0f ? _lkWalkMin2[i] : walkMin2Def;
-                    if (d2 > wm2 * wsec * wsec)
-                    {
-                        _lkWalkUntil[i] = nowMs + LookHoldMs;
-                        float ml = Mathf.Sqrt(d2);
-                        _lkDx[i] = mdx / ml; _lkDz[i] = mdz / ml;
-                    }
-                    if (LookJitterGuard)
-                    {
-                        // Путь копится от точки начала окна качания (_lkPx до сдвига)
-                        if (_lkJMs[i] == 0) { _lkJx[i] = _lkPx[i]; _lkJz[i] = _lkPz[i]; _lkJMs[i] = ms; _lkJGross[i] = 0f; }
-                        _lkJGross[i] += Mathf.Sqrt(d2);
-                        if (nowMs - _lkJMs[i] >= LookJitterMs)
-                        {
-                            float jx = px - _lkJx[i], jz = pz - _lkJz[i];
-                            float g = _lkJGross[i];
-                            bool jit = g >= LookJitterGross && jx * jx + jz * jz < g * g * LookJitterNetFrac * LookJitterNetFrac;
-                            if (jit && _lkJit[i] == 0) LookJitterSets++;
-                            _lkJit[i] = (byte)(jit ? 1 : 0);
-                            _lkJx[i] = px; _lkJz[i] = pz; _lkJMs[i] = nowMs; _lkJGross[i] = 0f;
-                        }
-                    }
-                    else if (_lkJit[i] != 0) _lkJit[i] = 0;
-                    _lkPx[i] = px; _lkPz[i] = pz; _lkMs[i] = nowMs;
-                }
-            }
+            LookWindow(i, nowMs, walkMin2Def);
             bool walking = nowMs < _lkWalkUntil[i] && _lkJit[i] == 0;
             // ── ЗЕРКАЛО ИДУЩЕГО — ПО ОСИ КАМЕРЫ, С ГИСТЕРЕЗИСОМ (Unit.FLIP_DEADZONE)
             if (walking && camOk && _lkNoMirror[i] == 0)
@@ -7404,8 +8248,16 @@ public partial class ArmyCore : RefCounted
                 }
             }
             _drawX[i] = sx; _drawY[i] = py; _drawZ[i] = sz;
-            // Покачивание шага — от фактической скорости строки
+            // Покачивание шага — от фактической скорости строки.
+            // ── ПО ФАКТУ, А НЕ ПО НАМЕРЕНИЮ (ТЗ 23.11.2026, «бег на месте»,
+            // ручка perf_config.bob_fact) ── здесь стояла _vx/_vz — это velocity,
+            // НАМЕРЕНИЕ: упёршийся в тела боец в MOVING (лента шага по факту уже
+            // погашена LookPass) продолжал подпрыгивать на месте с размахом
+            // 0.11-0.17 м. Теперь покачивание идёт, только пока окно хода
+            // (LookWindow — то же решение, что лента шага, с предохранителем
+            // качания) видит фактическое смещение; темп — по-прежнему от velocity
             float vx = _vx[i], vz = _vz[i];
+            if (BobFact && lookCore && (nowMs >= _lkWalkUntil[i] || _lkJit[i] != 0)) { vx = 0.0f; vz = 0.0f; }
             float sp2 = vx * vx + vz * vz;
             float bob = 0.0f;
             if (sp2 > 0.01f)

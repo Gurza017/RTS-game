@@ -8,7 +8,7 @@ extends Node
 ##                поводка PURSUIT_LIMIT, пока она в LOCK_CHASE_MAX от точки
 ##                приказа; дальше приказ исчерпан; ручка lock_chase.
 ##   B [A]+ЗАЩИТА — отряд в «Защите» идёт [A], не переходя в «Атаку», по
-##                прибытии стоит в «Защите», встречного бьёт; ручка am_keep_defense.
+##                прибытии стоит в «Защите», встречного бьёт (ручка am_keep_defense снята 23.11.2026, действует am_drop_defense).
 ##   C ПО РЯДАМ — смыкание рассыпанного отряда: передний по курсу — в
 ##                передние шеренги (нет «инверсий»: шедший впереди не уходит
 ##                за шедшего позади); ручка rank_match.
@@ -257,7 +257,7 @@ func _block_a() -> void:
 # ── B. [A] в «Защите» ───────────────────────────────────────────────────────
 func _am_def(knob: bool, with_foe: bool) -> Dictionary:
 	await _clean()
-	_Opt.am_keep_defense = knob
+	# knob — прежняя ручка am_keep_defense (снята 23.11.2026); прогоны равны
 	var ours: Array = _squad("spearman", F, _base, 20, 5, 0.7)
 	var men: Array = ours[1]
 	var sid: int = int(ours[0])
@@ -306,7 +306,6 @@ func _am_def(knob: bool, with_foe: bool) -> Dictionary:
 		res["foe_hurt"] = hurt
 	_kill(men)
 	_kill(gs)
-	_Opt.am_keep_defense = true
 	return res
 
 func _block_b() -> void:

@@ -144,8 +144,9 @@ func build_step(castle: Castle, crew: int) -> bool:
 			markets_started += 1
 			ai.last_action += "|заложен рынок"
 			return true
-	if storehouses() < _AICfg.ECO_STOREHOUSES:
-		var sp: Vector3 = _store_spot()
+	var store_cap: int = _AICfg.ECO_STOREHOUSES_NEAR if _Opt.red_store_near else _AICfg.ECO_STOREHOUSES
+	if storehouses() < store_cap:
+		var sp: Vector3 = _store_spot_near() if _Opt.red_store_near else _store_spot()
 		if sp.x != INF and ai._start_site("storehouse", sp, false, crew):
 			stores_started += 1
 			ai.last_action += "|заложен склад"
@@ -178,6 +179,7 @@ func _store_spot() -> Vector3:
 	var xs: Array = []
 	var zs: Array = []
 	var far2: float = _AICfg.ECO_STORE_FAR_M * _AICfg.ECO_STORE_FAR_M
+	var _keep: Array = ai.main.res_keepout_points(F) if ai.main.has_method("res_keepout_points") else []
 	for n in _tree().get_nodes_in_group("enemy_units"):
 		if not is_instance_valid(n) or not (n is Worker) or (n as Worker).is_dead():
 			continue
@@ -190,6 +192,8 @@ func _store_spot() -> Vector3:
 		if dp == null or not is_instance_valid(dp):
 			continue
 		if (dp as Node3D).global_position.distance_squared_to(gp) < far2:
+			continue
+		if not _keep.is_empty() and ai.main.res_unsafe(_keep, gp):
 			continue
 		xs.append(gp.x)
 		zs.append(gp.z)
@@ -207,6 +211,75 @@ func _store_spot() -> Vector3:
 		return Vector3.INF
 	var p: Vector3 = GameManager.land_target(Vector3(q.x, 0.0, q.y))
 	return p if _spot_free(p, 6.0) else Vector3.INF
+
+## ── СКЛАД У СКОПЛЕНИЯ ДАЛЬНИХ ДЕЛЯНОК (ТЗ 22.11.2026, ручка red_store_near) ──
+## Партия .exe 22.11: два склада стояли, а 44 из 82 рабочих ходили дальше
+## 28 м (в среднем 49 м) — медиана ВСЕХ дальних делянок ложилась между лесом
+## и рудником, где не работал никто, и потолок 2 был выбран. Здесь склад
+## ставится у самой людной кучки дальних делянок (соседи ближе
+## ECO_STORE_CLUSTER_R), место — кольцами вокруг её центра, сдвинутого к замку
+var store_spots_tried: int = 0
+func _store_spot_near() -> Vector3:
+	var pts: Array = []
+	var far2: float = _AICfg.ECO_STORE_FAR_M * _AICfg.ECO_STORE_FAR_M
+	var _keep: Array = ai.main.res_keepout_points(F) if ai.main.has_method("res_keepout_points") else []
+	for n in _tree().get_nodes_in_group("enemy_units"):
+		if not is_instance_valid(n) or not (n is Worker) or (n as Worker).is_dead():
+			continue
+		var w := n as Worker
+		var gt = w.gather_target
+		if gt == null or not is_instance_valid(gt):
+			continue
+		var gp: Vector3 = (gt as Node3D).global_position
+		var dp = GameManager.get_nearest_dropoff(F, gp)
+		if dp == null or not is_instance_valid(dp):
+			continue
+		if (dp as Node3D).global_position.distance_squared_to(gp) < far2:
+			continue
+		if not _keep.is_empty() and ai.main.res_unsafe(_keep, gp):
+			continue
+		pts.append(Vector2(gp.x, gp.z))
+	# После разгрома (red_recovery) склад ставится и под одного-двух добытчиков
+	var min_n: int = 1 if _Opt.red_recovery else _AICfg.ECO_STORE_MIN_WORKERS
+	if pts.size() < min_n:
+		return Vector3.INF
+	# Самая людная кучка: точка с наибольшим числом соседей в радиусе
+	var r2: float = _AICfg.ECO_STORE_CLUSTER_R * _AICfg.ECO_STORE_CLUSTER_R
+	var best_i: int = -1
+	var best_n: int = 0
+	for i in range(pts.size()):
+		var k := 0
+		for j in range(pts.size()):
+			if ((pts[i] as Vector2) - (pts[j] as Vector2)).length_squared() <= r2:
+				k += 1
+		if k > best_n:
+			best_n = k
+			best_i = i
+	if best_i < 0 or best_n < min_n:
+		return Vector3.INF
+	var acc := Vector2.ZERO
+	for j2 in range(pts.size()):
+		if ((pts[best_i] as Vector2) - (pts[j2] as Vector2)).length_squared() <= r2:
+			acc += pts[j2]
+	var c2: Vector2 = acc / float(best_n)
+	var home: Vector3 = ai._home_pos
+	var to_home := Vector2(home.x - c2.x, home.z - c2.y)
+	if to_home.length() > 0.1:
+		c2 += to_home.normalized() * 6.0
+	store_spots_tried += 1
+	# Кольца вокруг: 0, 5, 10 м по восемь направлений
+	for ring in [0.0, 5.0, 10.0]:
+		var nd: int = 1 if ring == 0.0 else 8
+		for a in range(nd):
+			var ang: float = TAU * float(a) / float(nd)
+			var q0: Vector2 = c2 + Vector2(cos(ang), sin(ang)) * float(ring)
+			var q: Vector2 = GameManager.nearest_passable(q0.x, q0.y)
+			if not q.is_finite():
+				continue
+			var p: Vector3 = GameManager.land_target(Vector3(q.x, 0.0, q.y))
+			if _spot_free(p, 6.0) and not ai.main.res_unsafe(_keep, p):
+				return p
+	return Vector3.INF
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ТАКТ: ФЕРМЕРЫ, РЫНОК, КУЗНИЦА
@@ -227,22 +300,29 @@ func _farmers() -> void:
 		return
 	var count: Dictionary = {}
 	var free: Array = []
+	var total := 0
+	var farm_n := 0
 	for n in _tree().get_nodes_in_group("enemy_units"):
 		if not is_instance_valid(n) or not (n is Worker) or (n as Worker).is_dead():
 			continue
 		var w := n as Worker
+		total += 1
 		var fp: Node3D = w.farm_pen()
 		if fp != null:
 			count[fp] = int(count.get(fp, 0)) + 1
+			farm_n += 1
 			continue
 		# Строитель и сдающий груз — не трогаем; собирающий — можно
 		if w.build_target != null and is_instance_valid(w.build_target):
 			continue
 		free.append(w)
 	var sent := 0
+	# Фермеры не забирают последних добытчиков: не больше трети бригады
+	# (red_recovery) — двое выживших оба уходили в загон, дерево не шло вовсе
+	var cap: int = (total / 3) if _Opt.red_recovery else 1 << 20
 	for p in ps:
 		var need: int = _AICfg.ECO_FARMERS_PER_PEN - int(count.get(p, 0))
-		while need > 0 and not free.is_empty() and sent < 2:
+		while need > 0 and not free.is_empty() and sent < 2 and farm_n + sent < cap:
 			var best: int = 0
 			var bd: float = INF
 			for i in range(free.size()):

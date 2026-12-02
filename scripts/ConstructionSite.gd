@@ -75,6 +75,33 @@ func _ready() -> void:
 	super._ready()
 	add_to_group("construction_sites")
 	_build_progress_label()
+	if _OptCS.site_clear_veg:
+		call_deferred("_clear_veg_under")
+
+## ── РАСТИТЕЛЬНОСТЬ ПОД ФУНДАМЕНТОМ УБИРАЕТСЯ (ТЗ 28.11.2026, п. 7) ─────────
+## Куст посреди стройки просвечивал сквозь леса, дерево в задней половине
+## фундамента торчало сквозь башню. Полоса — фундамент: по ширине габарит,
+## по глубине от задней грани до передней (wall_front_z). Кусты и деревья
+## перед фасадом и сбоку остаются. Отложено: позицию задают после add_child
+var veg_cleared: int = 0
+func _clear_veg_under() -> void:
+	if not is_inside_tree():
+		return
+	var c: Vector3 = global_position
+	var hx: float = build_size.x * 0.5
+	var hz: float = build_size.z * 0.5
+	var front: float = wall_front_z()
+	if GameManager.veg != null:
+		veg_cleared += GameManager.veg.remove_decor_in(c.x - hx - 0.3, c.x + hx + 0.3,
+			c.z - hz - 0.3, c.z + front + 0.5)
+	for n in GameManager.nodes_in_group_cached("resource_nodes"):
+		var rn := n as ResourceNode
+		if rn == null or not is_instance_valid(rn) or rn.resource_type != Constants.RESOURCE_WOOD:
+			continue
+		var p: Vector3 = rn.global_position
+		if absf(p.x - c.x) <= hx + 0.2 and p.z >= c.z - hz - 0.3 and p.z <= c.z + front:
+			veg_cleared += 1
+			rn.queue_free()
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ВИД НЕДОСТРОЯ
@@ -236,6 +263,24 @@ func _build_site_sprite() -> bool:
 	_site_sprite.position.y = quad.size.y * 0.5
 	# Стройка стоит там же, где встанет рисунок готового здания (ТЗ 12.10.2026)
 	_site_sprite.position.z = Building.front_shift_for(String(target_id), tex, quad)
+	var r: Rect2 = _BBUtil2.opaque_rect(tex)
+	var base_y: float = quad.size.y * (1.0 - r.end.y) * _BBUtil2.V_STRETCH
+	# ── ПОДОШВА НЕДОСТРОЯ = ПОДОШВА ГОТОВОГО ЗДАНИЯ (ТЗ 26.11.2026, п. 1) ───
+	# Сдвиг выше считается по ширине КАРТИНКИ СТРОЙКИ (она уже и ниже рисунка
+	# здания), и нарисованный низ лесов ложился на землю не там, где у фантома
+	# и у готового здания: у замка на 0.69 м ближе, у рынка на 0.42 дальше.
+	# Ставим низ лесов ровно на линию земли готового рисунка
+	if _OptCS.site_foot_match:
+		var ff: float = Building.finished_foot_z(String(target_id), faction, build_size)
+		if is_finite(ff):
+			_site_sprite.position.z = ff + base_y
+		elif _OptCS.site_centre_flat:
+			# У готового здания рисунка нет (овцеферма — ограда вокруг начала):
+			# леса стояли низом в центре площадки и рисовались на полвысоты
+			# ВЫШЕ места, где встанет ферма (ТЗ 28.11.2026, п. 2). Середина
+			# рисунка лесов — на начало: экранная вертикаль v = y − z
+			var top_y: float = quad.size.y * (1.0 - r.position.y) * _BBUtil2.V_STRETCH
+			_site_sprite.position.z = (base_y + top_y) * 0.5
 	# Передняя стена для строителей — основание СДВИНУТОГО рисунка (ТЗ 14.10):
 	# у FRONT_EDGE 0.6 рабочий стоял за картинкой, под её глубиной
 	_draw_z = _site_sprite.position.z
@@ -243,10 +288,13 @@ func _build_site_sprite() -> bool:
 	_site_tex = tex
 	# Обмер рисунка — для точек стояния строителей (edge_distance): нарисованный
 	# фундамент уже коробки габарита, и рабочий обязан стоять у РИСУНКА
-	var r: Rect2 = _BBUtil2.opaque_rect(tex)
 	_draw_half_w = quad.size.x * r.size.x * 0.5
 	_draw_cx     = quad.size.x * (r.position.x + r.size.x * 0.5 - 0.5)
-	_draw_base_y = quad.size.y * (1.0 - r.end.y) * _BBUtil2.V_STRETCH
+	_draw_base_y = base_y
+	# Точка сортировки — у земли под низом лесов (Building.sort_push): строитель
+	# у передней грани рисуется поверх картинки, а не за ней
+	if _OptCS.build_stand_close:
+		(quad.material as ShaderMaterial).set_shader_parameter("depth_push", Building.sort_push(base_y))
 	return true
 
 ## НАСКОЛЬКО РАБОЧИЙ ОТСТУПАЕТ ОТ СТЕНЫ, встав на работу. Ровно на длину
@@ -280,7 +328,7 @@ func edge_distance(dir: Vector3) -> float:
 	if _draw_half_w >= 0.0:
 		hx = minf(hx, _draw_half_w)
 		if dir.z > 0.0:
-			hz = maxf(FRONT_EDGE, _draw_z)
+			hz = maxf(wall_front_z(), 0.05) if _OptCS.build_stand_close else maxf(FRONT_EDGE, _draw_z)
 	var dx: float = absf(dir.x)
 	var dz: float = absf(dir.z)
 	var n: float = sqrt(dx * dx + dz * dz)
@@ -308,7 +356,16 @@ func work_position(from: Vector3) -> Vector3:
 	# а не в одной точке с остальными; сзади и сбоку — периметр коробки
 	if _draw_half_w >= 0.0:
 		hx = minf(hx, _draw_half_w)
-		if o.z > 0.0:
+		# ── ВПЛОТНУЮ К ПЕРЕДНЕЙ ГРАНИ ФУНДАМЕНТА (ТЗ 26.11.2026, п. 2) ──────
+		# Прежняя линия max(FRONT_EDGE, _draw_z) + WORK_PAD держалась точки
+		# сортировки КВАДА (на _draw_base_y перед нарисованной стеной), и к
+		# ней рабочий ещё добирал не доходя BUILD_STAND_PAD: от низа лесов
+		# 0.9-1.9 м. Сортировка теперь у подошвы (sort_push) — линия у грани
+		if _OptCS.build_stand_close:
+			var fz: float = wall_front_z()
+			if o.z > fz:
+				return global_position + Vector3(clampf(o.x, -hx, hx), 0.0, fz + STAND_FRONT_GAP)
+		elif o.z > 0.0:
 			var cx: float = clampf(o.x, -hx, hx)
 			return global_position + Vector3(cx, 0.0, maxf(FRONT_EDGE, _draw_z) + WORK_PAD)
 	var dir: Vector3 = o.normalized()
@@ -420,12 +477,20 @@ static func front_stands(bld: Building, workers: Array) -> Dictionary:
 	var cx: float = o.x + bld._draw_cx
 	var hw: float = bld._draw_half_w
 	var line_z: float = o.z + bld._draw_z
+	# Сортировка у подошвы (build_stand_close): прячет только стоящий за
+	# передней гранью фундамента, ряд встаёт у неё же
+	var hide_pad: float = 0.3
+	var gap: float = FRONT_STAND_GAP
+	if _OptCS.build_stand_close:
+		line_z = o.z + bld.wall_front_z()
+		hide_pad = STAND_FRONT_GAP * 0.5
+		gap = STAND_FRONT_GAP + 0.3
 	var hidden: Array = []
 	for w in workers:
 		if w == null or not is_instance_valid(w) or not (w is Node3D):
 			continue
 		var p: Vector3 = (w as Node3D).global_position
-		if p.z < line_z + 0.3 and absf(p.x - cx) < hw + FRONT_HIDE_PAD:
+		if p.z < line_z + hide_pad and absf(p.x - cx) < hw + FRONT_HIDE_PAD:
 			hidden.append(w)
 	if hidden.is_empty():
 		return out
@@ -437,7 +502,7 @@ static func front_stands(bld: Building, workers: Array) -> Dictionary:
 		var in_row: int = mini(per_row, n - row * per_row)
 		var k: int = i - row * per_row
 		var x: float = cx + (float(k) - float(in_row - 1) * 0.5) * FRONT_STAND_STEP
-		var z: float = line_z + FRONT_STAND_GAP + float(row) * FRONT_STAND_STEP
+		var z: float = line_z + gap + float(row) * FRONT_STAND_STEP
 		out[hidden[i]] = Vector3(x, o.y, z)
 	return out
 

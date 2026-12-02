@@ -51,6 +51,9 @@ func _cards(hud) -> int:
 	return n
 
 func _run() -> void:
+	# РАЗВОРОТ 22.11.2026 (п. 7): пачка рабочих по Tab выключена по умолчанию;
+	# стенд стережёт саму механику и включает ручку сам
+	preload("res://scripts/perf_config.gd").worker_tab_pack = true
 	main = load("res://scenes/Main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	for i in range(30):
@@ -144,34 +147,23 @@ func _run() -> void:
 	# Кнопка «Tab» делает то же, что клавиша
 	for i in range(3):
 		await get_tree().process_frame
+	# РАЗВОРОТ ТЗ 23.11.2026 (п. 1): над рабочими кнопки «Tab» нет вовсе — ни
+	# показа, ни свечения, даже со старой ручкой пачки; клавиша Tab работает
+	# (блоки A-C). Кнопка — только на 2+ боевых отрядах (стенд qa_tz1120ui)
 	var tb = hud._tab_btn
-	verdict("D1 при 6 выделенных видна кнопка «Tab»", tb != null and is_instance_valid(tb) and tb.visible)
-	if tb != null and is_instance_valid(tb):
-		var sb: StyleBoxFlat = tb.get_theme_stylebox("normal") as StyleBoxFlat
-		var c: Color = sb.bg_color if sb != null else Color.WHITE
-		verdict("D2 кнопка тёмно-коричневая", c.r > c.g and c.g > c.b and c.r < 0.4,
-			"цвет %s" % c)
-		var pr: Rect2 = hud._bottom_panel.get_global_rect()
-		var br: Rect2 = tb.get_global_rect()
-		verdict("D3 кнопка над левым верхним углом панели", absf(br.position.x - pr.position.x) < 2.0
-			and br.end.y <= pr.position.y and br.end.y > pr.position.y - 12.0, "кнопка %s, панель %s" % [br, pr])
-		verdict("D4 кнопка — интерфейс (клик не уходит в мир)", hud._focus_panels().has(tb))
-		tb.pressed.emit()
+	verdict("D1 при 6 выделенных рабочих кнопки «Tab» нет (ни показа, ни свечения)",
+		tb == null or not is_instance_valid(tb) or not tb.visible)
+	await _tab(hud)
+	for i in range(2):
 		await get_tree().process_frame
-		verdict("D5 нажатие кнопки раскладывает пачку", hud.wpack_active() and _cards(hud) == 6)
-		for i in range(2):
-			await get_tree().process_frame
-		verdict("D6 после нажатия кнопка спрятана, пока пачка разложена", not tb.visible)
-		await _tab(hud)
-		for i in range(2):
-			await get_tree().process_frame
-		verdict("D6б Tab собрал кучу — кнопка снова видна", not hud.wpack_active() and sm.selected_units.size() == 6 and tb.visible)
-		var gl: StyleBoxFlat = tb.get_theme_stylebox("normal") as StyleBoxFlat
-		# ТЗ 20.11.2026 (п. 2, ручка tab_glow_once): после первого Tab в партии — без свечения
-		if preload("res://scripts/perf_config.gd").tab_glow_once:
-			verdict("D6в после первого Tab кнопка не светится (tab_glow_once)", gl != null and gl.shadow_size == 0)
-		else:
-			verdict("D6в кнопка светится (золотая тень)", gl != null and gl.shadow_size >= 4 and gl.shadow_color.a > 0.2)
+	verdict("D5 клавиша Tab на рабочих по-прежнему раскладывает пачку", hud.wpack_active() and _cards(hud) == 6)
+	verdict("D6 при разложенной пачке кнопки «Tab» тоже нет",
+		hud._tab_btn == null or not is_instance_valid(hud._tab_btn) or not hud._tab_btn.visible)
+	await _tab(hud)
+	for i in range(2):
+		await get_tree().process_frame
+	verdict("D6б Tab собрал кучу — кнопки по-прежнему нет", not hud.wpack_active() and sm.selected_units.size() == 6
+		and (hud._tab_btn == null or not is_instance_valid(hud._tab_btn) or not hud._tab_btn.visible))
 	var fp: Control = main.minimap.formation_panel
 	var pr2: Rect2 = hud._bottom_panel.get_global_rect()
 	# ТЗ 22.11.2026, Б7б (form_panel_hide_workers): у одних рабочих окошка строя

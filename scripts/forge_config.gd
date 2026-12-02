@@ -216,7 +216,7 @@ const UNITS := {
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	# Рассечение: bonus_cleave — число задетых соседей цели, bonus_cleave_dmg — доля урона им
 	"2d": {"icon": "icon_broken_sword.png", "prereq": ["1d"], "link": [],
-		"name": "Рассечение", "desc": "Удар по площади: каждый удар мечника задевает до 2 врагов рядом с целью (50 % урона)",
+		"name": "Рассечение", "desc": "Удар по площади: каждый удар рыцаря задевает до 2 врагов рядом с целью (50 % урона)",
 		"cost_gold": 345.0, "cost_wood": 474.4, "cost_stone": 129.4, "research_time": 40.0,
 		"bonus_cleave": 2.0, "bonus_cleave_dmg": 0.5,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
@@ -256,7 +256,7 @@ const UNITS := {
 		"bonus_cooldown": 0.0, "bonus_spread": 0.0, "bonus_push": 0.0,
 		"bonus_morale": 0.0, "bonus_carry": 0.0, "bonus_gather": 0.0},
 	"4a": {"icon": "icon_trader.png", "prereq": ["3a"], "link": [],
-		"name": "Муштра мечников", "desc": "Найм мечников вдвое быстрее (−50 % времени), +16 к морали",
+		"name": "Муштра рыцарей", "desc": "Найм рыцарей вдвое быстрее (−50 % времени), +16 к морали",
 		"cost_gold": 2400.0, "cost_wood": 2800.0, "cost_stone": 600.0, "research_time": 60.0,
 		"bonus_train": 1.0,
 		"bonus_attack": 0.0, "bonus_armor": 0.0, "bonus_defense": 0.0,
@@ -923,9 +923,13 @@ static var _cache_sink: int = -1
 ## Род войск → узел способности-режима ({} — нет), см. toggle_ability_of
 static var _toggle_cache: Dictionary = {}
 
+## Диагонали по меткам владельца (ТЗ 24.11.2026): ячейка → ячейки ряда выше,
+## из которых она открывается наискось (ромб B2 → A3/C3 → B4)
+const MARKED_DIAGS := {"3a": ["2b"], "3c": ["2b"], "4b": ["3a", "3c"]}
+
 static func _sync_cache() -> void:
 	var s: int = (1 if _Opt.forge_endgame_sink else 0) + (2 if _Opt.forge_links_all else 0) \
-		+ (4 if _Opt.forge_links_trim else 0)
+		+ (4 if _Opt.forge_links_trim else 0) + (8 if _Opt.forge_links_marked else 0)
 	if s != _cache_sink:
 		_tree_cache.clear()
 		_node_cache.clear()
@@ -1016,7 +1020,24 @@ static func tree(unit_id: String) -> Array:
 		var diag_ids: Array = []
 		var col_i: int = COLS.find(cell.substr(cell.length() - 1, 1))
 		var row_i: int = int(cell.substr(0, cell.length() - 1))
-		if _Opt.forge_links_all and col_i >= 0 and col_i <= 2 and row_i >= 2 \
+		# ── СВЯЗИ СТРОГО ПО ЗЕЛЁНЫМ МЕТКАМ ВЛАДЕЛЬЦА (ТЗ 24.11.2026, скриншот
+		# 142415, ручка forge_links_marked): связки ↔ A-B и B-C в рядах 1-4
+		# (в ряду 5 — нет), диагонали только «ромбом» — B2 → A3, B2 → C3,
+		# A3 → B4, C3 → B4; C → D во всех рядах (row_gate, рисует forge_arrow_heads)
+		if _Opt.forge_links_marked and col_i >= 0 and col_i <= 2 \
+				and not per_unit.is_empty():
+			if row_i <= ROWS - 1:
+				for dc in [-1, 1]:
+					var mj: int = col_i + dc
+					if mj < 0 or mj > 2:
+						continue
+					var mside: String = "%d%s" % [row_i, String(COLS[mj])]
+					if not (mside in links):
+						links.append(mside)
+						link_ids.append(node_id(unit_id, mside))
+			for dsrc in MARKED_DIAGS.get("%d%s" % [row_i, String(COLS[col_i])], []):
+				diag_ids.append(node_id(unit_id, String(dsrc)))
+		elif _Opt.forge_links_all and col_i >= 0 and col_i <= 2 and row_i >= 2 \
 				and not per_unit.is_empty():
 			for dc in [-1, 1]:
 				var nj: int = col_i + dc
@@ -1030,7 +1051,7 @@ static func tree(unit_id: String) -> Array:
 					diag_ids.append(node_id(unit_id, "%d%s" % [row_i - 1, String(COLS[nj])]))
 		# ── БЕЗ ДИАГОНАЛЕЙ И БЕЗ СВЯЗОК В ДВУХ НИЖНИХ РЯДАХ (ТЗ 21.11.2026,
 		# ручка forge_links_trim): нижние ряды открываются только сверху
-		if _Opt.forge_links_trim and row_i >= ROWS - 1:
+		if _Opt.forge_links_trim and not _Opt.forge_links_marked and row_i >= ROWS - 1:
 			links = []
 			link_ids = []
 		node["link"] = links

@@ -19,6 +19,8 @@ extends "res://qa_bigstand/Test.gd"
 ## march=10 cap=0 scale=1.0 detail=0 [knob=…]`
 
 const OWN_D := 32.0
+const _SafetyC := preload("res://scripts/qa/SafetyCounters.gd")
+var _sc0: Dictionary = {}
 var _own_big: Array = []
 var _own_horde: Array = []
 
@@ -49,6 +51,7 @@ func _run() -> void:
 	GameManager.call_deferred("thaw_lairs_now")
 	await frames(8)
 	await pframes(6)
+	_sc0 = _SafetyC.snap(main.selection_manager)
 	var headless: bool = DisplayServer.get_name() == "headless"
 	var lair = GameManager.troll_lair
 	if lair == null or not is_instance_valid(lair):
@@ -146,4 +149,5 @@ func _run() -> void:
 	await pframes(WARM)
 	var r_clash: Dictionary = await _measure("C CLASH (стенка на стенку у пня)", CLASH_SEC, headless, true)
 	_summary([r_idle, r_m1, r_m2, r_clash], headless)
+	print(_SafetyC.line(_sc0, main.selection_manager))
 	get_tree().quit()

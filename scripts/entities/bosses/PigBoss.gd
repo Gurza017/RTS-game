@@ -447,6 +447,7 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		_ram_phase = RAM_NONE
 		_hr = HR_NONE
 		_hide_ring()
+		_hide_ally_icons()
 		return
 	_aura_t -= delta
 	if _aura_t <= 0.0:
@@ -464,14 +465,19 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 			_hp_push_t = _GobCfgP.BOSS_AURA_TICK
 			_soa_push_stats()
 	_tick_ring()
+	if ally_icons_shown > 0:
+		_follow_ally_icons()
 
 ## ОДИН ПРОХОД по строкам ядра в радиусе ауры: подавление чужим, клич — всем.
 ## Срок удержания перекрывает такт с запасом (BOSS_AURA_HOLD_MS > TICK)
 func _tick_aura() -> void:
 	var scr: bool = screech_active()
 	var sup: bool = _OptPB.boss_aura
+	var icons: bool = scr and _OptPB.boss_aura_icons
+	_ally_sids.clear()
 	if not sup and not scr:
 		suppressed_n = 0
+		_update_ally_icons()
 		return
 	aura_ticks += 1
 	var reg: Array = GameManager._row_units
@@ -504,6 +510,9 @@ func _tick_aura() -> void:
 					hesitated += 1
 		elif scr:
 			u._screech_until_ms = _cry_until_ms
+			# Фиолетовый «+» над отрядом под бонусом: якорь — первый встреченный
+			if icons and u.squad_id > 0 and not _ally_sids.has(u.squad_id):
+				_ally_sids[u.squad_id] = u
 			if _OptPB.boss_horn:
 				u._screech_mult = _GobCfgP.BOSS_HORN_ALLY_ATK_MULT
 				u._frail_until_ms = _cry_until_ms
@@ -515,6 +524,7 @@ func _tick_aura() -> void:
 			else:
 				u._screech_mult = _GobCfgP.BOSS_SCREECH_ALLY_MULT
 	suppressed_n = n_sup
+	_update_ally_icons()
 
 func screech_active() -> bool:
 	return _OptPB.boss_screech and now_ms < _cry_until_ms
@@ -922,6 +932,9 @@ func ram_begin(target_sid: int) -> bool:
 	rams += 1
 	_halt_here()
 	_facing = _ram_dir
+	# Старт атаки босса — горн орды (ТЗ 24.11.2026, п. 5; окно — в AudioManager)
+	if _OptPB.horde_attack_horn:
+		AudioManager.play_attack_horn("таран Свинобосса")
 	return true
 
 ## Встать: ни цели, ни хода, строка ядра — в покой
@@ -1637,8 +1650,107 @@ func _hide_ring() -> void:
 func ring_visible() -> bool:
 	return _ring != null and is_instance_valid(_ring) and _ring.visible
 
+# ─────────────────────────────────────────────────────────────────────────────
+# ФИОЛЕТОВЫЕ «+» НАД ОТРЯДАМИ ОРДЫ ПОД БОНУСОМ АУРЫ (ТЗ 24.11.2026, п. 5;
+# ручка boss_aura_icons)
+# ─────────────────────────────────────────────────────────────────────────────
+## Бонус своим босс раздаёт кличем/горном (×ALLY атаки на BOSS_SCREECH_SEC):
+## пока клич действует, над каждым отрядом орды в ауре — фиолетовый «+» в цвет
+## кольца. Состав — такт ауры (BOSS_AURA_TICK, отряды собраны тем же проходом
+## по строкам сетки), положение — за нарисованной точкой якоря каждый тик
+## босса. Узлов не больше ALLY_ICON_MAX, переиспользуются; под туманом игрока
+## не видны
+const ALLY_ICON_MAX := 12
+const ALLY_ICON_COLOR := Color(0.78, 0.38, 1.0, 1.0)
+const ALLY_ICON_OUTLINE := Color(0.22, 0.04, 0.32, 1.0)
+const ALLY_ICON_LIFT := 3.4
+var _ally_sids: Dictionary = {}       # sid → Unit-якорь (такт ауры)
+var _ally_icons: Array = []           # Label3D
+var _ally_anchor: Array = []          # Unit-якорь значка k (сырая ссылка)
+var _ally_off: Array = []             # смещение значка от якоря
+var ally_icons_shown: int = 0         # стендам: сколько фиолетовых «+» видно
+
+func _ally_icon_node(i: int) -> Label3D:
+	while _ally_icons.size() <= i:
+		var m = GameManager.main
+		if m == null or not is_instance_valid(m) or not m.has_method("world_root"):
+			return null
+		var lab := Label3D.new()
+		lab.name = "PigBossAllyIcon"
+		lab.text = "+"
+		lab.font_size = 64
+		lab.outline_size = 12
+		lab.modulate = ALLY_ICON_COLOR
+		lab.outline_modulate = ALLY_ICON_OUTLINE
+		lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lab.no_depth_test = true
+		lab.fixed_size = true
+		lab.pixel_size = 0.0012
+		lab.visible = false
+		(m.call("world_root") as Node3D).add_child(lab)
+		_ally_icons.append(lab)
+		_ally_anchor.append(null)
+		_ally_off.append(Vector3.ZERO)
+	return _ally_icons[i]
+
+func _update_ally_icons() -> void:
+	var k := 0
+	if not _ally_sids.is_empty():
+		var fog = GameManager.fog
+		var fog_ok: bool = fog != null and is_instance_valid(fog)
+		for sid in _ally_sids:
+			if k >= ALLY_ICON_MAX:
+				break
+			var a = _ally_sids[sid]
+			if a == null or not is_instance_valid(a) or (a as Unit).is_dead():
+				continue
+			var au := a as Unit
+			var c: Vector2 = GameManager.squad_centre_xz(int(sid))
+			var ap: Vector3 = au.position if au._local_xform else au.global_position
+			if c == Vector2.INF:
+				c = Vector2(ap.x, ap.z)
+			if fog_ok and not fog.is_lit(c.x, c.y):
+				continue
+			var lab: Label3D = _ally_icon_node(k)
+			if lab == null:
+				break
+			_ally_anchor[k] = au
+			_ally_off[k] = Vector3(c.x - ap.x, ALLY_ICON_LIFT, c.y - ap.z)
+			lab.global_position = au.draw_position() + (_ally_off[k] as Vector3)
+			lab.visible = true
+			k += 1
+	for j in range(k, _ally_icons.size()):
+		var l = _ally_icons[j]
+		if l != null and is_instance_valid(l):
+			(l as Label3D).visible = false
+		_ally_anchor[j] = null
+	ally_icons_shown = k
+
+func _follow_ally_icons() -> void:
+	for k in range(mini(ally_icons_shown, _ally_icons.size())):
+		var a = _ally_anchor[k]
+		var lab = _ally_icons[k]
+		if a == null or not is_instance_valid(a) or lab == null or not is_instance_valid(lab):
+			continue
+		if (a as Unit).is_dead():
+			continue
+		(lab as Label3D).global_position = (a as Unit).draw_position() + (_ally_off[k] as Vector3)
+
+func _hide_ally_icons() -> void:
+	if ally_icons_shown == 0:
+		return
+	_ally_sids.clear()
+	_update_ally_icons()
+
 func _exit_tree() -> void:
 	if _ring != null and is_instance_valid(_ring):
 		_ring.queue_free()
 	_ring = null
+	for l in _ally_icons:
+		if l != null and is_instance_valid(l):
+			(l as Node).queue_free()
+	_ally_icons.clear()
+	_ally_anchor.clear()
+	_ally_off.clear()
+	ally_icons_shown = 0
 	super._exit_tree()

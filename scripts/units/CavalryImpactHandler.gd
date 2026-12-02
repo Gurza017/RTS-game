@@ -24,6 +24,7 @@ extends RefCounted
 ## обязано означать одно и то же во всех механиках проекта.
 
 const FRONT_COS := 0.34
+const _OptCI := preload("res://scripts/perf_config.gd")
 
 const SECTOR_FRONT := 0
 const SECTOR_FLANK := 1
@@ -137,6 +138,14 @@ static func sector_of(cav_dir: Vector3, facing: Vector3) -> int:
 ## Направление строя жертвы — отрядное, без обхода состава
 static func squad_facing(victim: Unit) -> Vector3:
 	if victim.squad_id > 0:
+		# Лоб строя — курс разметки, тот же, по которому копья держат натиск
+		# (Unit.spear_braced). Направление на ближайшего врага у отряда, заметившего
+		# всадника, смотрит НА САМОГО всадника — удар в спину читался лбом
+		# (ручка boar_rear_charge, 27.11.2026)
+		if _OptCI.boar_rear_charge:
+			var c0: Vector3 = GameManager.squad_course(victim.squad_id)
+			if c0.length_squared() > 1e-6:
+				return c0
 		var d: Vector3 = GameManager.squad_enemy_dir(victim.squad_id)
 		if d.length_squared() > 1e-6 and GameManager.squad_in_combat(victim.squad_id):
 			return d

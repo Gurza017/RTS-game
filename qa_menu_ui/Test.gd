@@ -199,7 +199,7 @@ func _ab_menu() -> void:
 	verdict("B7 «Звук»: три ползунка с процентами", sl.size() == 3, "%d" % sl.size())
 	var vid := tabs.get_child(2)
 	verdict("B8 «Графика»: V-Sync, FPS, камера от края",
-		_find(vid, "VsyncCheck") != null and _find(vid, "FpsCheck") != null and _find(vid, "EdgePanCheck") != null)
+		_find(vid, "VsyncCheck") != null and _find(vid, "FpsCheck") != null and _find(vid, "EdgePanCheck") == null and _find(vid, "FloatMarkersCheck") == null)
 	# Выбор расы уезжает в GameManager — его читает START
 	var ro := _find(game_tab, "AiRaceOption") as OptionButton
 	var was: String = GameManager.ai_faction_name

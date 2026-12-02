@@ -1,6 +1,7 @@
 extends Node
 class_name SelectionManager
 const _OptSys := preload("res://scripts/perf_config.gd")
+const _BBPick := preload("res://scripts/BillboardUtil.gd")
 ## Тумблер «Баллисты на башнях» (курсор над башней с баллистой)
 const _GSSel := preload("res://scripts/game_settings.gd")
 const _UCfg := preload("res://scripts/unit_stats_config.gd")
@@ -294,11 +295,43 @@ func setup(p_camera: Camera3D, p_drag_rect: ColorRect) -> void:
 # ═════════════════════════════════════════════════════════════════════════════
 ## Нажатие ЛКМ пришлось на интерфейс — отпускание мира не касается
 var _press_over_ui: bool = false
+## ЛКМ нажата и ещё не отпущена (жест идёт); кадр, в котором рамку уже исполнил _input
+var _lmb_gesture: bool = false
+var _box_done_frame: int = -1
 
 func _input(event: InputEvent) -> void:
+	# ── РАМКА РИСУЕТСЯ ОТСЮДА (ТЗ 27.11.2026, box_select_figure) ────────────
+	# Движение мыши над панелью съедает GUI, до _unhandled_input оно не
+	# доходит: рамка, заведённая в поле, «замерзала» у края панели, а
+	# отпускание над кнопкой панели (MOUSE_FILTER_STOP) терялось вовсе
+	if _OptSys.box_select_figure and camera != null and drag_rect_ui != null:
+		var mm := event as InputEventMouseMotion
+		if mm != null:
+			if _lmb_gesture and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0 and not _press_over_ui \
+					and not attack_move_armed and not GameManager.relic_mgr().armed:
+				if drag_start.distance_to(mm.position) > DRAG_THRESHOLD:
+					_update_drag_rect(drag_start, mm.position)
+			return
+		var mr := event as InputEventMouseButton
+		if mr != null and not mr.pressed and mr.button_index == MOUSE_BUTTON_LEFT:
+			# Отпускание над панелью после рамки из поля: GUI его съест —
+			# рамку исполняем здесь. Клик (без растяга) идёт прежним путём
+			var was: bool = _lmb_gesture
+			_lmb_gesture = false
+			# Отпускание, съеденное контролом вне панелей (мини-карта), рамку на экране не оставляет
+			drag_rect_ui.set_deferred("visible", false)
+			if was and drag_rect_ui.visible and not _press_over_ui and _over_ui(mr.position) \
+					and not attack_move_armed and not GameManager.relic_mgr().armed \
+					and drag_start.distance_to(mr.position) >= DRAG_THRESHOLD:
+				drag_rect_ui.visible = false
+				_handle_box_select(drag_start, mr.position, mr.shift_pressed)
+				_box_done_frame = Engine.get_process_frames()
+			return
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.pressed:
 		return
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		_lmb_gesture = true
 	# Никаких set_input_as_handled: здесь только ЗАПОМИНАЕМ, но не перехватываем
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		drag_start = mb.position
@@ -456,6 +489,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					_press_over_ui = false
 					drag_rect_ui.visible = false
 					return
+				# Рамку с отпусканием над панелью уже исполнил _input
+				if _box_done_frame == Engine.get_process_frames():
+					return
 				# ── РЕЖИМ [A]: КЛИК — ЭТО ТОЧКА АТАКИ ПО ПУТИ ──────────────
 				# Стоит ПОСЛЕ проверки панели и ДО разбора «клик или рамка»:
 				# в режиме атаки рамка выделения не нужна вовсе, а промах по
@@ -579,7 +615,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Рамку не рисуем вовсе, если жест начался на панели: иначе игрок,
 		# промахнувшийся мимо кнопки кузницы, видит поверх интерфейса синий
 		# прямоугольник выделения, который заведомо ничего не выделит
-		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _press_over_ui:
+		if not _OptSys.box_select_figure and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _press_over_ui:
 			if drag_start.distance_to(event.position) > DRAG_THRESHOLD:
 				_update_drag_rect(drag_start, event.position)
 		if _rmb_down and not selected_units.is_empty():
@@ -644,6 +680,133 @@ func _formation_key(keycode: Key) -> bool:
 	_fp_pending = true
 	_fp_hint_t0 = -1     # новая подсказка позиций — срок заново (form_hint_auto_off)
 	return true
+
+## ── КНОПКА СТРОЯ ПЕРЕСТРАИВАЕТ ВЫДЕЛЕННОЕ НА МЕСТЕ (ТЗ 23.11.2026, п. 4,
+## ручка form_button_apply_now) ──────────────────────────────────────────────
+## Режим [1]/[2]/[3] действовал только на следующую протяжку ПКМ. Теперь клик по
+## кнопке над мини-картой (FormationPanel) сразу перестраивает выделенные БОЕВЫЕ
+## отряды тем же путём, что протяжка ПКМ (_execute_line_formation → раскладка
+## по режиму: [1] _block_formation_slots, [2] _deep_formation_slots эшелонами
+## deep_row_counts, [3] _layered_formation_slots по formation_front). Линия
+## протяжки — на передней кромке группы, поперёк курса строя (средний курс
+## разметок отрядов; разметки нет — от камеры), длиной в штатную ширину
+## отрядов (_staff_cols), а не в нынешний габарит: иначе [1] после [2] брал бы
+## узкий фронт коробочки. Сам режим не меняется — только применяется сразу.
+## false — перестраивать некого (нет выделенных боевых отрядов)
+var form_inplace_orders: int = 0       # стендам
+var form_inplace_line: Array = []      # [начало, конец] последней линии — стендам
+
+func reform_selection_in_place() -> bool:
+	if not _OptSys.form_button_apply_now:
+		return false
+	var line: Array = _inplace_line()
+	if line.is_empty():
+		return false
+	form_inplace_line = line
+	_execute_line_formation(line[0], line[1])
+	form_inplace_orders += 1
+	return true
+
+## Линия «протяжки на месте» [начало, конец] для выделенных боевых отрядов:
+## её исполняет кнопка строя и по ней же рисуется жёлтая подсказка вне растяга
+## (_update_formation_preview). Пусто — перестраивать некого
+func _inplace_line() -> Array:
+	var movable: Array = _reformable_selection()
+	if movable.is_empty():
+		return []
+	var sids: Dictionary = {}
+	for m in movable:
+		sids[(m as Unit).squad_id] = true
+	# ТЗ 24.11.2026: кнопки строя — только для 2+ боевых отрядов
+	if sids.size() < 2:
+		return []
+	var center: Vector3 = GameManager._centroid_of(movable)
+	center.y = 0.0
+	var acc := Vector3.ZERO
+	for sid in sids:
+		var c: Vector3 = GameManager.squad_course(int(sid))
+		c.y = 0.0
+		if c.length_squared() > 1e-6:
+			acc += c.normalized()
+	if acc.length_squared() < 1e-4 and camera != null:
+		acc = -camera.global_transform.basis.z
+		acc.y = 0.0
+	if acc.length_squared() < 1e-4:
+		acc = Vector3.FORWARD
+	var course: Vector3 = acc.normalized()
+	# Линия протяжки: facing = (dir.z, 0, -dir.x) (_compute_line_slots) = course
+	var dir := Vector3(-course.z, 0.0, course.x)
+	var w := 0.0
+	var nb := 0
+	for b in _split_into_blocks(movable):
+		var arr: Array = b
+		if arr.is_empty() or not (arr[0] is Unit):
+			continue
+		w += float(_staff_cols((arr[0] as Unit).squad_id, arr.size())) * UNIT_SPACING * _block_mult(arr)
+		nb += 1
+	w += BLOCK_GAP * float(maxi(nb - 1, 0))
+	w = maxf(w, UNIT_SPACING * 2.0)
+	var front: Vector3
+	if _OptSys.form_inplace_front_post:
+		# ТЗ 24.11.2026, п. 4 («шаг вперёд к реке»): кромка — самый передний
+		# ПОСТ строя (где отряды стоят по разметке), а не медиана + полгабарита:
+		# отставший сзади боец удлинял габарит, и линия уезжала вперёд на эту
+		# разницу. Боец без поста (ещё не получал приказа) — по месту
+		var fmax := -INF
+		for m in movable:
+			var mu := m as Unit
+			var pp: Vector3 = mu.post_pos if mu.post_pos != Vector3.ZERO else mu.global_position
+			fmax = maxf(fmax, pp.dot(course))
+		front = center + course * (fmax - center.dot(course))
+	else:
+		var ext: Vector2 = _squad_extent(movable, course, dir)
+		front = center + course * (ext.y * 0.5)
+	var a: Vector3 = front - dir * (w * 0.5)
+	var b2: Vector3 = front + dir * (w * 0.5)
+	a.y = 0.0
+	b2.y = 0.0
+	return [a, b2]
+
+## Выделенные бойцы, которых перестраивает [1]/[2]/[3] на месте: свои, живые,
+## в боевом отряде под управлением игрока (рабочих строй не касается)
+func _reformable_selection() -> Array:
+	_purge_invalid()
+	var movable: Array = []
+	for u in selected_units:
+		if u == null or not is_instance_valid(u) or not (u is Unit) or u is Worker:
+			continue
+		var un := u as Unit
+		if un.is_dead() or un.faction != ctl_fac or un.squad_id <= 0:
+			continue
+		if not un.has_method("command_move") or GameManager.squad_no_control(un.squad_id):
+			continue
+		movable.append(un)
+	return movable
+
+## ── КНОПКИ СТРОЯ ТОЛЬКО ДЛЯ 2+ БОЕВЫХ ОТРЯДОВ (ТЗ 24.11.2026, ручка
+## form_button_apply_now) ────────────────────────────────────────────────────
+## Плитки [1]/[2]/[3] над мини-картой действуют, когда выделено два и больше
+## боевых отряда игрока (несколько отрядов, разные рода, армия). При одном
+## отряде или пустом выделении клик не делает НИЧЕГО — ни перестройки, ни
+## смены режима; плитки тусклые (FormationPanel). Клавиши 1/2/3 этого не
+## касаются: при растяге ПКМ — режим превью, вне его — контрольные группы.
+## Без ручки — прежнее поведение (кнопка всегда ставит режим)
+func form_buttons_enabled() -> bool:
+	if not _OptSys.form_button_apply_now:
+		return true
+	var sids: Dictionary = {}
+	for u in selected_units:
+		if u == null or not is_instance_valid(u) or not (u is Unit) or u is Worker:
+			continue
+		var un := u as Unit
+		if un.is_dead() or un.faction != ctl_fac or un.squad_id <= 0:
+			continue
+		if GameManager.squad_no_control(un.squad_id):
+			continue
+		sids[un.squad_id] = true
+		if sids.size() >= 2:
+			return true
+	return false
 
 ## Вычеркнуть бойца из всех групп Ctrl+1…9 (отступивший после паники)
 func forget_in_groups(node: Node) -> void:
@@ -1498,6 +1661,10 @@ func _process(_delta: float) -> void:
 	_OptSys.sys_add("selection", Time.get_ticks_usec() - _sys_t0)
 
 func _process_timed(_delta: float) -> void:
+	if not _dec_add.is_empty():
+		flush_sel_decals()
+	if not _fb_wait.is_empty():
+		_fb_flush()
 	if not _order_q.is_empty():
 		_ob_drain()
 		# Очередь клика дописала разметку отрядов — контуры маркера [A] за ней
@@ -1593,17 +1760,38 @@ func _update_formation_preview(mouse_screen: Vector2) -> void:
 	if _fp == null:
 		return
 	var cnt := _movable_count()
-	if cnt == 0 or _rmb_world_start == Vector3.ZERO:
-		_fp.hide_all()
-		return
-	var hit := _screen_ray_hit(mouse_screen, Constants.LAYER_GROUND)
-	if not hit.has("position"):
-		_fp.hide_all()
-		return
+	# ПОДСКАЗКА ВНЕ РАСТЯГА — ПО МЕСТУ И КУРСУ ОТРЯДОВ (ТЗ 25.11.2026, п. 5,
+	# ручка form_hint_inplace). Клавиша/кнопка строя без зажатой ПКМ рисовала
+	# превью от точки ПРОШЛОЙ протяжки к курсору — линия ложилась как попало
+	# («криво, не по направлению отрядов»). Теперь это та же линия на месте,
+	# по которой перестраивает кнопка (_inplace_line)
+	var w_start: Vector3 = _rmb_world_start
+	var w_end := Vector3.ZERO
+	var s_start: Vector2 = _rmb_screen_start
+	var s_end: Vector2 = mouse_screen
+	var hint: bool = _OptSys.form_hint_inplace and not _rmb_drag_active()
+	if hint:
+		var line: Array = _inplace_line()
+		if cnt == 0 or line.is_empty():
+			_fp.hide_all()
+			return
+		w_start = line[0]
+		w_end = line[1]
+		s_start = camera.unproject_position(w_start)
+		s_end = camera.unproject_position(w_end)
+	else:
+		if cnt == 0 or _rmb_world_start == Vector3.ZERO:
+			_fp.hide_all()
+			return
+		var hit := _screen_ray_hit(mouse_screen, Constants.LAYER_GROUND)
+		if not hit.has("position"):
+			_fp.hide_all()
+			return
+		w_end = hit["position"]
 
-	var world_end: Vector3 = hit["position"]
+	var world_end: Vector3 = w_end
 	world_end.y = 0.0
-	var line_vec   := world_end - _rmb_world_start
+	var line_vec   := world_end - w_start
 	if line_vec.length() < 0.1:
 		_fp.hide_all()
 		return
@@ -1617,13 +1805,13 @@ func _update_formation_preview(mouse_screen: Vector2) -> void:
 			movable.append(u)
 	var slots: Array
 	if _Formations.is_mixed(movable):
-		slots = _layered_formation_slots(_rmb_world_start, world_end, movable)["slots"]
+		slots = _layered_formation_slots(w_start, world_end, movable)["slots"]
 	else:
-		slots = _mono_formation_slots(_rmb_world_start, world_end, movable)["slots"]
+		slots = _mono_formation_slots(w_start, world_end, movable)["slots"]
 
 	var line_dir   := line_vec.normalized()
 	var facing_dir := Vector3(line_dir.z, 0.0, -line_dir.x)
-	var mid_world  := (_rmb_world_start + world_end) * 0.5
+	var mid_world  := (w_start + world_end) * 0.5
 	var elev       := Vector3(0, 0.5, 0)
 	var mid_scr    := camera.unproject_position(mid_world + elev)
 	var face_scr   := camera.unproject_position(mid_world + facing_dir * 2.0 + elev)
@@ -1633,7 +1821,7 @@ func _update_formation_preview(mouse_screen: Vector2) -> void:
 	for slot in slots:
 		screen_slots.append(camera.unproject_position((slot as Vector3) + elev))
 
-	_fp.show_formation(screen_slots, facing_angle, _rmb_screen_start, mouse_screen)
+	_fp.show_formation(screen_slots, facing_angle, s_start, s_end)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # РАСТЯНУТАЯ ЛИНИЯ = МАРШЕВЫЙ ШАГ СТРОЕМ.
@@ -1683,7 +1871,70 @@ func _order_leftovers(movable: Array, served: Array, fallback: Vector3,
 
 ## keep_am — вызов из строя по линии С БОЕМ (attack_move_line): режим [A]
 ## ставится следом, снимать его здесь нечего
+## ── ИДУЩИЕ В КРЕПОСТЬ НЕ БЕРУТ ПРИКАЗ ОБЩЕГО ВЫДЕЛЕНИЯ (ТЗ 22.11.2026, день,
+## п. 3, ручка castle_trip_keep) ─────────────────────────────────────────────
+## Партия .exe 22.11: 9 отмен похода в крепость за 7 минут, все «MOVING, цели
+## нет, приказ игрока» через 0.6-3.9 с после заявки — отряд, посланный «В
+## замок» (или вставший в очередь лечения после паники и вернувший управление),
+## оставался в общем выделении, и следующий клик игрока по армии отдавал приказ
+## и ему: крепость видела «идёт без отхода по чужому приказу» и отменяла поход
+## (Castle, сторож «ОТРЯД ОБЯЗАН ДОЙТИ»), всадники разворачивались в рубку.
+## Теперь в СМЕШАННОМ выделении идущие в крепость перед раздачей приказа
+## снимаются из выделения и продолжают путь; выделены ТОЛЬКО они — это явный
+## приказ игрока, и он, как прежде, отменяет поход
+var castle_bound_drops: int = 0     # стендам и телеметрии
+
+func _castle_bound(u) -> bool:
+	if u == null or not is_instance_valid(u) or not (u is Unit):
+		return false
+	var s: int = (u as Unit).squad_id
+	return s > 0 and (GameManager.squad_is_to_castle(s) or GameManager.squad_in_heal_queue(s))
+
+func drop_castle_bound() -> bool:
+	if not _OptSys.castle_trip_keep or selected_units.is_empty():
+		return false
+	var bound := 0
+	var free := 0
+	if _OptSys.click_sel_memo:
+		# Ответ один на отряд: два запроса к GameManager на бойца — 2-2.5 мс на
+		# 1470 выделенных, и клик [A] звал это дважды
+		var by_sid: Dictionary = {}
+		for u in selected_units:
+			if u == null or not is_instance_valid(u) or not (u is Unit):
+				continue
+			var s0: int = (u as Unit).squad_id
+			var bv: Variant = by_sid.get(s0)
+			if bv == null:
+				bv = _castle_bound(u)
+				by_sid[s0] = bv
+			if bool(bv):
+				bound += 1
+			else:
+				free += 1
+	else:
+		for u in selected_units:
+			if u == null or not is_instance_valid(u) or not (u is Unit):
+				continue
+			if _castle_bound(u):
+				bound += 1
+			else:
+				free += 1
+	if bound == 0 or free == 0:
+		return false
+	var keep: Array = []
+	for u2 in selected_units:
+		if u2 != null and is_instance_valid(u2) and not _castle_bound(u2):
+			keep.append(u2)
+	_clear_selection()
+	for u3 in keep:
+		_select_one(u3)
+	GameManager.on_selection_changed(selected_units, true)
+	castle_bound_drops += bound
+	return true
+
 func _execute_line_formation(line_start: Vector3, line_end: Vector3, keep_am: bool = false) -> void:
+	if not keep_am:
+		drop_castle_bound()
 	# ПРОТЯЖКА — ТОЖЕ ПРИКАЗ ИГРОКА: снимает Attack-Move, как ПКМ в точку
 	# (ТЗ 28.10.2026, пятое письмо; прежде командир возвращал отряд к точке
 	# [A] после первой же стычки, то есть отменял приказ игрока)
@@ -1715,6 +1966,7 @@ func _execute_line_formation(line_start: Vector3, line_end: Vector3, keep_am: bo
 	var flat: Array
 	var slots: Array
 	var rows: Array
+	var _lf_t0: int = Time.get_ticks_usec()
 	if _Formations.is_mixed(movable):
 		# COMBINED ARMS: смешанное выделение строится эшелонами по типу войск
 		# (копейщики / лучники / мечники), см. _layered_formation_slots
@@ -1737,6 +1989,9 @@ func _execute_line_formation(line_start: Vector3, line_end: Vector3, keep_am: bo
 	# включая отряды, места которым посчитались нормально. Теперь обслуживаем
 	# столько, сколько мест есть, а остальных подбирает страховка ниже
 	var served: int = mini(slots.size(), flat.size())
+	if _OptSys.sys_meter:
+		_OptSys.sys_add("lf_plan", Time.get_ticks_usec() - _lf_t0)
+	_lf_t0 = Time.get_ticks_usec()
 	# ЕДИНЫЙ ФРОНТ: направление взгляда считается ОДИН РАЗ по нарисованной
 	# линии и выдаётся всем бойцам. Тот же вектор рисует превью формации,
 	# так что отряд встаёт ровно так, как игрок видел при растягивании
@@ -1761,11 +2016,18 @@ func _execute_line_formation(line_start: Vector3, line_end: Vector3, keep_am: bo
 		for sq_k in by_sq:
 			var men_s: Array = (by_sq[sq_k] as Array)[0]
 			var slot_of: Dictionary = (by_sq[sq_k] as Array)[1]
+			var sid_l: int = int(sq_k)
+			var fn_one := func(x, _i: int) -> void:
+				var sp: Variant = slot_of.get((x as Object).get_instance_id())
+				if sp != null:
+					x.command_move(sp, true, facing_dir, false, true)
 			var fn := func(m: Array) -> void:
+				# Отряд растяга — тоже по бюджету кадра (order_batch_split)
+				if _OptSys.order_batch_split and _ob_running and sid_l > 0:
+					_ob_each(sid_l, m, fn_one)
+					return
 				for x in m:
-					var sp: Variant = slot_of.get((x as Object).get_instance_id())
-					if sp != null:
-						x.command_move(sp, true, facing_dir, false, true)
+					fn_one.call(x, 0)
 			if not _ob_hold(men_s, fn):
 				fn.call(men_s)
 	else:
@@ -1779,11 +2041,19 @@ func _execute_line_formation(line_start: Vector3, line_end: Vector3, keep_am: bo
 	# РАЗМЕТКА ОСТАЁТСЯ ЗА ОТРЯДОМ. Благодаря ей после потерь можно сомкнуть
 	# ряды: выживших пересаживают на первые места списка, и задняя шеренга
 	# переходит вперёд на места павших (см. GameManager.squad_close_ranks)
+	if _OptSys.sys_meter:
+		_OptSys.sys_add("lf_issue", Time.get_ticks_usec() - _lf_t0)
+	_lf_t0 = Time.get_ticks_usec()
 	_remember_formation(flat, slots, facing_dir, true)
+	if _OptSys.sys_meter:
+		_OptSys.sys_add("lf_remember", Time.get_ticks_usec() - _lf_t0)
+	_lf_t0 = Time.get_ticks_usec()
 	# ── И НИКОГО НЕ ЗАБЫЛИ ──────────────────────────────────────────────────
 	# Эшелон, которому не хватило длины линии, план пропускает целиком; после
 	# этого его бойцы стояли с жёлтым кольцом и без приказа
 	_order_leftovers(movable, flat.slice(0, served), line_start, facing_dir)
+	if _OptSys.sys_meter:
+		_OptSys.sys_add("lf_left", Time.get_ticks_usec() - _lf_t0)
 
 # ─── Существующие методы ─────────────────────────────────────────────────────
 
@@ -1800,7 +2070,27 @@ func _screen_ray_hit(screen_pos: Vector2, mask: int) -> Dictionary:
 	var space_state := camera.get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.collision_mask = mask
-	return space_state.intersect_ray(query)
+	var hit: Dictionary = space_state.intersect_ray(query)
+	# ── ЗЕМЛЯ — РЕЛЬЕФ, А НЕ ПЛИТА y = 0 (ТЗ 26.11.2026, п. 4) ──────────────
+	# Коллайдер земли плоский, а грунт — ±0.85 м гармоник, холмы и русло:
+	# точка приказа уезжала вдоль взгляда на высоту/tan 45° (тот же сдвиг,
+	# что 23.11 сняли у постройки). Уточняем тем же приёмом, что _pick_at
+	if mask == Constants.LAYER_GROUND and _OptSys.order_ray_terrain and hit.has("position"):
+		var dirn: Vector3 = camera.project_ray_normal(screen_pos)
+		if absf(dirn.y) > 1e-4:
+			var gp: Vector3 = hit["position"]
+			for _it in range(4):
+				var hy: float = GameManager.get_terrain_height(gp.x, gp.z)
+				var t2: float = (hy - from.y) / dirn.y
+				if t2 <= 0.0:
+					break
+				var gp2: Vector3 = from + dirn * t2
+				var done: bool = gp2.distance_squared_to(gp) < 1e-4
+				gp = gp2
+				if done:
+					break
+			hit["position"] = Vector3(gp.x, GameManager.get_terrain_height(gp.x, gp.z), gp.z)
+	return hit
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ПРИОРИТЕТ КЛИКА: ЧТО ИМЕННО ПОД КУРСОРОМ
@@ -1831,6 +2121,64 @@ const PICK_TIE := 0.01
 
 ## Высота туловища спрайта бойца: на неё считается поправка ракурса
 const UNIT_BODY_H := 1.0
+## ЛКМ: рамка фигуры бойца на земле под курсором. Вбок — полуширина фигуры,
+## к камере от ступней — LMB_FRONT_PAD, вглубь кадра — рост × наклон луча +
+## LMB_TOP_PAD (точка земли под курсором на макушке лежит за спиной бойца)
+const LMB_SIDE := 0.85
+const LMB_SIDE_CAV := 1.25
+## Рамка: фигура бойца на экране от ступней до этой высоты, м (ручка box_select_figure)
+const BOX_FIG_H := 1.2
+const BOX_FIG_H_CAV := 1.6
+## Полуширина фигуры для рамки, м
+const BOX_FIG_HALF_W := 0.25
+## Крупная фигура (pick_body_h > 0: всадник, катапульта): рост = pick_body_h ×
+## BOX_BIG_H_MULT, полуширина = pick_radius + BOX_BIG_W_PAD (ручка box_select_body)
+const BOX_BIG_H_MULT := 1.5
+const BOX_BIG_W_PAD := 0.1
+## Рамка не больше этого размера, никого не поймавшая, — небрежный клик (px)
+const BOX_CLICK_MAX := 28.0
+var box_as_click: int = 0         # стендам
+const LMB_FRONT_PAD := 0.55
+const LMB_TOP_PAD := 0.35
+const LMB_BODY_H := 1.9
+const LMB_BODY_H_CAV := 2.3
+var lmb_miss_drops: int = 0       # стендам
+
+func _lmb_on_figure(u: Unit, screen_pos: Vector2, ground: Vector3) -> bool:
+	if camera == null or u == null or not is_instance_valid(u):
+		return true
+	if _lmb_on_figure_at(u, screen_pos, ground, u.global_position):
+		return true
+	# Фигура НАРИСОВАНА в draw_position (ТЗ 01.12.2026, вечер, box_select_body):
+	# на ходу рисунок догоняет логическую точку — клик по нему тоже попадание
+	if _OptSys.box_select_body:
+		var dp: Vector3 = u.draw_position()
+		if dp.distance_squared_to(u.global_position) > 1e-4:
+			return _lmb_on_figure_at(u, screen_pos, ground, dp)
+	return false
+
+func _lmb_on_figure_at(u: Unit, screen_pos: Vector2, ground: Vector3, up: Vector3) -> bool:
+	var dirn: Vector3 = camera.project_ray_normal(screen_pos)
+	if absf(dirn.y) < 1e-4:
+		return true
+	var lean := Vector2(dirn.x, dirn.z) / absf(dirn.y)
+	var ll: float = lean.length()
+	var d := Vector2(ground.x - up.x, ground.z - up.z)
+	var side_max: float = LMB_SIDE
+	var h: float = LMB_BODY_H
+	var big: float = u.pick_body_h()
+	if big > 0.0:
+		side_max = u.pick_radius() + 0.4
+		h = big * 2.0
+	elif u.is_cavalry():
+		side_max = LMB_SIDE_CAV
+		h = LMB_BODY_H_CAV
+	if ll < 0.01:
+		return d.length() <= side_max
+	var ax: Vector2 = lean / ll
+	var along: float = d.dot(ax)
+	var side: float = absf(d.x * ax.y - d.y * ax.x)
+	return side <= side_max and along >= -LMB_FRONT_PAD and along <= h * ll + LMB_TOP_PAD
 ## ── ЯКОРЬ КЛИКА ПЕХОТИНЦА — СЕРЕДИНА ТУЛОВИЩА, А НЕ СТУПНИ (ТЗ 18.09.2026, п. 3)
 ## Счёт кандидата — расстояние от якоря до ТОЧКИ ЗЕМЛИ под курсором минус
 ## радиус, и якорь стоял у ступней: круг попадания на экране был симметричен
@@ -1900,7 +2248,17 @@ func _pick_rank(node) -> int:
 
 ## Разбор клика: {"target": Node|null, "position": Vector3}
 ## position — точка на земле (или на ближайшем теле, если земли на луче нет)
-func _pick_at(screen_pos: Vector2, mask: int) -> Dictionary:
+## Зондам (qa_ford_stump): цель «под курсором», минуя луч — сейв владельца
+## грузится без пластин клика у части построек. В игре всегда null
+var qa_pick_override: Node3D = null
+
+## fig (ТЗ 27.11.2026, ручка lmb_pick_figure): 1 — бойцы в кандидатах только те,
+## чью фигуру накрывает курсор (_lmb_on_figure); 2 — то же и только свои.
+## Раньше рамка фигуры сверялась у ОДНОГО победителя: в строю побеждал сосед
+## сбоку, «накрытый выше», рамку не проходил — и клик по бойцу уходил в траву
+func _pick_at(screen_pos: Vector2, mask: int, fig: int = 0) -> Dictionary:
+	if qa_pick_override != null and is_instance_valid(qa_pick_override):
+		return {"target": qa_pick_override, "position": qa_pick_override.global_position}
 	var out := {"target": null, "position": Vector3.ZERO}
 	if camera == null:
 		return out
@@ -1984,8 +2342,14 @@ func _pick_at(screen_pos: Vector2, mask: int) -> Dictionary:
 			var node = _resolve_node(hit["collider"])
 			if node == null:
 				# Земля (или что-то, что не является сущностью игры) — за ней
-				# смотреть нечего: всё дальше по лучу скрыто грунтом
-				out["position"] = hit_pos
+				# смотреть нечего: всё дальше по лучу скрыто грунтом.
+				# Коллайдер земли — плоская плита y = 0: точка на рельефе —
+				# найденная выше ground (ТЗ 26.11.2026, п. 4, order_ray_terrain)
+				if _OptSys.order_ray_terrain and ground.x != INF:
+					out["position"] = Vector3(ground.x,
+						GameManager.get_terrain_height(ground.x, ground.y), ground.y)
+				else:
+					out["position"] = hit_pos
 				break
 			cands.append(node)
 	# Бойцы вокруг точки земли под курсором. Радиус берётся с запасом на
@@ -1995,8 +2359,14 @@ func _pick_at(screen_pos: Vector2, mask: int) -> Dictionary:
 		var gp3 := Vector3(ground.x, 0.0, ground.y)
 		for n in GameManager.unit_grid.query_radius(gp3, unit_slack + 1.0 + BIG_PICK_EXTRA):
 			var u := n as Unit
-			if u != null and not u.is_dead():
-				cands.append(u)
+			if u == null or u.is_dead():
+				continue
+			if fig > 0:
+				if fig == 2 and u.faction != ctl_fac:
+					continue
+				if not _lmb_on_figure(u, screen_pos, gp3):
+					continue
+			cands.append(u)
 	# ── ПОПРАВКА РАКУРСА ДЛЯ ЖИЛ: ВТОРАЯ ПОЛОВИНА ЛЕЧЕНИЯ ───────────────────
 	# Она же — корень жалобы «показал на камень, рабочий ушёл к соседнему кусту».
 	# Точка земли под курсором лежит НЕ под тем, на что смотрит игрок: наведясь
@@ -2227,17 +2597,33 @@ var _fa_pending: Dictionary = {}     # sid → {t, foe, pt, tp, ms, re}
 var _fa_next_ms: int = 0
 var form_approach_orders: int = 0    # стендам
 var form_approach_engages: int = 0
+var form_approach_bld: int = 0       # стендам: подходов строем к постройке
+## Постройка: подход строем, если до неё дальше PLAYER_FA_DIST + радиус × это
+const PLAYER_FA_BLD_DIST_K := 2.0
 
 func _fa_decide(sid: int, tgt, cache: Dictionary) -> Variant:
 	if cache.has(sid):
 		return cache[sid]
 	var res: Variant = null
 	cache[sid] = null
-	if tgt == null or not is_instance_valid(tgt) or not (tgt is Unit):
+	if tgt == null or not is_instance_valid(tgt):
 		return null
-	var tu := tgt as Unit
-	if tu.is_dead() or tu.fine_ring_radius() > 0.0:
+	# ── ДАЛЁКАЯ ПОСТРОЙКА ТОЖЕ — ПОДХОДОМ СТРОЕМ (ТЗ 24.11.2026, п. 3, ручка
+	# player_form_approach_bld). ПКМ по пню через брод: все отряды шли в
+	# ATTACKING к зданию, и каждый боец сам вёл обход (зонд nav_loop «8 раз за
+	# 10 с пересчитал обход», 3.7 тыс. петель пути в минуту, просадка FPS до
+	# брода). Коробкой отряд идёт ОДНОЙ дорогой (squad_leg) до точки перед
+	# стеной, атака с замком — по приходу, как у бойца-цели
+	var bld: bool = tgt is Building
+	if bld:
+		if not _OptSys.player_form_approach_bld or (tgt as Building).target_gone():
+			return null
+	elif not (tgt is Unit):
 		return null
+	else:
+		var tu := tgt as Unit
+		if tu.is_dead() or tu.fine_ring_radius() > 0.0:
+			return null
 	if not PLAYER_FA_TYPES.has(GameManager.squad_type(sid)):
 		return null
 	var sq: Variant = GameManager.squads.get(sid)
@@ -2258,12 +2644,15 @@ func _fa_decide(sid: int, tgt, cache: Dictionary) -> Variant:
 	var c: Vector2 = GameManager.squad_centre_xz(sid)
 	if not c.is_finite():
 		return null
-	var tp: Vector3 = tu.global_position
+	var tp: Vector3 = (tgt as Node3D).global_position
 	var d := Vector2(tp.x - c.x, tp.z - c.y)
-	if d.length() <= PLAYER_FA_DIST:
+	var pad: float = _fa_pad(tgt)
+	if d.length() <= PLAYER_FA_DIST + pad * (PLAYER_FA_BLD_DIST_K if bld else 1.0):
 		return null
 	var dir := Vector3(d.x, 0.0, d.y).normalized()
-	res = tp - dir * PLAYER_FA_STANDOFF
+	res = tp - dir * (PLAYER_FA_STANDOFF + pad)
+	if bld:
+		res = GameManager.squad_inside(res, 6.0)
 	res.y = GameManager.get_terrain_height(res.x, res.z)
 	cache[sid] = res
 	return res
@@ -2277,8 +2666,26 @@ func _fa_start(sid: int, men: Array, tgt, pt: Vector3) -> void:
 	course.y = 0.0
 	_issue_box_move(men, pt, course, _box_template(sid, men.size()), false, {})
 	var now: int = Unit.game_ms()
-	_fa_pending[sid] = {"t": tgt, "foe": (tgt as Unit).squad_id, "pt": pt, "tp": tp, "ms": now, "re": now}
+	_fa_pending[sid] = {"t": tgt, "foe": (tgt as Unit).squad_id if tgt is Unit else 0, "pt": pt, "tp": tp,
+		"ms": now, "re": now}
 	form_approach_orders += 1
+	if tgt is Building:
+		form_approach_bld += 1
+
+## Поправка подхода на размер цели: у постройки — радиус кольца (стена, а не
+## центр коробки), у бойца — ноль
+func _fa_pad(tgt) -> float:
+	if tgt is Building:
+		return (tgt as Building).ring_radius()
+	return 0.0
+
+## Цель подхода исчезла: боец пал, постройка снесена (правило 5 — сырая ссылка)
+func _fa_gone(t) -> bool:
+	if not is_instance_valid(t):
+		return true
+	if t is Building:
+		return (t as Building).target_gone()
+	return (t as Unit).is_dead()
 
 func _fa_tick() -> void:
 	var now: int = Unit.game_ms()
@@ -2294,7 +2701,7 @@ func _fa_tick() -> void:
 			continue
 		# Цель пала на подходе — следующий из того же чужого отряда
 		var t = p["t"]
-		if not is_instance_valid(t) or (t as Unit).is_dead():
+		if _fa_gone(t):
 			var foe: int = int(p["foe"])
 			var c0: Vector2 = GameManager.squad_centre_xz(sid)
 			t = null
@@ -2344,10 +2751,14 @@ func _fa_tick() -> void:
 			continue
 		var tp: Vector3 = (t as Node3D).global_position
 		var c: Vector2 = GameManager.squad_centre_xz(sid)
-		var near: bool = c.is_finite() and Vector2(tp.x - c.x, tp.z - c.y).length() <= PLAYER_FA_ENGAGE
+		var near: bool = c.is_finite() and Vector2(tp.x - c.x, tp.z - c.y).length() <= PLAYER_FA_ENGAGE + _fa_pad(t)
 		var arrived: bool = now - int(p["ms"]) > 1000 and idle * 2 >= men.size()
-		if near or arrived or engaged or GameManager.squad_hit_recently(sid) \
-				or now - int(p["ms"]) > PLAYER_FA_MAX_MS:
+		# Срок подхода — для ПОДВИЖНОЙ цели (уходит — догоняем сами). Постройка
+		# стоит: срок на далёкий марш (пень через брод, 150-200 м — минута хода)
+		# обрывал подход на 30-й секунде, и отряд доходил поодиночке, каждый
+		# своим обходом — ровно то, от чего подход строем заведён
+		var late: bool = not (t is Building and _OptSys.fa_bld_no_deadline) and now - int(p["ms"]) > PLAYER_FA_MAX_MS
+		if near or arrived or engaged or GameManager.squad_hit_recently(sid) or late:
 			_fa_pending.erase(sid)
 			form_approach_engages += 1
 			for u2 in men:
@@ -2462,7 +2873,28 @@ func _handle_single_click(screen_pos: Vector2, additive: bool) -> void:
 		if not selected_units.is_empty():
 			call_deferred("_deselect_click_sfx")
 		_clear_selection()
-	var pick := _pick_at(screen_pos, Constants.LAYER_UNITS | Constants.LAYER_BUILDINGS)
+	var fig_mode: int = 1 if (_OptSys.lmb_pick_strict and _OptSys.lmb_pick_figure) else 0
+	var pick := _pick_at(screen_pos, Constants.LAYER_UNITS | Constants.LAYER_BUILDINGS, fig_mode)
+	# Под курсором чужой, а фигура своего тоже накрыта — выбираем своего:
+	# ЛКМ прежде всего выделяет, карточка врага — когда своих под курсором нет
+	if fig_mode > 0 and pick["target"] is Unit and (pick["target"] as Unit).faction != ctl_fac:
+		var own_pick := _pick_at(screen_pos, Constants.LAYER_UNITS, 2)
+		if own_pick["target"] is Unit:
+			pick["target"] = own_pick["target"]
+	# ── ЛКМ МИМО ФИГУРЫ — ЭТО ЗЕМЛЯ (ТЗ 25.11.2026, вечер, п. 2; ручка
+	# lmb_pick_strict) ── _pick_at отдаёт БЛИЖАЙШЕГО бойца из круга сбора
+	# кандидатов (5.3-7.5 м: запас под тролля), даже если курсор мимо его
+	# круга клика: счёт промаха лежал в pick["score"], и ЛКМ его не читал —
+	# клик по траве в 2-5 м от всадника выбирал отряд. Промах больше
+	# LMB_MISS_MAX — под курсором никого
+	# Круг клика к тому же раздут поправкой ракурса во ВСЕ стороны (до 2.5 м
+	# при пологой камере), хотя фигура от неё вытянута только вглубь кадра:
+	# сбоку от бойца он накрывал 1-2 м пустой травы. ЛКМ сверяет курсор с
+	# рамкой фигуры: вбок — полуширина, вглубь — рост × наклон (_lmb_on_figure)
+	if _OptSys.lmb_pick_strict and pick["target"] is Unit \
+			and not _lmb_on_figure(pick["target"] as Unit, screen_pos, pick["position"]):
+		pick["target"] = null
+		lmb_miss_drops += 1
 	# Знамя над отрядом сильнее бойца под ним (ТЗ 31.10.2026): клик по
 	# полотнищу выбирает его отряд — как клик по его бойцу
 	var by_banner: Unit = banner_unit_at(screen_pos)
@@ -2547,10 +2979,36 @@ func _handle_single_click(screen_pos: Vector2, additive: bool) -> void:
 			if pen_s != null and not pen_s.is_in_group("construction_sites"):
 				_select(pen_s)
 				_click_ack(pen_s)
+	# ── ЛКМ ПО РЕСУРСУ — КАРТОЧКА РЕСУРСА (ТЗ 23.11.2026, п. 2) ──────────────
+	# Под курсором ни бойца, ни здания, ни овцы, выделение пусто: дерево /
+	# кусок руды (тело на слое ресурсов) или промах в просвет кучи (тот же
+	# эллипс, что у приказа добычи, _ore_in_cluster_zone). Открывается ПОСЛЕ
+	# on_selection_changed — show_selection карточку закрывает
+	var res_hit: ResourceNode = null
+	if pick["target"] == null and sheep_hit == null and selected_units.is_empty():
+		res_hit = resource_at_click(screen_pos, pick["position"])
 	# Досюда доходит только клик, который разведкой НЕ стал (на чужой ветке
 	# стоит return): значит открытую карточку пора закрыть
 	clear_recon()
 	GameManager.on_selection_changed(selected_units)
+	if res_hit != null:
+		var hd = GameManager.main.hud if GameManager.main != null else null
+		if hd != null and is_instance_valid(hd) and hd.has_method("show_resource_info"):
+			hd.show_resource_info(res_hit)
+			res_info_clicks += 1
+
+## Сколько раз ЛКМ открыл карточку ресурса — стендам
+var res_info_clicks: int = 0
+
+## Ресурс под ЛКМ: тело ресурса на слое ресурсов, иначе — куча по эллипсу
+func resource_at_click(screen_pos: Vector2, ground) -> ResourceNode:
+	var raw = _pick_at(screen_pos, Constants.LAYER_RESOURCES)["target"]
+	if raw != null and is_instance_valid(raw) and raw is ResourceNode \
+			and (raw as ResourceNode).is_gatherable():
+		return raw as ResourceNode
+	if ground is Vector3 and (ground as Vector3).is_finite():
+		return _ore_in_cluster_zone(ground as Vector3)
+	return null
 
 # Двойной клик: выделить ВСЕ ОТРЯДЫ этого типа, видимые сейчас на экране
 func _select_same_type_on_screen(sample: Unit) -> void:
@@ -2605,38 +3063,115 @@ func _handle_box_select(a: Vector2, b: Vector2, additive: bool) -> void:
 	# _press_over_ui в _unhandled_input: та защита знает, где было НАЖАТИЕ, а эта
 	# работает от самих координат и потому верна при любом способе вызова
 	# (в том числе из стендов). Дублирование дешёвое — два сравнения на клик
-	if _over_ui(a) or _over_ui(b):
+	# ── РАМКА ОТ ПОЛЯ ДО ПАНЕЛИ — РАМКА (ТЗ 27.11.2026, ручка box_select_figure) ──
+	# Отпускание над панелью раньше гасило жест целиком: отряд у нижнего края
+	# экрана рамкой не обводился вовсе (панель отряда — прямо под ним). Теперь
+	# начало на панели — по-прежнему не жест мира, а конец на панели выбирает
+	# то, что в рамке; пустая рамка с концом на панели выделение НЕ снимает
+	var fig: bool = _OptSys.box_select_figure
+	var end_ui: bool = _over_ui(b)
+	if _over_ui(a) or (end_ui and not fig):
 		return
 	_purge_invalid()
-	if not additive:
-		_clear_selection()
 	var rect := Rect2(Vector2(min(a.x, b.x), min(a.y, b.y)), Vector2(abs(a.x - b.x), abs(a.y - b.y)))
-	var touched: Array = []      # id уже развёрнутых отрядов
 	if free_control and not additive:
 		_free_switch(_box_faction(rect))
+	# ── В РАМКЕ — ФИГУРА, А НЕ ТОЧКА У СТУПНЕЙ ──────────────────────────────
+	# Боец считался пойманным, только если в рамку попали его СТУПНИ: рамка по
+	# туловищам/головам заднего ряда и небольшая рамка «по бойцу» не ловили
+	# никого. Теперь рамка сверяется с прямоугольником фигуры (ступни → грудь)
+	var up_px := Vector2.ZERO
+	var half_w: float = 0.0
+	var px_m: float = 0.0
+	if fig:
+		var c0: Vector3 = camera.project_position(get_viewport().get_visible_rect().size * 0.5, 30.0)
+		var s0: Vector2 = camera.unproject_position(c0)
+		up_px = camera.unproject_position(c0 + Vector3.UP) - s0
+		px_m = (camera.unproject_position(c0 + camera.global_transform.basis.x) - s0).length()
+		half_w = px_m * BOX_FIG_HALF_W
+	# ── ФИГУРА — СВОЕГО РАЗМЕРА И ТАМ, ГДЕ НАРИСОВАНА (ТЗ 01.12.2026, вечер,
+	# ручка box_select_body) ── Рамка фигуры была одна на всех: полуширина
+	# пехотинца 0.25 м, рост 1.2 (конница 1.6). Всадник (~2 × 2 м) и катапульта
+	# (2.1 × 2.1 м) ловились лишь узкой полосой по середине рисунка: рамка,
+	# прошедшая по их боку или голове коня, отряд не брала. Теперь у крупного
+	# бойца (pick_body_h > 0) рост и ширина — свои; и сверяется ещё и
+	# НАРИСОВАННАЯ точка (draw_position) — на ходу рисунок отстаёт от логики
+	var body: bool = fig and _OptSys.box_select_body
+	# Нарисованную точку (переход в ядро на бойца) спрашиваем только у тех, чья
+	# логическая фигура рядом с рамкой: отставание рисунка — доли метра
+	var near: Rect2 = rect.grow(px_m * 2.5 + up_px.length() * 2.5) if body else rect
+	var caught: Array = []
+	var touched: Dictionary = {}      # id уже развёрнутых отрядов
 	for unit in get_tree().get_nodes_in_group(Constants.unit_group(ctl_fac)):
 		if not is_instance_valid(unit):
 			continue
-		if camera.is_position_behind(unit.global_position):
-			continue
-		var screen_pos := camera.unproject_position(unit.global_position)
-		if not rect.has_point(screen_pos):
+		var up3: Vector3 = unit.global_position
+		if camera.is_position_behind(up3):
 			continue
 		var sid: int = (unit as Unit).squad_id
+		if sid > 0 and touched.has(sid):
+			continue     # отряд уже целиком в выделении
+		var screen_pos := camera.unproject_position(up3)
+		if fig:
+			var un := unit as Unit
+			var fh: float = BOX_FIG_H_CAV if un.is_cavalry() else BOX_FIG_H
+			var hw: float = half_w
+			if body:
+				var bh: float = un.pick_body_h()
+				if bh > 0.0:
+					fh = maxf(fh, bh * BOX_BIG_H_MULT)
+					hw = maxf(hw, px_m * (un.pick_radius() + BOX_BIG_W_PAD))
+			var hit: bool = rect.intersects(_box_fig_rect(screen_pos, up_px * fh, hw), true)
+			if not hit and body and near.has_point(screen_pos):
+				var dp: Vector3 = un.draw_position()
+				if dp.distance_squared_to(up3) > 1e-4 and not camera.is_position_behind(dp):
+					hit = rect.intersects(_box_fig_rect(camera.unproject_position(dp), up_px * fh, hw), true)
+			if not hit:
+				continue
+		elif not rect.has_point(screen_pos):
+			continue
 		if sid > 0:
-			if sid in touched:
-				continue     # отряд уже целиком в выделении
-			touched.append(sid)
+			touched[sid] = true
+		caught.append(unit)
+	if fig and caught.is_empty():
+		# Небрежный клик: мышь уехала дальше DRAG_THRESHOLD, рамка крошечная и
+		# пустая — разбираем как клик в точке НАЖАТИЯ (туда игрок и целился)
+		if maxf(rect.size.x, rect.size.y) <= BOX_CLICK_MAX and not end_ui:
+			box_as_click += 1
+			_handle_single_click(a, additive)
+			return
+		if end_ui:
+			return
+	if not additive:
+		_clear_selection()
+	for unit in caught:
 		_select(unit)
 	GameManager.on_selection_changed(selected_units)
+
+## Экранный прямоугольник фигуры: от ступней (feet) на up по росту, ± hw
+func _box_fig_rect(feet: Vector2, up: Vector2, hw: float) -> Rect2:
+	var top: Vector2 = feet + up
+	return Rect2(Vector2(minf(feet.x, top.x) - hw, minf(feet.y, top.y)),
+		Vector2(absf(top.x - feet.x) + hw * 2.0, absf(top.y - feet.y)))
 
 func _purge_invalid() -> void:
 	selected_units = selected_units.filter(func(u): return is_instance_valid(u))
 	_sel_rebuild()
 
+## Версия выделения: растёт при любой правке selected_units (память
+## selected_squad_ids, ручка click_sel_memo)
+var _sel_ver: int = 0
+var _ssi_ver: int = -1
+var _ssi_frame: int = -1
+var _ssi_ids: Array = []
+var _ssi_n: int = -1
+var _ssi_a = null
+var _ssi_b = null
+
 ## Пересобрать словарь членства по массиву. Зовётся везде, где массив меняют
 ## не добавлением одного узла
 func _sel_rebuild() -> void:
+	_sel_ver += 1
 	_sel_set.clear()
 	for u in selected_units:
 		_sel_set[u] = true
@@ -2655,6 +3190,10 @@ func _select(node) -> void:
 		return
 	if not (node is Unit):
 		_select_one(node)
+		return
+	# Боец уже в выделении — его отряд уже развёрнут (ТЗ 28.11.2026: «выделить
+	# всё» на 1300 бойцах разворачивало каждый отряд по 30 раз — 100 мс кадра)
+	if _sel_set.has(node):
 		return
 	for m in GameManager.squad_of(node):
 		_select_one(m)
@@ -2675,8 +3214,33 @@ func _select_one(node) -> void:
 		return
 	selected_units.append(node)
 	_sel_set[node] = true
+	_sel_ver += 1
+	# Кольцо — пачкой при сдаче выделения (sel_decal_batch, ТЗ 30.11.2026)
+	if _OptSys.sel_decal_batch and node is Unit:
+		var un := node as Unit
+		if not un._selected:
+			un._selected = true
+			_dec_add.append(un)
+		return
 	if node.has_method("set_selected"):
 		node.set_selected(true)
+
+## ── КОЛЬЦА ВЫДЕЛЕНИЯ ПАЧКОЙ (ТЗ 30.11.2026, ручка sel_decal_batch) ───────────
+## Поштучная постановка кольца — переход в ядро на бойца (~10 мкс): 1200 бойцов
+## = 13-16 мс на клик, на Tab вдвое (снять + поставить). Признак выделения
+## ставится сразу, кольца — одним переходом: в GameManager.on_selection_changed
+## (до панели) и страховкой в _process. Снятый до сдачи боец пропускается
+var _dec_add: Array = []
+func flush_sel_decals() -> void:
+	if _dec_add.is_empty():
+		return
+	var list: Array = []
+	for u in _dec_add:
+		if is_instance_valid(u) and (u as Unit)._selected and not (u as Unit).is_dead():
+			list.append(u)
+	_dec_add.clear()
+	if not list.is_empty() and GameManager.main != null:
+		GameManager.sel_decals.register_many(list, GameManager.main.world_root())
 
 ## ── ВЫЧЕРКНУТЬ БОЙЦА ИЗ ВЫДЕЛЕНИЯ ───────────────────────────────────────────
 ## Зовёт GameManager.forget_on_map, когда боец уходит с карты ЖИВЫМ (гарнизон).
@@ -2691,6 +3255,7 @@ func forget_unit(node: Node) -> void:
 		return
 	selected_units.erase(node)
 	_sel_set.erase(node)
+	_sel_ver += 1
 	# ПАЧКОЙ, А НЕ НА КАЖДОГО (ТЗ 12.10.2026, мерцание подсказок): отряд входит
 	# в замок по одному бойцу за кадр, и панель пересобиралась каждый кадр —
 	# кнопка под курсором умирала вместе с подсказкой. Одна пересборка на
@@ -2746,13 +3311,30 @@ func _order_marker(kind: int) -> void:
 	fm.squads_order(selected_squad_ids(), kind)
 
 func selected_squad_ids() -> Array:
+	# Раз на кадр и версию выделения (click_sel_memo): клик [A] армией спрашивал
+	# список 3-4 раза, каждый — обход всех выделенных бойцов (0.85 мс на 1470)
+	var memo: bool = _OptSys.click_sel_memo
+	var fr: int = Engine.get_process_frames()
+	var n_sel: int = selected_units.size()
+	# Стенды правят selected_units напрямую, мимо версии: сверяем ещё размер и края
+	if memo and _ssi_ver == _sel_ver and _ssi_frame == fr and _ssi_n == n_sel 			and (n_sel == 0 or (is_same(_ssi_a, selected_units[0]) and is_same(_ssi_b, selected_units[n_sel - 1]))):
+		return _ssi_ids.duplicate()
 	var ids: Array = []
+	var seen: Dictionary = {}
 	for u in selected_units:
 		if not is_instance_valid(u) or not (u is Unit):
 			continue
 		var sid: int = (u as Unit).squad_id
-		if sid > 0 and not (sid in ids):
+		if sid > 0 and not seen.has(sid):
+			seen[sid] = true
 			ids.append(sid)
+	if memo:
+		_ssi_ver = _sel_ver
+		_ssi_frame = fr
+		_ssi_n = n_sel
+		_ssi_a = selected_units[0] if n_sel > 0 else null
+		_ssi_b = selected_units[n_sel - 1] if n_sel > 0 else null
+		_ssi_ids = ids.duplicate()
 	return ids
 
 ## ── ПОПОЛНЕНИЕ ВЫДЕЛЕННОГО ОТРЯДА ВХОДИТ В ВЫДЕЛЕНИЕ (ТЗ 05.11.2026, п. 3) ──
@@ -2843,10 +3425,22 @@ func banner_unit_at(screen_pos: Vector2) -> Unit:
 		var r: Vector2 = camera.unproject_position(c + right * qm.size.x * 0.5)
 		var y0: float = minf(top.y, bot.y)
 		var y1: float = y0 + absf(bot.y - top.y) * BANNER_CLOTH_FRAC
-		if screen_pos.x < minf(l.x, r.x) or screen_pos.x > maxf(l.x, r.x) \
+		var bx0: float = minf(l.x, r.x)
+		var bx1: float = maxf(l.x, r.x)
+		if _OptSys.banner_click_cloth:
+			# Только полотнище (SquadBanner.cloth_rect), а не верх квада во всю ширину
+			var cr: Variant = (b as Node).get("cloth_rect")
+			if cr is Rect2:
+				var qh: float = absf(bot.y - top.y)
+				var qw: float = bx1 - bx0
+				y1 = y0 + qh * (cr as Rect2).end.y
+				y0 = y0 + qh * (cr as Rect2).position.y
+				bx1 = bx0 + qw * (cr as Rect2).end.x
+				bx0 = bx0 + qw * (cr as Rect2).position.x
+		if screen_pos.x < bx0 or screen_pos.x > bx1 \
 				or screen_pos.y < y0 or screen_pos.y > y1:
 			continue
-		var d: float = screen_pos.distance_squared_to(Vector2((l.x + r.x) * 0.5, (y0 + y1) * 0.5))
+		var d: float = screen_pos.distance_squared_to(Vector2((bx0 + bx1) * 0.5, (y0 + y1) * 0.5))
 		if d >= best_d:
 			continue
 		# Состав — напрямую из словаря (squad_members() распускает пустой отряд)
@@ -2988,11 +3582,28 @@ func _deselect_click_sfx() -> void:
 func _clear_selection() -> void:
 	# Овцы снимаются вместе с бойцами (ТЗ 19.09.2026, блок 2)
 	_clear_sheep_selection()
+	if _OptSys.sel_decal_batch:
+		var drop: Array = []
+		for u in selected_units:
+			if not is_instance_valid(u):
+				continue
+			if u is Unit:
+				if (u as Unit)._selected:
+					(u as Unit)._selected = false
+					drop.append(u)
+			elif u.has_method("set_selected"):
+				u.set_selected(false)
+		GameManager.sel_decals.unregister_many(drop)
+		selected_units.clear()
+		_sel_set.clear()
+		_sel_ver += 1
+		return
 	for u in selected_units:
 		if is_instance_valid(u) and u.has_method("set_selected"):
 			u.set_selected(false)
 	selected_units.clear()
 	_sel_set.clear()
+	_sel_ver += 1
 
 ## ВЫДЕЛИТЬ СПИСОК ПРОГРАММНО (стенды, голос): как рамка — бойцы разворачиваются
 ## на отряды, звук выделения не звучит (событие игры, а не клик)
@@ -3143,6 +3754,8 @@ func _selected_squad_ids() -> Array:
 ## противника, с которого этому отряду начинать. Пустой словарь — распределять
 ## нечего, приказ идёт как обычно
 var cav_fist_clicks: int = 0
+## Кликов по цели без раскладки по фронту (click_target_all) — стендам
+var click_target_all_n: int = 0
 
 ## Выделены только всадники (по роду отряда; рабочих и пехоты нет)
 func _all_cavalry_selected() -> bool:
@@ -3373,8 +3986,13 @@ func hover_cursor_kind(screen_pos: Vector2) -> int:
 		# Над фигурой своего рабочего — тоже палец (ТЗ 18.11.2026)
 		if _OptSys.pen_worker_split and _worker_under(screen_pos) != null:
 			return _CursorArt.FINGER
+		var t0 = _pick_at(screen_pos, order_pick_mask())["target"]
+		# ТЗ 24.11.2026, п. 7 (ручка bld_finger_all): над ЛЮБЫМ зданием без
+		# выделения — палец (клик откроет его панель), стрелы над башней нет
+		if _OptSys.bld_finger_all:
+			return _CursorArt.FINGER if hover_building(screen_pos) != null else _CursorArt.NONE
 		# Своя башня с баллистой — стрела (ТЗ 05.11.2026, второе письмо, п. 8)
-		if _ballista_tower(_pick_at(screen_pos, order_pick_mask())["target"]):
+		if _ballista_tower(t0):
 			return _CursorArt.ARROW
 		return _CursorArt.NONE
 	var pick := _pick_at(screen_pos, order_pick_mask())
@@ -3399,8 +4017,9 @@ func hover_cursor_kind(screen_pos: Vector2) -> int:
 			# которое их примет; пехоте и рабочим над своим замком — палец
 			if _selection_has_type("archer"):
 				return _CursorArt.DOOR if _selection_fits(t as Castle) else _CursorArt.FORBID
-			# Башня с баллистой — стрела, кроме рабочих (у них ремонт и палец)
-			if not has_worker and _ballista_tower(t):
+			# Башня с баллистой — стрела, кроме рабочих (у них ремонт и палец);
+			# с ручкой bld_finger_all (ТЗ 24.11.2026) — палец, как у всех зданий
+			if not has_worker and not _OptSys.bld_finger_all and _ballista_tower(t):
 				return _CursorArt.ARROW
 			# Пехота и рабочие над любым своим укреплением (замок, бараки,
 			# башня) — палец; молоток раненой постройке ставит ветка ниже
@@ -3531,7 +4150,16 @@ func _pen_instead_of_worker(target, screen_pos: Vector2) -> Building:
 
 ## Подтверждение клика: ферма моргает белым и щёлкает, рабочий коротко моргает
 func _click_ack(node) -> void:
-	if not _OptSys.pen_worker_split or node == null or not is_instance_valid(node):
+	if node == null or not is_instance_valid(node):
+		return
+	# ТЗ 24.11.2026, п. 7 (ручка bld_finger_all): клик по ЛЮБОМУ зданию — то же
+	# мигание и щелчок, что у овцефермы
+	if _OptSys.bld_finger_all and node is Building and not (node as Building).is_dead():
+		(node as Building).flash_accept()
+		AudioManager.play_ui("click_base")
+		click_acks += 1
+		return
+	if not _OptSys.pen_worker_split:
 		return
 	if node is Building and (node as Building).has_method("accept_sheep"):
 		(node as Building).flash_accept()
@@ -3551,6 +4179,24 @@ func _worker_under(screen_pos: Vector2) -> Worker:
 
 ## Построенная своя овцеферма под курсором (по самой ферме или по её овце);
 ## null — нет или ручка pen_hover снята. Один разбор клика на опрос курсора
+## Здание под курсором (любой стороны, не руина и не мёртвое) — палец и
+## мягкая подсветка без выделения (ТЗ 24.11.2026, п. 7, bld_finger_all)
+func hover_building(screen_pos: Vector2) -> Building:
+	if camera == null or _over_ui(screen_pos):
+		return null
+	var pk := _pick_at(screen_pos, Constants.LAYER_BUILDINGS)
+	var t = pk["target"]
+	if t == null or not is_instance_valid(t) or not (t is Building):
+		t = _own_pen_for(null, pk["position"]) if _OptSys.pen_hover else null
+		if t == null:
+			return null
+	var b := t as Building
+	if b.is_dead() or b.is_in_group("ruins"):
+		return null
+	if _OptSys.pen_worker_split and _worker_under(screen_pos) != null:
+		return null
+	return b
+
 func hover_pen(screen_pos: Vector2) -> Building:
 	if not _OptSys.pen_hover or camera == null or _over_ui(screen_pos):
 		return null
@@ -3576,7 +4222,52 @@ func resource_under_cursor(screen_pos: Vector2) -> ResourceNode:
 	_purge_invalid()
 	if selected_units.is_empty() or not selection_has_worker():
 		return null
-	return gather_target_from_pick(_pick_at(screen_pos, order_pick_mask()))
+	var pk := _pick_at(screen_pos, order_pick_mask())
+	var rn := gather_target_from_pick(pk)
+	if rn == null and pk["target"] == null:
+		rn = tree_sprite_under(screen_pos, pk["position"])
+	return rn
+
+## ── ДЕРЕВО ПО ВСЕМУ РИСУНКУ (ТЗ 28.11.2026, п. 3; ручка tree_pick_sprite) ──
+## Кликбокс дерева — комель (см. ResourceNode._build_visual): по кроне луч
+## уходил в землю за деревом, и рабочего надо было выцеливать в пенёк. Если
+## под курсором грунт, а выделен рабочий — ищем дерево, чей РИСУНОК накрывает
+## курсор (прямоугольник кадра на экране: высота TREE_HEIGHT × масштаб, с
+## растяжкой наклона; ширина — доля высоты TREE_PICK_HALF_W). Из нескольких —
+## переднее (комель ниже на экране). Здания, бойцы и руда решаются раньше
+const TREE_PICK_HALF_W := 0.24
+const TREE_PICK_REACH := 11.0
+func tree_sprite_under(screen_pos: Vector2, ground) -> ResourceNode:
+	if not _OptSys.tree_pick_sprite or camera == null or not (ground is Vector3):
+		return null
+	var g: Vector3 = ground
+	if not g.is_finite():
+		return null
+	var best: ResourceNode = null
+	var best_y := -INF
+	var r2: float = TREE_PICK_REACH * TREE_PICK_REACH
+	var right: Vector3 = camera.global_transform.basis.x
+	for n in GameManager.nodes_in_group_cached("resource_nodes"):
+		var rn := n as ResourceNode
+		if rn == null or rn.resource_type != Constants.RESOURCE_WOOD:
+			continue
+		var bp: Vector3 = rn.global_position
+		var dx: float = bp.x - g.x
+		var dz: float = bp.z - g.z
+		if dx * dx + dz * dz > r2 or not rn.is_gatherable():
+			continue
+		var h: float = ResourceNode.TREE_HEIGHT * rn.tree_scale * _BBPick.V_STRETCH
+		var sb: Vector2 = camera.unproject_position(bp)
+		var st: Vector2 = camera.unproject_position(bp + Vector3(0.0, h, 0.0))
+		if screen_pos.y > sb.y or screen_pos.y < st.y:
+			continue
+		var hw: float = absf(camera.unproject_position(bp + right * (h * TREE_PICK_HALF_W)).x - sb.x)
+		if absf(screen_pos.x - sb.x) > hw:
+			continue
+		if sb.y > best_y:
+			best_y = sb.y
+			best = rn
+	return best
 
 ## Приказ ушёл выделению — пачка рабочих по Tab снимает выбранного (HUD.wpack_order_given)
 func _wpack_note() -> void:
@@ -3584,7 +4275,41 @@ func _wpack_note() -> void:
 	if h != null and is_instance_valid(h) and h.has_method("wpack_order_given"):
 		h.wpack_order_given()
 
+## ── ПРИКАЗ АТАКИ ПО ОРДЕ ПОД ПЕРЕМИРИЕМ — СНАЧАЛА ВОПРОС (ТЗ 25.11.2026,
+## вечер, п. 5; ручка truce_war_confirm) ── true — приказ отложен до ответа.
+## «Да» — война объявлена, приказ повторяется по той же цели; «Нет» — приказа
+## нет. Стенд, подставивший цель через qa_pick_override, окна не получает
+## (qa_truce_gate = true — получает)
+var truce_war_asks: int = 0
+var qa_truce_gate: bool = false
+func _truce_war_gate(target, screen_pos: Vector2, run: bool) -> bool:
+	if not _OptSys.truce_war_confirm or GameManager.goblin_war_declared or ctl_fac != Constants.FACTION_PLAYER:
+		return false
+	if target == null or not is_instance_valid(target) or not (target is Unit or target is Building):
+		return false
+	if int(target.get("faction")) != Constants.FACTION_GOBLIN or not GameManager.truce_active():
+		return false
+	if not selection_can_attack():
+		return false
+	if qa_pick_override != null and not qa_truce_gate:
+		return false
+	var hd = GameManager.main.hud if GameManager.main != null else null
+	if hd == null or not is_instance_valid(hd) or not hd.has_method("ask_truce_war"):
+		return false
+	truce_war_asks += 1
+	var tg = target
+	hd.ask_truce_war(func():
+		GameManager.goblin_war_declared = true
+		if tg != null and is_instance_valid(tg):
+			var keep = qa_pick_override
+			qa_pick_override = tg
+			_handle_right_click(screen_pos, run)
+			qa_pick_override = keep)
+	return true
+
 func _handle_right_click(screen_pos: Vector2, run: bool = false) -> void:
+	if not _over_ui(screen_pos):
+		drop_castle_bound()
 	# ПКМ по панели — тоже не приказ миру (см. _over_ui): иначе правый клик по
 	# ячейке очереди, снимающий заказ, заодно гнал бы выделенный отряд в точку
 	# «под панелью», куда игрок вообще не показывал
@@ -3664,6 +4389,8 @@ func _handle_right_click(screen_pos: Vector2, run: bool = false) -> void:
 		var zone := _enemy_in_squad_zone(pos)
 		if zone != null and selection_can_attack():
 			target = zone
+	if _truce_war_gate(target, screen_pos, run):
+		return
 
 	# ПКМ ОТРЯДОМ ПО СВОЕМУ ЗАМКУ — завести отряд в гарнизон: там его лечат
 	# и доукомплектовывают. Рабочих это не касается — им замок нужен как склад.
@@ -3798,6 +4525,8 @@ func _handle_right_click(screen_pos: Vector2, run: bool = false) -> void:
 	# отработал и не перебивается — см. gather_target_from_pick
 	if target == null and selection_has_worker():
 		var ore := _ore_in_cluster_zone(pos)
+		if ore == null:
+			ore = tree_sprite_under(screen_pos, pos)
 		if ore != null:
 			target = ore
 
@@ -3807,6 +4536,10 @@ func _handle_right_click(screen_pos: Vector2, run: bool = false) -> void:
 	if target is Building and target.faction == Constants.FACTION_NEUTRAL:
 		target = null
 	var is_attack_cmd: bool = target != null and (target is Unit or target is Building) and target.faction != ctl_fac
+	# Приказ в недостижимое место — «Huh?» (пакет 27.11.2026): приказ при этом
+	# уходит как прежде (к ближней проходимой точке)
+	if not is_gather_cmd and not is_attack_cmd:
+		_huh_if_unreachable(pos)
 
 	if is_gather_cmd or is_attack_cmd:
 		# ═══════════════════════════════════════════════════════════════════════
@@ -3839,6 +4572,16 @@ func _handle_right_click(screen_pos: Vector2, run: bool = false) -> void:
 			if _OptSys.cav_fist_click and not front.is_empty() and _all_cavalry_selected():
 				front.clear()
 				cav_fist_clicks += 1
+			# ── КЛИК ПО ЦЕЛИ — ВСЕ НА НЕЁ (ТЗ 22.11.2026, день, п. 3, ручка
+			# click_target_all) ── «выбрал отряды и кликнул цель — все выбранные
+			# ринулись по клику, не разбирая соседей вразнобой». Раскладка по
+			# ширине чужого фронта разводила наши отряды на соседние чужие
+			# отряды — для всех родов, не только для конницы (cav_fist_click).
+			# Цель общая; по моделям её разбирает squad_pick_member. Кольцо у
+			# постройки и разлив у туши (место, а не цель) — ниже, как были
+			if _OptSys.click_target_all and not front.is_empty() and target is Unit:
+				front.clear()
+				click_target_all_n += 1
 			# ── ЗДАНИЕ ОБЛЕПЛЯЕТСЯ СЕКТОРАМИ, А НЕ ТАРАНИТСЯ В ОДНУ ТОЧКУ ──
 			# Раскладка по фронту (frontline_targets) делит ЧУЖИЕ ОТРЯДЫ, а у
 			# постройки отряда нет — она не срабатывала вовсе, и все отряды шли
@@ -3902,6 +4645,9 @@ func _handle_right_click(screen_pos: Vector2, run: bool = false) -> void:
 				# lock = true — приказ игрока, держится до истребления цели.
 				# Далёкая цель у пешего отряда — сперва подход строем
 				# (ТЗ 15.11.2026, ручка player_form_approach, _fa_decide)
+				# Новый приказ игрока — отложенные прежние устарели (order_gen_split)
+				if u is Unit:
+					(u as Unit).note_player_order()
 				var fa_pt: Variant = _fa_decide(sid, mine_t, fa_dec) \
 					if sid > 0 and _OptSys.player_form_approach and not run else null
 				if fa_pt != null:
@@ -3928,6 +4674,11 @@ func _handle_right_click(screen_pos: Vector2, run: bool = false) -> void:
 			var fn_o := func(m: Array) -> void:
 				# Цель могла пасть, пока отряд ждал в очереди (правило 5 — сырая ссылка)
 				if not is_instance_valid(t_o):
+					return
+				if _OptSys.order_batch_split and _ob_running:
+					_ob_each(int(sid_o), m, func(xa, _ia: int) -> void:
+						if is_instance_valid(t_o):
+							xa.command_attack(t_o, true, true, true))
 					return
 				for x in m:
 					x.command_attack(t_o, true, true, true)
@@ -4250,6 +5001,8 @@ func _consume_attack_move_click(screen_pos: Vector2) -> bool:
 	set_attack_move_armed(false)
 	_am_click_ms = Time.get_ticks_msec()
 	_am_click_pos = screen_pos
+	if not _over_ui(screen_pos):
+		drop_castle_bound()
 	if _over_ui(screen_pos):
 		return true          # промах по панели: режим снят, приказа нет
 	_purge_invalid()
@@ -4286,9 +5039,15 @@ func _consume_attack_move_click(screen_pos: Vector2) -> bool:
 	var pos: Vector3 = hit["position"]
 	pos.y = 0.0
 	if _squad_cmd().attack_move(self, pos, false) > 0:
-		_flash_attack_move(pos)
-		_flash_destination(selected_units, pos, false)
-		_order_marker(4)
+		if _OptSys.click_feedback_defer:
+			# Контуры, места и значок — следующим кадром (_process_timed): в
+			# обработчике ввода остаются только разметка и регистрация [A]
+			AudioManager.play_ui("click_base")
+			_fb_wait = [pos, _sel_ver]
+		else:
+			_flash_attack_move(pos)
+			_flash_destination(selected_units, pos, false)
+			_order_marker(4)
 	return true
 
 ## Точка [A] по постройке: центр группы встаёт так, чтобы её ПЕРЕДНИЙ край
@@ -4337,10 +5096,28 @@ func _am_goal_dest(b: Building) -> Vector3:
 var _am_flash_sids: Array = []
 var _am_flash_pos: Vector3 = Vector3.ZERO
 
-func _flash_attack_move(pos: Vector3) -> void:
+## Отложенная обратная связь клика [A] (click_feedback_defer): [точка, версия
+## выделения]. Выделение сменилось до кадра — рисовать нечего
+var _fb_wait: Array = []
+func _fb_flush() -> void:
+	var fw: Array = _fb_wait
+	_fb_wait = []
+	if int(fw[1]) != _sel_ver:
+		return
+	if selected_units.is_empty():
+		return
+	var pos: Vector3 = fw[0]
+	_flash_attack_move(pos, false)
+	# Места отрядов, ждущих раздачи, рисует очередь (flash_after_queue)
+	if _flash_wait.is_empty():
+		_flash_destination(selected_units.filter(func(x): return is_instance_valid(x)), pos, false)
+	_order_marker(4)
+
+func _flash_attack_move(pos: Vector3, click_snd: bool = true) -> void:
 	# Звук — базовый щелчок клика, а не «клинки»; маркер — контур разметки
 	# КАЖДОГО отряда и красные сабли в точке клика (письмо 17.11.2026)
-	AudioManager.play_ui("click_base")
+	if click_snd:
+		AudioManager.play_ui("click_base")
 	if _fp == null or camera == null:
 		return
 	_am_flash_pos = pos
@@ -4408,6 +5185,7 @@ var _rmb_am: bool = false
 ## то есть строй собирается там, где его нарисовали
 func attack_move_line(line_start: Vector3, line_end: Vector3) -> int:
 	_purge_invalid()
+	drop_castle_bound()
 	if selected_units.is_empty():
 		return 0
 	_squad_cmd().prepare_attack_move(self)
@@ -4434,9 +5212,11 @@ func march_selection_to(center: Vector3, run: bool = false) -> void:
 ## ушёл хоть одному отряду. Режим [A] снимается здесь же, как и кликом по полю
 func order_at_world(pos: Vector3, attack_move: bool) -> bool:
 	_purge_invalid()
+	drop_castle_bound()
 	if selected_units.is_empty():
 		return false
 	pos.y = 0.0
+	_huh_if_unreachable(pos)
 	if attack_move or attack_move_armed:
 		set_attack_move_armed(false)
 		if _squad_cmd().attack_move(self, pos, false) > 0:
@@ -4957,12 +5737,17 @@ func _ob_hold(men: Array, fn: Callable) -> bool:
 	if f != _ob_frame:
 		_ob_frame = f
 		_ob_spent = 0
-	if _order_q.is_empty() and float(_ob_spent) < _OptSys.order_batch_ms * 1000.0:
+	if _order_q.is_empty() and float(_ob_spent) < _ob_lim():
+		# Малый клик (меньше order_batch_min_men бойцов) раздаётся сразу и
+		# целиком, как до order_batch_split: приказ одному отряду не режется
+		# на два кадра (qa_squad 5 читает move_target в кадре клика)
+		_ob_nosplit = selected_units.size() < _OptSys.order_batch_min_men
 		_ob_run(fn, men)
+		_ob_nosplit = false
 		return true
 	var gens := PackedInt32Array()
 	for m in men:
-		gens.append((m as Unit).player_gen if is_instance_valid(m) and m is Unit else -1)
+		gens.append((m as Unit).order_stamp() if is_instance_valid(m) and m is Unit else -1)
 	_order_q.append([sid, fn, men.duplicate(), gens])
 	order_q_deferred += men.size()
 	return true
@@ -4979,8 +5764,62 @@ func _ob_note_setup(t0: int) -> void:
 		_ob_spent = 0
 	_ob_spent += Time.get_ticks_usec() - t0
 
+## ── ОТРЯД РАЗДАЁТСЯ ПО БЮДЖЕТУ КАДРА, А НЕ ЦЕЛИКОМ (партия .exe 30.11.2026,
+## ручка order_batch_split) ── Запись очереди — отряд; у брода приказ бойцу
+## стоит 0.15-0.2 мс (две ноги дороги, разнос, посадка точки), отряд — 6-7 мс
+## в среднем и до 15-18 мс, и так 40 кадров подряд после клика армией. Бойцы
+## записи получают приказ, пока есть бюджет кадра; остаток уходит в ГОЛОВУ
+## очереди и продолжается следующим кадром (разрыв внутри отряда — 1-3 кадра,
+## меньше нарезки тика). fn_u(боец, номер) — приказ одному бойцу
+const OB_MIN_CHUNK := 6
+## Бюджет раздачи кадра, мкс
+func _ob_lim() -> float:
+	return (_OptSys.order_batch_split_ms if _OptSys.order_batch_split else _OptSys.order_batch_ms) * 1000.0
+var _ob_t0: int = 0
+var _ob_nosplit: bool = false
+var order_q_splits: int = 0
+func _ob_each(sid: int, men: Array, fn_u: Callable, i0: int = 0,
+		stamps: PackedInt32Array = PackedInt32Array()) -> void:
+	var n: int = men.size()
+	var split: bool = _OptSys.order_batch_split and _ob_running and sid > 0 and not _ob_nosplit
+	var lim: float = _ob_lim()
+	var done := 0
+	# Гарантия хода — только первой записи кадра; после другой работы кадра
+	# остаток бюджета может быть нулевым, и тогда запись ждёт целиком
+	var min_n: int = OB_MIN_CHUNK if _ob_spent <= 0 else 0
+	for i in range(i0, n):
+		if split and done >= min_n \
+				and float(_ob_spent + Time.get_ticks_usec() - _ob_t0) >= lim:
+			var st := PackedInt32Array()
+			st.resize(n)
+			var rest: Array = []
+			var gens := PackedInt32Array()
+			for j in range(i, n):
+				var r = men[j]
+				var g: int = -1
+				if is_instance_valid(r) and r is Unit:
+					g = (r as Unit).order_stamp()
+					rest.append(r)
+					gens.append(g)
+				st[j] = g
+			if not rest.is_empty():
+				_order_q.push_front([sid, func(_m: Array) -> void: _ob_each(sid, men, fn_u, i, st), rest, gens])
+				order_q_splits += 1
+			return
+		var raw = men[i]
+		if not stamps.is_empty():
+			# Продолжение: боец мог пасть или получить новый приказ (правило 5)
+			if not is_instance_valid(raw):
+				continue
+			var uu := raw as Unit
+			if uu == null or uu.is_dead() or uu.order_stamp() != stamps[i]:
+				continue
+		fn_u.call(raw, i)
+		done += 1
+
 func _ob_run(fn: Callable, men: Array) -> void:
 	var t0: int = Time.get_ticks_usec()
+	_ob_t0 = t0
 	_ob_running = true
 	fn.call(men)
 	_ob_running = false
@@ -4992,8 +5831,13 @@ func _ob_drain() -> void:
 	if f != _ob_frame:
 		_ob_frame = f
 		_ob_spent = 0
+	var lim_d: float = _ob_lim()
+	# Новый отряд (разметка ~1-2 мс до первого бойца) не начинаем на остатке
+	# бюджета — иначе кадр выходит за бюджет на всю разметку
+	if _OptSys.order_batch_split:
+		lim_d *= 0.6
 	while not _order_q.is_empty():
-		if _ob_spent > 0 and float(_ob_spent) >= _OptSys.order_batch_ms * 1000.0:
+		if _ob_spent > 0 and float(_ob_spent) >= lim_d:
 			return
 		var e: Array = _order_q.pop_front()
 		var men: Array = e[2]
@@ -5004,7 +5848,7 @@ func _ob_drain() -> void:
 			if not is_instance_valid(raw):
 				continue
 			var u := raw as Unit
-			if u == null or u.is_dead() or u.player_gen != gens[i]:
+			if u == null or u.is_dead() or u.order_stamp() != gens[i]:
 				continue
 			live.append(u)
 		if live.is_empty():
@@ -5012,7 +5856,9 @@ func _ob_drain() -> void:
 		_ob_run(e[1] as Callable, live)
 		order_q_drained += 1
 		# Отложенный марш лёг — командир [A] берёт точку отряда по его постам
-		if int(e[0]) > 0 and _squad_commander != null and is_instance_valid(_squad_commander):
+		# (остаток отряда ещё в очереди — order_batch_split — ждём его)
+		if int(e[0]) > 0 and _squad_commander != null and is_instance_valid(_squad_commander) \
+				and not (_OptSys.order_batch_split and order_pending(int(e[0]))):
 			_squad_commander.call("am_order_landed", int(e[0]))
 	if not _flash_wait.is_empty():
 		var fw: Array = _flash_wait
@@ -5056,6 +5902,14 @@ func _issue_box_move(men: Array, centre: Vector3, course: Vector3, box: Dictiona
 	course = course.normalized() if course.length_squared() > 1e-6 else Vector3.FORWARD
 	var across := Vector3(-course.z, 0.0, course.x)
 	var pts: Array = box["pts"]
+	# Строй целиком на своём берегу (order_bank_fit): габарит — по местам коробки
+	if _OptSys.order_bank_fit and not pts.is_empty():
+		var bhw: float = 0.0
+		var bhd: float = 0.0
+		for bp in pts:
+			bhw = maxf(bhw, absf((bp as Vector2).x))
+			bhd = maxf(bhd, absf((bp as Vector2).y))
+		centre = GameManager.squad_bank_fit(centre, course, bhw, bhd)
 	var per_row: int = int(box["per_row"])
 	var ordered: Array = men.duplicate()
 	ordered.sort_custom(func(p, q):
@@ -5070,6 +5924,19 @@ func _issue_box_move(men: Array, centre: Vector3, course: Vector3, box: Dictiona
 		rows_men.append_array(row)
 		k += per_row
 	var slots: Array = []
+	if _OptSys.order_batch_split and _ob_running and my_sid > 0:
+		# Места и разметка — сразу, приказы бойцам — по бюджету кадра (_ob_each)
+		for i in range(rows_men.size()):
+			var p_s: Vector2 = pts[mini(i, pts.size() - 1)]
+			slots.append(GameManager.land_target(centre + across * p_s.x + course * p_s.y))
+			(rows_men[i] as Unit).formation_row = i / per_row
+		_remember_formation(rows_men, slots, course, false)
+		box_orders += 1
+		_ob_each(my_sid, rows_men, func(ub, ib: int) -> void:
+			Unit.order_landed = true      # точка уже с суши (order_batch)
+			(ub as Unit).command_move(slots[ib], false, course, false, true, run)
+			Unit.order_landed = false)
+		return
 	Unit.order_landed = true      # точка уже с суши (order_batch)
 	for i in range(rows_men.size()):
 		var u: Unit = rows_men[i]
@@ -5440,7 +6307,23 @@ func _issue_march_keeping_shape(movable: Array, center: Vector3,
 	var k_sh: float = _group_mult(movable)
 	var shape_r: float = maxf(sqrt(float(movable.size())) * UNIT_SPACING * k_sh
 		* SHAPE_CLAMP_SLACK, ROW_DEPTH * k_sh * 2.0)
+	# Строй целиком на своём берегу (order_bank_fit): габарит — по смещениям
+	# бойцов от центра (с тем же зажимом), иначе крайние места ложились в воду
+	# и выносились поштучно — часть на чужой берег
+	if _OptSys.order_bank_fit and my_sid > 0:
+		var acr := Vector3(-course.z, 0.0, course.x)
+		var mhw: float = 0.0
+		var mhd: float = 0.0
+		for u_b in movable:
+			var ob: Vector3 = (u_b as Node3D).global_position - centroid
+			ob.y = 0.0
+			if ob.length() > shape_r:
+				ob *= shape_r / ob.length()
+			mhw = maxf(mhw, absf(ob.dot(acr)))
+			mhd = maxf(mhd, absf(ob.dot(course)))
+		center = GameManager.squad_bank_fit(center, course, mhw, mhd)
 	var slots: Array = []
+	var split_ob: bool = _OptSys.order_batch_split and _ob_running and my_sid > 0
 	for u in ordered:
 		var offset: Vector3 = (u as Node3D).global_position - centroid
 		offset.y = 0.0
@@ -5454,8 +6337,13 @@ func _issue_march_keeping_shape(movable: Array, center: Vector3,
 		var slot: Vector3 = center + offset
 		slots.append(slot)
 		# Весь отряд смотрит по курсу марша — единым фронтом
-		u.command_move(slot, slow, course, false, true, run)   # player_order
+		if not split_ob:
+			u.command_move(slot, slow, course, false, true, run)   # player_order
 	_remember_formation(ordered, slots, course, slow)
+	if split_ob:
+		# Приказы бойцам — по бюджету кадра (_ob_each, order_batch_split)
+		_ob_each(my_sid, ordered, func(um, im: int) -> void:
+			(um as Unit).command_move(slots[im], slow, course, false, true, run))
 
 # ─── Горячая группа: стойки и признак «выделен именно отряд» ─────────────────
 
@@ -5507,8 +6395,10 @@ func _try_monk_heal_order(target: Unit) -> bool:
 		p.y = 0.0
 		var keep: Array = selected_units
 		selected_units = rest
+		_sel_ver += 1
 		_issue_formation_move(p, false)
 		selected_units = keep
+		_sel_ver += 1
 	return true
 ## Протяжка ПКМ строит копейщиков со «Стеной копий» строго в три шеренги.
 ## false с ТЗ 14.10.2026, п. 6 (свободный прямоугольник, как у всех)
@@ -5562,6 +6452,8 @@ var ballista_refusals: int = 0
 var castle_click_queued: int = 0
 ## Стендам: клик по своему бойцу у стены отдан крепости за ним
 var castle_click_through: int = 0
+## Стендам: ПКМ лучниками по крепости 2 + 8 при полном «Гарнизоне» — отряд на лечение
+var castle_roof_full_notes: int = 0
 
 func _try_garrison(castle: Castle) -> bool:
 	# ── БАЛЛИСТА ВМЕСТО ЛУЧНИКОВ (ТЗ 05.11.2026, второе письмо, п. 8) ───────
@@ -5585,8 +6477,18 @@ func _try_garrison(castle: Castle) -> bool:
 		# ПКМ по укреплению — ОБЫЧНЫМ шагом (ТЗ 10.10.2026: ускоренная посадка
 		# лучников в башню снята вместе с бегом по двойному клику)
 		GameManager.probes.ctx = "player_castle_click"   # источник отхода зонду (в .exe стек пуст)
-		var took: bool = castle.request_garrison(int(sid), false)
+		# Крепость 2 + 8 (ТЗ 23.11.2026): ручной ПКМ — единственный путь лучников
+		# на крышу («Гарнизон»); крыша полна — отряд идёт в «Лечение» с подсказкой
+		var roof_full: bool = castle.split_slots() and castle.roof_accepts(GameManager.squad_type(int(sid))) \
+			and castle.roof_count() >= castle.roof_squads_max() \
+			and castle._slot_of(int(sid)) < 0 and not castle._incoming.has(int(sid))
+		var took: bool = castle.request_garrison(int(sid), false, true)
 		GameManager.probes.ctx = ""
+		if roof_full and castle.faction == ctl_fac:
+			castle_roof_full_notes += 1
+			var hud_rf = GameManager.main.get("hud") if GameManager.main != null else null
+			if hud_rf != null and is_instance_valid(hud_rf) and hud_rf.has_method("show_notice"):
+				hud_rf.show_notice("Гарнизон полон — отряд на лечение", 3.0)
 		if took:
 			sent += 1
 		elif _OptSys.castle_click_queue and castle.is_stronghold() \
@@ -5880,6 +6782,32 @@ var garrison_fire_orders: int = 0
 ## (order_target); пехоте звучит её прежний клич/рог, второй звук поверх не
 ## кладётся. Одна точка на оба пути приказа: отряду и гарнизону крыши
 var attack_confirms: int = 0      # стендам
+## Есть ли в выделении свои лучники (пакет 27.11.2026)
+func _selection_has_archers() -> bool:
+	for u in selected_units:
+		if is_instance_valid(u) and u is Archer and (u as Unit).faction == Constants.FACTION_PLAYER:
+			return true
+	return false
+
+## Точка приказа в воде, в сплошном лесу, в фундаменте или за краем карты —
+## отряд «не понял» (пакет 27.11.2026). Только при выделенных своих бойцах
+var huh_orders: int = 0
+func _huh_if_unreachable(pos: Vector3) -> void:
+	if not _OptSys.sound_pack_1127:
+		return
+	var any := false
+	for u in selected_units:
+		if is_instance_valid(u) and u is Unit and (u as Unit).faction == Constants.FACTION_PLAYER:
+			any = true
+			break
+	if not any:
+		return
+	var c: Vector2 = GameManager.clamp_to_map(pos.x, pos.z)
+	var off: bool = absf(c.x - pos.x) > 0.5 or absf(c.y - pos.z) > 0.5
+	if off or not GameManager.is_passable(pos.x, pos.z):
+		huh_orders += 1
+		AudioManager.play_voice("order_unreachable")
+
 func _confirm_attack(target, ranged: bool) -> void:
 	if target == null or not is_instance_valid(target):
 		return
@@ -5887,6 +6815,9 @@ func _confirm_attack(target, ranged: bool) -> void:
 	_order_marker(2)
 	if ranged:
 		AudioManager.play_ui("order_target")
+		# «Ahh, shoot!» — лучникам в выделении (пакет 27.11.2026)
+		if _OptSys.sound_pack_1127 and _selection_has_archers():
+			AudioManager.play_voice("archer_shoot")
 	if target is Unit:
 		var tu := target as Unit
 		var men: Array = []

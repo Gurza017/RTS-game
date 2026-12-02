@@ -400,7 +400,7 @@ func _e_castle() -> void:
 	for u in main._start_crew:
 		if u != null and is_instance_valid(u):
 			crew.append(u)
-	var want: int = main.START_WORKER_RESOURCES.size()
+	var want: int = (main.start_worker_count() if main.has_method("start_worker_count") else main.START_WORKER_RESOURCES.size())
 	verdict("E3 стартовая бригада заданного размера", crew.size() == want,
 		"рабочих в бригаде %d, в конфиге %d" % [crew.size(), want])
 

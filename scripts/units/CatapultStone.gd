@@ -48,6 +48,32 @@ var _k: float = 0.0
 var _t: float = 0.0
 var _spr: Sprite3D = null
 var _landed: bool = false
+var _shot_played: bool = false
+
+## ── ПО ТЕГАМ Stone Projectile.aseprite (catapult_stone_v2) ────────────────
+## Все кадры исходника — 100 мс: «Stone Spinning» (4 кадра) — 10 к/с, «Stone
+## Explosion» (6 кадров) — 0.6 с, каждый кадр, включая последний, по 0.1 с
+const V2_SPIN_FPS := 10.0
+const V2_IMPACT_FPS := 10.0
+## Стендам: выстрелов озвучено, ядер снято (катапульта пала до вылета)
+static var shots_voiced: int = 0
+static var cancelled_total: int = 0
+
+## Видно ли игроку точку (туман войны): своё ядро — всегда
+func _fog_shows(p: Vector3) -> bool:
+	if fac == Constants.FACTION_PLAYER:
+		return true
+	var fog = GameManager.fog
+	if fog == null or not is_instance_valid(fog) or not bool(fog.get("enabled")):
+		return true
+	return bool(fog.call("is_lit", p.x, p.z))
+
+func _voice_shot() -> void:
+	if _shot_played:
+		return
+	_shot_played = true
+	shots_voiced += 1
+	AudioManager.play_3d("catapult_whoosh" if _OptStone.catapult_stone_v2 else "catapult_shot", from)
 
 ## Стендам: последняя точка удара и число задетых
 static var last_impact: Vector3 = Vector3.INF
@@ -101,19 +127,35 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _landed:
 		return
+	var v2: bool = _OptStone.catapult_stone_v2
 	if delay > 0.0:
+		# Катапульта разбита до кадра броска — камню вылетать неоткуда
+		if v2 and (shooter == null or not is_instance_valid(shooter) or (shooter as Node).is_queued_for_deletion()
+				or (shooter.has_method("is_dead") and bool(shooter.call("is_dead")))):
+			_landed = true
+			cancelled_total += 1
+			queue_free()
+			return
 		delay -= delta
 		if delay > 0.0:
 			return
 		visible = true
 		# Звук броска — в миг вылета, а не в миг приказа
-		AudioManager.play_3d("catapult_shot", from)
+		if v2:
+			_voice_shot()
+		else:
+			AudioManager.play_3d("catapult_shot", from)
+	elif v2 and not _shot_played:
+		# Без паузы броска звук прежде не звучал вовсе (он жил в ветке delay)
+		_voice_shot()
 	_t += delta
 	_k = minf(_k + delta / dur, 1.0)
 	position = from.lerp(to, _k) + Vector3(0.0, arc_h * 4.0 * _k * (1.0 - _k), 0.0)
 	if _spr != null:
-		var f: int = int(_t * SPIN_FPS) % FRAMES
+		var f: int = int(_t * (V2_SPIN_FPS if v2 else SPIN_FPS)) % FRAMES
 		_spr.region_rect = Rect2(f * FRAME_PX, 0, FRAME_PX, FRAME_PX)
+	if v2:
+		visible = _fog_shows(position)
 	if _k >= 1.0:
 		_land()
 
@@ -226,6 +268,26 @@ static func prewarm() -> void:
 	if _idle_tex == null and ResourceLoader.exists(_GSStone.CATAPULT_STONE_IDLE):
 		_idle_tex = load(_GSStone.CATAPULT_STONE_IDLE) as Texture2D
 static var _stuck: Array = []
+## Стендам: длительность последнего взрыва, с
+static var impact_sec_last: float = 0.0
+## Подъём центра кадра взрыва: низ рисунка (по всем кадрам) — на грунте, а не
+## на 0.68 м под ним (прежние 0.55 м прятали низ облака в землю)
+static var _lift: float = -1.0
+static func _impact_lift() -> float:
+	if _lift < 0.0:
+		_lift = 0.55
+		if _impact_tex != null:
+			var img: Image = _impact_tex.get_image()
+			if img != null:
+				var fw: int = img.get_width() / IMPACT_FRAMES
+				var bot: int = 0
+				for f in range(IMPACT_FRAMES):
+					var r: Rect2i = img.get_region(Rect2i(f * fw, 0, fw, img.get_height())).get_used_rect()
+					if r.size.y > 0:
+						bot = maxi(bot, r.end.y)
+				if bot > 0:
+					_lift = (float(bot) - float(img.get_height()) * 0.5) * IMPACT_PIXEL
+	return _lift
 ## Стендам: показано расколов и оставлено камней
 static var impacts_shown: int = 0
 static var stuck_total: int = 0
@@ -243,6 +305,7 @@ func _spawn_impact_fx(par: Node, impact: Vector3) -> void:
 		fx.texture = _impact_tex
 		fx.hframes = IMPACT_FRAMES
 		fx.frame = 0
+		var v2: bool = _OptStone.catapult_stone_v2
 		fx.pixel_size = IMPACT_PIXEL
 		fx.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		fx.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
@@ -251,9 +314,20 @@ func _spawn_impact_fx(par: Node, impact: Vector3) -> void:
 		fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		fx.add_to_group("catapult_debris")
 		par.add_child(fx)
-		fx.global_position = Vector3(impact.x, gy + 0.55, impact.z)
+		fx.global_position = Vector3(impact.x, gy + (_impact_lift() if v2 else 0.55), impact.z)
 		var tw := fx.create_tween()
-		tw.tween_property(fx, "frame", IMPACT_FRAMES - 1, IMPACT_SEC)
+		if v2:
+			# Каждый кадр, включая последний, держится 1/V2_IMPACT_FPS; узел
+			# уходит ровно после последнего кадра (прежде tween_property доходил
+			# до кадра 5 в самый миг освобождения — последний кадр не показывался)
+			var tot: float = float(IMPACT_FRAMES) / V2_IMPACT_FPS
+			tw.tween_method(func(v: float):
+				if is_instance_valid(fx):
+					fx.frame = mini(int(v), IMPACT_FRAMES - 1), 0.0, float(IMPACT_FRAMES) - 0.001, tot)
+			fx.visible = _fog_shows(impact)
+			impact_sec_last = tot
+		else:
+			tw.tween_property(fx, "frame", IMPACT_FRAMES - 1, IMPACT_SEC)
 		tw.tween_callback(fx.queue_free)
 		impacts_shown += 1
 	if _idle_tex != null:
@@ -282,8 +356,11 @@ func _spawn_impact_fx(par: Node, impact: Vector3) -> void:
 		st.visible = false
 		var tw2 := st.create_tween()
 		# Появляется, когда раскол отыграл первые кадры
-		tw2.tween_interval(IMPACT_SEC * 0.5)
-		tw2.tween_callback(st.show)
+		tw2.tween_interval((float(IMPACT_FRAMES) / V2_IMPACT_FPS if _OptStone.catapult_stone_v2 else IMPACT_SEC) * 0.5)
+		if _OptStone.catapult_stone_v2 and not _fog_shows(impact):
+			pass        # в тумане камень не показывается вовсе
+		else:
+			tw2.tween_callback(st.show)
 		tw2.tween_interval(STUCK_SEC)
 		tw2.tween_property(st, "modulate:a", 0.0, STUCK_FADE_SEC)
 		tw2.tween_callback(st.queue_free)

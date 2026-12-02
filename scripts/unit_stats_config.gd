@@ -11,7 +11,7 @@ const STATS := {
 	# ── МЕЧНИК (Warrior) — тяжёлая пехота, элитный танк ──
 	"warrior": {
 		"health": 340.0,                     # запас жизни, HP
-		"name_genitive_plural": "мечников",
+		"name_genitive_plural": "рыцарей",
 		"movement_speed": 1.9,               # скорость ходьбы, м/с (тяжёлый доспех)
 		"attack_1": 20.0,                     # обычный удар (три подряд)
 		"attack_2": 28.0,                     # мощный удар (ротация 3+1)
@@ -113,7 +113,7 @@ const STATS := {
 	"horseman": {
 		"health": 500.0,                     # запас жизни, HP (× TTK_HEALTH_MULT)
 		"name_genitive_plural": "всадников",
-		"movement_speed": 4.3,               # скорость, м/с
+		"movement_speed": 5.3,               # скорость, м/с
 		"attack_1": 40.0,                    # удар с седла
 		"attack_2": 65.0,                    # мощный удар
 		"attack_range": 2.6,                 # длина руки с седла, м
@@ -156,7 +156,7 @@ const STATS := {
 	"catapult": {
 		"health": 600.0,                     # запас жизни орудия, HP
 		"name_genitive_plural": "катапульт",
-		"movement_speed": 1.4,               # скорость, м/с — тянут медленно
+		"movement_speed": 1.8,               # скорость, м/с — тянут медленно
 		"attack_1": 70.0,                    # урон ядра в центре удара
 		"attack_range": 34.0,                # дальность броска, м
 		"attack_range_cap": 38.0,            # жёсткий потолок дальности, м
@@ -471,8 +471,11 @@ const PANIC_RATIO := 0.5  # справочно: код не читает
 ## «Нас почти не осталось»: паника по счёту живых (не больше LAST_MEN при штате от MIN_ROSTER)
 const PANIC_LAST_MEN := 6  # справочно: код не читает
 
-## Предохранитель: паника возможна только при живых не больше этой доли полного штата
-const PANIC_ALIVE_FRAC := 0.30
+## Предпаника (ТЗ 27.11.2026, ручка prepanic): живых не больше этой доли штата — отряд ещё дерётся, над ним полый белый «!»
+## (без ручки это и есть прежний порог паники)
+const PREPANIC_ALIVE_FRAC := 0.30
+## Паника (жребий на каждую новую потерю, бегство): живых не больше этой доли штата — вдвое ниже прежнего (из 30 — пятеро)
+const PANIC_ALIVE_FRAC := 0.17
 ## Потолок «живых к моменту срыва» по роду (ТЗ 11.11.2026): конница бежит,
 ## только когда осталось не больше стольких — из 30 всадников паникуют 1-3
 const PANIC_ALIVE_CAP := {"horseman": 3, "goblin_rider": 3}
@@ -540,8 +543,8 @@ const LAST_STAND_CELL := "3c"
 const LEGEND_AURA_RADIUS := 28.0  # радиус, м
 const LEGEND_AURA_ALLY_MULT := 1.50  # множитель морали своих отрядов рядом
 const LEGEND_AURA_FOE_MULT := 0.75  # множитель морали вражеских новобранцев рядом
-## Ранг, с которого отряд считается легендарным (золотой вымпел): 9 ступеней + легенда
-const LEGEND_TIER := 10
+## Ранг, с которого отряд считается легендарным: 6 рангов (3 белых + 3 золотых, ТЗ 27.11.2026; было 9) + легенда
+const LEGEND_TIER := 7
 
 ## ── ЧИСЛА ЛЕГЕНДАРНЫХ ПЕРКОВ ──
 const LEGEND_PIERCE_FRAC := 0.30      ## «Пробитие брони»: игнорирует 30 % защиты
@@ -922,7 +925,7 @@ const ECO_UPGRADES := {
 	# ── ТЕМП НАЙМА В БАРАКАХ / СТРЕЛКОВОЙ (ТЗ 04.11.2026, 05.11.2026) ── "add" — доля
 	# ВРЕМЕНИ найма отряда ЭТОГО рода долой (итог V: −70 %, 26 с → 8 с у копейщиков)
 	"train_spearman": {"name": "Найм копейщиков", "train": "spearman", "icon": "icon_spear_receive.png", "levels": TRAIN_UPG_LEVELS},
-	"train_warrior":  {"name": "Найм мечников",   "train": "warrior",  "icon": "icon_sword.png", "levels": TRAIN_UPG_LEVELS},
+	"train_warrior":  {"name": "Найм рыцарей",    "train": "warrior",  "icon": "icon_sword.png", "levels": TRAIN_UPG_LEVELS},
 	"train_archer":   {"name": "Найм лучников",   "train": "archer",   "icon": "icon_bow.png",   "levels": TRAIN_UPG_LEVELS},
 	"train_swordsman": {"name": "Найм двуручников", "train": "swordsman", "icon": "icon_dual_sword.png", "levels": TRAIN_UPG_LEVELS},
 	"train_horseman":  {"name": "Найм всадников",   "train": "horseman",  "icon": "icon_luck_horseshoe.png", "levels": TRAIN_UPG_LEVELS},
@@ -1025,6 +1028,7 @@ static func is_house(building_id: String) -> bool:
 ## ── ЛИМИТ НАСЕЛЕНИЯ: РАБОЧИЕ ──
 const POP_LIMIT_ENABLED   := true
 const POP_BASE_WORKERS    := 10     # рабочих без крепости и домов (стартовая бригада)
+const PLAYER_START_WORKERS := 15    # рабочих игрока на старте новой партии (ручка start_workers_15)
 const CASTLE_WORKER_SLOTS := 10    # +рабочих за каждую крепость
 const HOUSE_WORKER_SLOTS  := 3     # +рабочих за каждый дом
 
@@ -1036,8 +1040,15 @@ const ARMY_HOUSE_UNITS  := 90    # +бойцов за каждый дом
 const ARMY_HARD_CAP     := 2500  # потолок, выше которого не поднимает ничто
 
 ## Сколько РАБОЧИХ помещается при таком числе домов и крепостей
+## База потолка рабочих: не ниже стартовой бригады (ручка start_workers_15),
+## иначе 15 рабочих при базе 10 — «15/10» и запрет найма
+static func pop_base_workers() -> int:
+	if _PerfU.start_workers_15:
+		return maxi(POP_BASE_WORKERS, PLAYER_START_WORKERS)
+	return POP_BASE_WORKERS
+
 static func pop_worker_cap(houses: int, castles: int = 0) -> int:
-	return POP_BASE_WORKERS + HOUSE_WORKER_SLOTS * maxi(houses, 0) \
+	return pop_base_workers() + HOUSE_WORKER_SLOTS * maxi(houses, 0) \
 		+ CASTLE_WORKER_SLOTS * maxi(castles, 0)
 
 ## Сколько БОЙЦОВ помещается при таком числе домов и крепостей
@@ -1497,38 +1508,33 @@ const _VET_BONUS_TEMPLATE := [
 const VET_AUTO_STEPS := {
 	# мечник: таран рубки — напор и мораль, броня
 	"warrior": [
-		{"bonus_health": 8.0, "bonus_armor": 0.4, "bonus_attack": 0.8, "bonus_morale": 3.0, "bonus_push": 0.10, "bonus_rage_cd": 0.02},
-		{"bonus_health": 10.0, "bonus_armor": 0.5, "bonus_attack": 1.0, "bonus_morale": 4.0, "bonus_push": 0.15, "bonus_rage_cd": 0.02},
-		{"bonus_health": 12.0, "bonus_armor": 0.6, "bonus_attack": 1.2, "bonus_morale": 5.0, "bonus_push": 0.20, "bonus_rage_cd": 0.03},
+		{"bonus_health": 13.0, "bonus_armor": 0.65, "bonus_attack": 1.3, "bonus_morale": 5.0, "bonus_push": 0.175, "bonus_rage_cd": 0.03},
+		{"bonus_health": 17.0, "bonus_armor": 0.85, "bonus_attack": 1.7, "bonus_morale": 7.0, "bonus_push": 0.275, "bonus_rage_cd": 0.04},
 	],
 	# копейщик: стена — напор и защита
 	"spearman": [
-		{"bonus_health": 6.0, "bonus_defense": 0.4, "bonus_attack": 0.6, "bonus_morale": 3.0, "bonus_push": 0.15},
-		{"bonus_health": 8.0, "bonus_defense": 0.6, "bonus_attack": 0.8, "bonus_morale": 4.0, "bonus_push": 0.25, "bonus_cooldown": 0.03},
-		{"bonus_health": 10.0, "bonus_defense": 0.8, "bonus_attack": 1.0, "bonus_morale": 5.0, "bonus_push": 0.35, "bonus_cooldown": 0.04},
+		{"bonus_health": 10.0, "bonus_defense": 0.7, "bonus_attack": 1.0, "bonus_morale": 5.0, "bonus_push": 0.275, "bonus_cooldown": 0.015},
+		{"bonus_health": 14.0, "bonus_defense": 1.1, "bonus_attack": 1.4, "bonus_morale": 7.0, "bonus_push": 0.475, "bonus_cooldown": 0.055},
 	],
 	# лучник: темп и выдержка; дальность осторожно — у неё потолок attack_range_cap
 	"archer": [
-		{"bonus_health": 4.0, "bonus_attack": 0.6, "bonus_cooldown": 0.06, "bonus_morale": 4.0},
-		{"bonus_health": 5.0, "bonus_attack": 0.8, "bonus_cooldown": 0.08, "bonus_range": 0.3, "bonus_morale": 5.0},
-		{"bonus_health": 6.0, "bonus_attack": 1.0, "bonus_cooldown": 0.10, "bonus_range": 0.4, "bonus_morale": 6.0},
+		{"bonus_health": 6.5, "bonus_attack": 1.0, "bonus_cooldown": 0.1, "bonus_morale": 6.5, "bonus_range": 0.15},
+		{"bonus_health": 8.5, "bonus_attack": 1.4, "bonus_cooldown": 0.14, "bonus_morale": 8.5, "bonus_range": 0.55},
 	],
 	# монах: растёт лечением
 	"monk": [
-		{"bonus_health": 6.0, "bonus_heal_rate": 0.03, "bonus_heal_amount": 0.03, "bonus_morale": 3.0},
-		{"bonus_health": 7.0, "bonus_heal_rate": 0.04, "bonus_heal_amount": 0.03, "bonus_morale": 4.0},
-		{"bonus_health": 8.0, "bonus_heal_rate": 0.05, "bonus_heal_amount": 0.04, "bonus_morale": 5.0},
+		{"bonus_health": 9.5, "bonus_heal_rate": 0.05, "bonus_heal_amount": 0.045, "bonus_morale": 5.0},
+		{"bonus_health": 11.5, "bonus_heal_rate": 0.07, "bonus_heal_amount": 0.055, "bonus_morale": 7.0},
 	],
 }
 
 ## Лестница рода, которого нет в таблице (гоблины, конница, туши)
 const VET_AUTO_DEFAULT := [
-	{"bonus_health": 6.0, "bonus_armor": 0.3, "bonus_attack": 0.6, "bonus_morale": 3.0, "bonus_push": 0.08},
-	{"bonus_health": 7.0, "bonus_armor": 0.35, "bonus_attack": 0.7, "bonus_morale": 4.0, "bonus_push": 0.12},
-	{"bonus_health": 8.0, "bonus_armor": 0.4, "bonus_attack": 0.8, "bonus_morale": 5.0, "bonus_push": 0.15},
+	{"bonus_health": 9.5, "bonus_armor": 0.475, "bonus_attack": 0.95, "bonus_morale": 5.0, "bonus_push": 0.14},
+	{"bonus_health": 11.5, "bonus_armor": 0.575, "bonus_attack": 1.15, "bonus_morale": 7.0, "bonus_push": 0.21},
 ]
 
-## Ступеней одного цвета лычек (белые / красные / золотые)
+## Ступеней одного цвета лычек (белые / золотые)
 const VET_TIER_STEPS := 3
 
 ## Прибавки ступени lvl (1..9; легенда и престиж — как золотая) для этого рода войск
@@ -1538,12 +1544,12 @@ static func vet_auto_step(unit_type: String, lvl: int = 1) -> Dictionary:
 	var t: int = clampi((maxi(lvl, 1) - 1) / VET_TIER_STEPS, 0, lst.size() - 1)
 	return (lst[t] as Dictionary).duplicate()
 
-## Стойкость к панике по рангу: жребий паники × (1 − доля); 0 — новобранцы, 10 — легенда
+## Стойкость к панике по рангу: жребий паники × (1 − доля); 0 — новобранцы, 7 — легенда
 ## Отход легенды (ручка legend_retreat): доля живых от штата и откат повтора, с
 const LEGEND_RETREAT_FRAC := 0.5
 const LEGEND_RETREAT_CD_SEC := 90.0
 
-const VET_PANIC_RESIST := [0.0, 0.05, 0.10, 0.15, 0.22, 0.29, 0.36, 0.45, 0.54, 0.63, 0.75]
+const VET_PANIC_RESIST := [0.0, 0.08, 0.15, 0.25, 0.36, 0.50, 0.63, 0.75]
 
 static func vet_panic_resist(lvl: int) -> float:
 	return float(VET_PANIC_RESIST[clampi(lvl, 0, VET_PANIC_RESIST.size() - 1)])
@@ -1584,8 +1590,8 @@ static func perk_mask_of(chosen: Array) -> int:
 	return m
 
 ## ── КРИВАЯ ОПЫТА (ТЗ 30.10.2026, знамёна) ──
-## Интервал k-й ступени = первый интервал рода × П(1 + рост); ступени 1-9 и легенда (10-я)
-const VET_XP_GROWTH := [0.0, 0.05, 0.07, 0.10, 0.15, 0.20, 0.24, 0.27, 0.30, 0.30]
+## Интервал k-й ступени = первый интервал рода × П(1 + рост); ранги 1-6 и легенда (7-я). Сумма до легенды та же, что у прежних 10 ступеней (×20.4 первого интервала)
+const VET_XP_GROWTH := [0.50, 0.13, 0.18, 0.25, 0.36, 0.24, 0.21]
 
 ## Пороги убийств по первому интервалу (кратны 5)
 static func vet_curve(first: float) -> Array:
@@ -1598,7 +1604,7 @@ static func vet_curve(first: float) -> Array:
 		out.append(int(round(acc / 5.0)) * 5)
 	return out
 
-## Пороги убийств и наградные таблицы по роду войск (9 ступеней + легенда)
+## Пороги убийств и наградные таблицы по роду войск (6 рангов + легенда)
 static var VET_CONFIG: Dictionary = {
 	"spearman": {"thresholds": vet_curve(50.0), "bonuses": _VET_BONUS_TEMPLATE.duplicate(true)},
 	"warrior":  {"thresholds": vet_curve(130.0), "bonuses": _VET_BONUS_TEMPLATE.duplicate(true)},
@@ -1635,11 +1641,11 @@ const ELITE_BANNER_AT_TOP_RANK := true  # справочно: код не чит
 ## красный, орда — зелёные язычки), лычки 1-3 — белые «Опытные», красные «Ветераны»,
 ## жёлто-оранжевые «Элита»; 10 — «Легендарные»: синее поле в фиолетовой рамке,
 ## оранжевые лычки 1 + престиж (жёлтого флага больше нет)
-## ⚠ Менять только по явному ТЗ владельца (разворотов: 4)
+## ⚠ Менять только по явному ТЗ владельца (разворотов: 5; 27.11.2026 — 6 рангов: белые 1-3 «Опытные», золотые 4-6 «Элита», красных нет)
 const BANNER_BLUE := Color(0.16, 0.34, 0.70)  # базовое полотнище отряда игрока
 const CHEV_WHITE := Color(0.97, 0.97, 0.95)
 const CHEV_RED := Color(0.80, 0.12, 0.14)
-const CHEV_GOLD := Color(1.00, 0.84, 0.16)  # справочно: прежняя золотая лычка (до 31.10)
+const CHEV_GOLD := Color(1.00, 0.84, 0.16)  # золотая лычка элиты (ранги 4-6, ТЗ 27.11.2026)
 const CHEV_ORANGE := Color(1.00, 0.56, 0.08)  # жёлто-оранжевая лычка старших ступеней и легенды
 ## Фиолетовая рамка легендарного вымпела
 const BANNER_PURPLE := Color(0.46, 0.20, 0.66)
@@ -1657,12 +1663,9 @@ const VET_BANNER_TIERS := [
 	{"rank": "опытных", "title": "Опытные", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 1, "chevron_col": CHEV_WHITE},
 	{"rank": "опытных", "title": "Опытные", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 2, "chevron_col": CHEV_WHITE},
 	{"rank": "опытных", "title": "Опытные", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 3, "chevron_col": CHEV_WHITE},
-	{"rank": "ветеранов", "title": "Ветераны", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 1, "chevron_col": CHEV_RED},
-	{"rank": "ветеранов", "title": "Ветераны", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 2, "chevron_col": CHEV_RED},
-	{"rank": "ветеранов", "title": "Ветераны", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 3, "chevron_col": CHEV_RED},
-	{"rank": "элитных", "title": "Элита", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 1, "chevron_col": CHEV_ORANGE},
-	{"rank": "элитных", "title": "Элита", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 2, "chevron_col": CHEV_ORANGE},
-	{"rank": "элитных", "title": "Элита", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 3, "chevron_col": CHEV_ORANGE},
+	{"rank": "элитных", "title": "Элита", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 1, "chevron_col": CHEV_GOLD},
+	{"rank": "элитных", "title": "Элита", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 2, "chevron_col": CHEV_GOLD},
+	{"rank": "элитных", "title": "Элита", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE, "chevrons": 3, "chevron_col": CHEV_GOLD},
 	# легенда — синее поле в фиолетовой рамке; лычки 1 + престиж — BannerArt.legend_texture
 	{"rank": "легендарных", "title": "Легендарные", "shape": BANNER_PENNANT, "cloth": BANNER_BLUE,
 		"edge": BANNER_PURPLE, "chevrons": 1, "chevron_col": CHEV_ORANGE, "legend": true},
@@ -2204,6 +2207,7 @@ static func with_all_modifiers(src: Dictionary) -> Dictionary:
 const VISION_MULT := 1.6  # обзор бойца = дальность атаки × это
 const VISION_MIN  := 15.0  # нижний предел обзора бойца, м
 const BUILDING_VISION := 34.0  # обзор здания, м
+const STOREHOUSE_VISION := 10.0  # обзор склада и его стройплощадки, м
 ## Крепость видит дальше любого дома, м
 const CASTLE_VISION := 62.0
 

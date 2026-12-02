@@ -445,6 +445,7 @@ func _buff(u: Unit, lvl: int) -> Array:
 	u.vet_attack += atk
 	u.attack_cooldown = cd0 - dcd
 	u.morale += _RCfg.AURA_MORALE
+	GameManager.morale_epoch += 1
 	u._soa_push_stats()
 	return [u, atk, dcd, _RCfg.AURA_MORALE, lvl]
 
@@ -458,6 +459,7 @@ func _unbuff(a: Array) -> void:
 	u.vet_attack -= float(a[1])
 	u.attack_cooldown += float(a[2])
 	u.morale -= float(a[3])
+	GameManager.morale_epoch += 1
 	u._soa_push_stats()
 
 ## Есть ли на бойце аура и какого уровня (0 — нет). Стендам и карточке
@@ -466,6 +468,37 @@ func aura_level_on(u: Node) -> int:
 		return 0
 	var a: Variant = _applied.get(u.get_instance_id())
 	return 0 if a == null else int((a as Array)[4])
+
+## ТЗ 24.11.2026, п. 7 (карточка статов, ручка stat_aura_seg): что штандарт
+## ВПИСАЛ в поля бойца — [атака, срез перезарядки, мораль, уровень]; пусто — нет
+func aura_parts_on(u: Node) -> Array:
+	if u == null:
+		return []
+	var a: Variant = _applied.get(u.get_instance_id())
+	if a == null:
+		return []
+	var r: Array = a
+	return [float(r[1]), float(r[2]), float(r[3]), int(r[4])]
+
+## Уровень штандарта, чья аура легла бы на бойца без подавления Свинобосса
+## (карточке — красная пометка «подавлено»); 0 — штандарта рядом нет
+func aura_level_near(u: Unit) -> int:
+	if u == null or not is_instance_valid(u) or u.attack_damage <= 0.0:
+		return 0
+	var best: int = 0
+	var p: Vector3 = u.global_position
+	for r in relics:
+		var d: Dictionary = r
+		var c = d["carrier"]
+		if c == null or not is_instance_valid(c) or (c as Unit).is_dead() \
+				or (c as Unit).garrisoned or (c as Unit).faction != u.faction:
+			continue
+		var lvl: int = int(d["level"])
+		var rad: float = _RCfg.aura_radius(lvl)
+		var cp: Vector3 = (c as Unit).global_position
+		if Vector2(cp.x - p.x, cp.z - p.z).length_squared() <= rad * rad and lvl > best:
+			best = lvl
+	return best
 
 # ═════════════════════════════════════════════════════════════════════════════
 # КАРТИНКА: БОРДОВЫЙ ШТАНДАРТ ЭЛИТЫ (ТЗ 22.10.2026, блок 1)
@@ -655,6 +688,12 @@ func restore(src: Dictionary, sid_map: Dictionary) -> void:
 const AURA_VIEW_SEC := 0.15
 const AURA_RING_COLOR := Color(0.25, 0.95, 0.35, 0.38)
 const AURA_ICON_COLOR := Color(0.35, 1.0, 0.40, 1.0)
+const AURA_ICON_OUTLINE := Color(0.05, 0.25, 0.05, 1.0)
+## Подавлено аурой Свинобосса (ТЗ 24.11.2026, п. 5): красный «−»
+const AURA_ICON_SUP_TEXT := "−"
+const AURA_ICON_SUP_COLOR := Color(1.0, 0.22, 0.18, 1.0)
+const AURA_ICON_SUP_OUTLINE := Color(0.30, 0.03, 0.02, 1.0)
+var aura_view_icons_suppressed: int = 0   # стендам: из них красных «−»
 var _view_t: float = 0.0
 var _rings: Array = []
 var _icons: Array = []
@@ -770,13 +809,26 @@ func _update_aura_view() -> void:
 			var cen: Vector3 = GameManager._centroid_of(alive)
 			if Vector2(cen.x - p.x, cen.z - p.z).length() <= rad:
 				var anc: Unit = _anchor_of(alive, cen)
-				marked[int(key)] = [cen, anc, cen - anc.global_position]
+				# Аура Свинобосса подавляет штандарт (ТЗ 24.11.2026, п. 5): отряд,
+				# у которого под подавлением не меньше половины живых, бонуса не
+				# получает — над ним красный «−». Раз на отряд в AURA_VIEW_SEC
+				var sup_k := 0
+				if _Opt.boss_aura_icons:
+					for m in alive:
+						if (m as Unit).suppressed():
+							sup_k += 1
+				marked[int(key)] = [cen, anc, cen - anc.global_position, sup_k * 2 >= alive.size() and sup_k > 0]
 	for i in range(shown, _rings.size()):
 		(_rings[i] as MeshInstance3D).visible = false
 	var k := 0
+	var k_sup := 0
 	for sid in marked:
 		var lab: Label3D = _icon_node(k)
 		var rec: Array = marked[sid]
+		var is_sup: bool = bool(rec[3])
+		_icon_style(lab, is_sup)
+		if is_sup:
+			k_sup += 1
 		var lift := Vector3(0.0, 3.4, 0.0)
 		if _icon_anchor.size() <= k:
 			_icon_anchor.resize(k + 1)
@@ -793,7 +845,18 @@ func _update_aura_view() -> void:
 		(_icons[j] as Label3D).visible = false
 	aura_view_rings = shown
 	aura_view_icons = k
+	aura_view_icons_suppressed = k_sup
 	_update_tower_range_view()
+
+## Значок отряда в круге штандарта: зелёный «+» — бонус идёт, красный «−» —
+## подавлен аурой Свинобосса. Текст переписывается только при смене вида
+func _icon_style(lab: Label3D, sup: bool) -> void:
+	var t: String = AURA_ICON_SUP_TEXT if sup else "+"
+	if lab.text == t:
+		return
+	lab.text = t
+	lab.modulate = AURA_ICON_SUP_COLOR if sup else AURA_ICON_COLOR
+	lab.outline_modulate = AURA_ICON_SUP_OUTLINE if sup else AURA_ICON_OUTLINE
 
 # ── РАДИУС ОБСТРЕЛА ВЫДЕЛЕННОЙ БАШНИ (ТЗ 24.10.2026, второе письмо, блок 4) ──
 # Тот же приём, что у ауры штандарта: тонкий прозрачный круг на земле, раз в
@@ -926,7 +989,7 @@ func _icon_node(i: int) -> Label3D:
 		lab.font_size = 64
 		lab.outline_size = 12
 		lab.modulate = AURA_ICON_COLOR
-		lab.outline_modulate = Color(0.05, 0.25, 0.05, 1.0)
+		lab.outline_modulate = AURA_ICON_OUTLINE
 		lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		lab.no_depth_test = true
 		lab.fixed_size = true

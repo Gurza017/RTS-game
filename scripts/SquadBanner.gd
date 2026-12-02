@@ -239,6 +239,40 @@ func garland_prepare(level: int, elite: bool, goblin: bool, elite_lvl: int,
 	shown_goblin = goblin
 	shown_white = true    # по концу паники refresh_squad_banner перестроит знамя
 
+## ПЛАВНЫЙ ПЕРЕЛИВ (ТЗ 22.11.2026, п. 6, ручка panic_garland_smooth): квад
+## боевой, белый подмешивается шейдером долей w (0 — цвет стороны, 1 — белый).
+## Перевод UV боевого квада в UV белого — по их размерам и сдвигам древка/центра
+func garland_mix(w: float) -> void:
+	if _gar.size() != 2:
+		return
+	var n: Array = _gar[0]
+	var b: Array = _gar[1]
+	var qn: QuadMesh = n[0] as QuadMesh
+	var qw: QuadMesh = b[0] as QuadMesh
+	if qn == null or qw == null:
+		return
+	if mesh != qn:
+		mesh = qn
+		pole_offset = float(n[1])
+		_center_y = float(n[2])
+	var mn: ShaderMaterial = qn.material as ShaderMaterial
+	var mw: ShaderMaterial = qw.material as ShaderMaterial
+	if mn == null or mw == null:
+		return
+	if mn.get_shader_parameter("mix_tex") == null:
+		var sn: Vector2 = qn.size
+		var sw: Vector2 = qw.size
+		var sx: float = sn.x / sw.x
+		var ox: float = (-0.5 * sn.x + float(n[1]) - float(b[1])) / sw.x + 0.5
+		# UV.y растёт вниз, мировая высота — вверх
+		var sy: float = sn.y / sw.y
+		var oy: float = 0.5 - (0.5 * sn.y + float(n[2]) - float(b[2])) / sw.y
+		mn.set_shader_parameter("mix_tex", mw.get_shader_parameter("albedo_tex"))
+		mn.set_shader_parameter("mix_uv", Vector4(sx, ox, sy, oy))
+		var fw: Variant = mw.get_shader_parameter("frame_count")
+		mn.set_shader_parameter("mix_frames", 1.0 if fw == null else float(fw))
+	mn.set_shader_parameter("mix_amt", clampf(w, 0.0, 1.0))
+
 func garland_set(white_now: bool) -> void:
 	if _gar.size() != 2:
 		return
@@ -278,10 +312,61 @@ func build_texture(tex: Texture2D, k: float = 1.0, pole_off: float = -1.0) -> vo
 	# машут в один такт (та же оговорка, что у кустов и у дыма хижин)
 	quad.material = _BBUtil.make_wind_material(tex)
 	mesh = quad
+	cloth_rect = cloth_rect_of(tex)
 	# Тени знамя не отбрасывает: тень тут рисует отдельный слой у бойцов, а
 	# честная тень от полотнища на траве потребовала бы прохода теней для
 	# прозрачного квада — цена, которой этой декорации не полагается
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## ── ПОЛОТНИЩЕ НА ХОЛСТЕ (ТЗ 27.11.2026, ручка banner_click_cloth) ───────────
+## Доля квада (0..1, от левого верхнего угла), занятая ПОЛОТНИЩЕМ: строки
+## холста, где непрозрачных точек больше, чем у древка. Клик по знамени ловил
+## верхние 60 % квада во всю ширину — у узкого «ласточкина хвоста» это 4/5
+## пустоты, и клик по бойцу за знаменем выбирал чужой отряд
+var cloth_rect := Rect2(0.0, 0.0, 1.0, 0.6)
+static var _cloth_cache: Dictionary = {}
+const CLOTH_ROW_MIN := 10
+
+static func cloth_rect_of(tex: Texture2D) -> Rect2:
+	var fallback := Rect2(0.0, 0.0, 1.0, 0.6)
+	if tex == null:
+		return fallback
+	var key: int = tex.get_instance_id()
+	var cv: Variant = _cloth_cache.get(key)
+	if cv != null:
+		return cv
+	var out: Rect2 = fallback
+	var img: Image = tex.get_image()
+	if img != null and not img.is_empty() and img.get_width() <= 256:
+		if img.is_compressed():
+			img = img.duplicate()
+			img.decompress()
+		var w: int = img.get_width()
+		var h: int = img.get_height()
+		var x0: int = w
+		var x1: int = -1
+		var y0: int = h
+		var y1: int = -1
+		for y in range(h):
+			var n: int = 0
+			var rx0: int = w
+			var rx1: int = -1
+			for x in range(w):
+				if img.get_pixel(x, y).a > 0.5:
+					n += 1
+					rx0 = mini(rx0, x)
+					rx1 = x
+			if n >= CLOTH_ROW_MIN:
+				x0 = mini(x0, rx0)
+				x1 = maxi(x1, rx1)
+				y0 = mini(y0, y)
+				y1 = y
+		if x1 >= 0:
+			var pad: float = 3.0
+			out = Rect2(maxf(float(x0) - pad, 0.0) / float(w), maxf(float(y0) - pad, 0.0) / float(h), 0.0, 0.0)
+			out.end = Vector2(minf(float(x1) + 1.0 + pad, float(w)) / float(w), minf(float(y1) + 1.0 + pad, float(h)) / float(h))
+	_cloth_cache[key] = out
+	return out
 
 ## Поставить знамя над знаменосцем. Точка — НАРИСОВАННАЯ (см. шапку)
 func place_at(draw_pos: Vector3, ground_y: float) -> void:

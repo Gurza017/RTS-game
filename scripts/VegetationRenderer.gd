@@ -148,6 +148,9 @@ class Slot:
 	## Текущая сила подсветки наведения (COLOR.b). Дублируется здесь, чтобы
 	## «подсветить уже подсвеченное» не лезло в буфер вообще
 	var highlight: float = 0.0
+	## Дерево-ресурс (ставит ResourceNode): декор под постройкой убирается
+	## списком (remove_decor_in), деревья — своим узлом
+	var is_tree: bool = false
 
 	## Порог «сдвинулось» — АБСОЛЮТНЫЙ квадрат расстояния (0.01 мм), а не
 	## Vector3.is_equal_approx. У того допуск растёт вместе с величиной
@@ -276,7 +279,29 @@ func plant(tex: Texture2D, base: Vector3, height: float, world_root: Node3D,
 	s.pos = Vector3(base.x, base.y + height * 0.5, base.z)
 	b.write(s.index, s.pos, s.scale, s.phase01, s.cycle01, mirror)
 	_dirty_any = true
+	_slots.append(s)
 	return s
+
+## Все посаженные слоты (кусты, декор, деревья) — для уборки под постройкой
+var _slots: Array = []
+
+## Убрать ДЕКОР (кусты, тыквы, листья — всё, что не дерево-ресурс) в
+## прямоугольнике x0..x1 × z0..z1 (ТЗ 28.11.2026, п. 7): куст посреди
+## фундамента просвечивал сквозь рисунок стройки. Возвращает, сколько убрано
+func remove_decor_in(x0: float, x1: float, z0: float, z1: float) -> int:
+	var n := 0
+	var keep: Array = []
+	for e in _slots:
+		var s: Slot = e
+		if s.bucket == null:
+			continue
+		if not s.is_tree and s.pos.x >= x0 and s.pos.x <= x1 and s.pos.z >= z0 and s.pos.z <= z1:
+			remove(s)
+			n += 1
+			continue
+		keep.append(s)
+	_slots = keep
+	return n
 
 ## Убрать растение (срублено, снесено вместе с картой)
 func remove(s: Slot) -> void:
@@ -331,4 +356,5 @@ func planted_count() -> int:
 ## Новая карта: узлы прошлой сцены уже освобождены вместе с миром
 func clear_bookkeeping() -> void:
 	_buckets.clear()
+	_slots.clear()
 	_dirty_any = false

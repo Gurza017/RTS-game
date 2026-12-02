@@ -15,6 +15,7 @@ class_name SpriteSheetParser
 ## AnimatedSprite3D спокойно делят его (кадр/скорость проигрывания у каждого
 ## узла свои). Спавн второго и последующих юнитов диск больше не трогает.
 
+const _Opt := preload("res://scripts/perf_config.gd")
 static var _frames_cache: Dictionary = {}   # ключ папки/карты → SpriteFrames
 static var _tex_cache:    Dictionary = {}   # res-путь PNG      → ImageTexture
 
@@ -161,6 +162,8 @@ static func _load_texture(res_path: String) -> ImageTexture:
 	if _tex_cache.has(res_path):
 		return _tex_cache[res_path]
 	var result: ImageTexture = _load_texture_uncached(res_path)
+	if _Opt.frame_watch and result != null and _Opt.fw_art.size() < 6:
+		_Opt.fw_art.append(res_path.trim_prefix("res://assets/"))
 	# Путь исходника — метой: у ImageTexture resource_path пуст, а по нему
 	# ищется центровка тени ленты (FarUnitRenderer, shadow_table)
 	if result != null:

@@ -12,7 +12,7 @@ extends Node
 ##     без цветных мини-флажков; прибавки — только за первые три лычки
 ## F — строй — цельный кирпичик: неполная последняя шеренга по центру
 ##     (ручка formation_centred_tail)
-## G — лечение «бега на месте» (ручка run_in_place_cure)
+## G — лечение «бега на месте» — СНЯТО 23.11.2026 вместе с механикой
 ## H — суровая сплочённость дерущихся (ручка cohesion_strict)
 ## Каждая ручка проверяется и выключением — вердикт обязан различать.
 ## Ручки: only=abc…
@@ -153,7 +153,6 @@ func _run() -> void:
 	if "d" in _only: _d_monk_xp()
 	if "e" in _only: _e_legend()
 	if "f" in _only: await _f_brick()
-	if "g" in _only: await _g_cure()
 	if "h" in _only: await _h_cohesion()
 	_finish()
 
@@ -261,9 +260,14 @@ func _b_hud() -> void:
 	if fig != null and num != null:
 		var fr: Rect2 = fig.get_global_rect()
 		var nr: Rect2 = num.get_global_rect()
-		side_ok = nr.position.x >= fr.end.x - 0.5 and num.text == "1"
-		fd = "фигурка до x=%.0f, число с x=%.0f, «%s»" % [fr.end.x, nr.position.x, num.text]
-	verdict("B3 число отрядов — рядом с фигуркой, а не поверх неё", side_ok, fd)
+		# РАЗВОРОТ ТЗ 24.11.2026: число — ПОД слотом с фигурой, а не сбоку
+		side_ok = nr.position.y >= fr.end.y - 0.5 and num.text == "1"
+		# РАЗВОРОТ ТЗ 25.11.2026 (вечер), п. 4: число — ВНУТРИ слота, в правом верхнем углу
+		if preload("res://scripts/perf_config.gd").slot_count_corner:
+			var br: Rect2 = btn.get_global_rect()
+			side_ok = num.text == "1" and br.grow(0.5).encloses(nr) 				and num.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT and nr.get_center().y < br.get_center().y
+		fd = "фигурка до y=%.0f, число с y=%.0f, «%s»" % [fr.end.y, nr.position.y, num.text]
+	verdict("B3 число отрядов — в правом верхнем углу слота (без ручки slot_count_corner — под фигуркой)", side_ok, fd)
 	var monk_slot: Control = hud._overbar_row.get_child(3)
 	var mfig: TextureRect = (monk_slot.get_child(0) as Button).get_node_or_null("GroupFigure") as TextureRect
 	var ratio := 0.0
@@ -522,90 +526,6 @@ func _f_brick() -> void:
 	c1 /= float(23 - tail_from)
 	verdict("F3 разметка по умолчанию — неполная шеренга по центру (%.3f м)" % absf(c1 - c0), absf(c1 - c0) < 0.01)
 	_kill([sid])
-	await pframes(10)
-
-# ─────────────────────────────────────────────────────────────────────────────
-# G. «БЕГ НА МЕСТЕ»
-# ─────────────────────────────────────────────────────────────────────────────
-func _g_cure() -> void:
-	print("\n═════ G. ЛЕЧЕНИЕ «БЕГА НА МЕСТЕ» ═════")
-	var spot: Vector3 = _spot(45.0, 60.0)
-	_wipe(spot, 60.0)
-	await pframes(5)
-	var sid: int = _squad("spearman", R, spot, 1)
-	var u: Unit = _members(sid)[0]
-	var goal: Vector3 = spot + Vector3(0, 0, 30)
-	u.command_move(goal)
-	await pframes(2)
-	var r1: int = u.cure_run_in_place()
-	var g1: Vector3 = u.march_goal()
-	verdict("G1 далеко от цели — новый путь к той же цели (ответ %d, состояние %d)" % [r1, int(u.state)],
-		r1 == 2 and u.state == Unit.State.MOVING and Vector2(g1.x - goal.x, g1.z - goal.z).length() < 1.0)
-	var here: Vector3 = u.global_position
-	var r2: int = u.cure_run_in_place()
-	var g2: Vector3 = u.march_goal()
-	verdict("G2 повтор в окне 20 с без приказа игрока — встал на месте (ответ %d, до цели хода %.2f м)" % [
-			r2, Vector2(g2.x - here.x, g2.z - here.z).length()],
-		r2 == 1 and (u.state != Unit.State.MOVING or Vector2(g2.x - here.x, g2.z - here.z).length() < 0.5))
-	# Приказ игрока вдали: повтор — снова путь, приказ не снят
-	var su: int = _squad("spearman", F, spot + Vector3(6, 0, 0), 1)
-	var pu: Unit = _members(su)[0]
-	pu.command_move(goal + Vector3(6, 0, 0), false, Vector3.ZERO, false, true)
-	await pframes(2)
-	pu.cure_run_in_place()
-	var r3: int = pu.cure_run_in_place()
-	verdict("G3 приказ игрока молча не снимается: повтор — снова путь (ответ %d, приказ %s)" % [r3, pu.player_order_active()],
-		r3 == 2 and pu.player_order_active() and pu.state == Unit.State.MOVING)
-	_kill([sid, su])
-	await pframes(10)
-	# Сквозной путь: ядро видит ленту ходьбы без продвижения → зонд → лечение
-	var sid2: int = _squad("spearman", R, spot, 1)
-	var w: Unit = _members(sid2)[0]
-	var hold: Vector3 = w.global_position
-	w.command_move(spot + Vector3(0, 0, 40))
-	var c0: int = GameManager.probes.rip_cures
-	var cured := false
-	var waited := 0
-	for _i in range(60 * 8):
-		await get_tree().physics_frame
-		waited += 1
-		# Дрожит на месте, как зажатый в толпе: шаг 0.12 м туда-обратно —
-		# лента ходьбы есть, продвижения за окно зонда нет
-		# Собственный детектор застревания бойца слеп к такому дрожанию в
-		# партии (34922 бойцов в сводках зонда за одну партию 27.10) — здесь
-		# его гасим, чтобы мерить именно лечение
-		if w.state == Unit.State.MOVING:
-			w.global_position = hold + (Vector3(0.12, 0, 0) if waited % 2 == 0 else Vector3.ZERO)
-			w.sync_row()
-			w._reset_stuck()
-		if GameManager.probes.rip_cures > c0:
-			cured = true
-			break
-		if _diag and waited % 30 == 0:
-			var row: int = w._soa
-			print("      DBG t=%d st=%d rip=%d bound=%s cur=%d" % [waited, int(w.state), GameManager.probes._rip.size(),
-				str(GameManager.army._c.RowLookBound(row)),
-				int(GameManager.army._c.RowLookCur(row))])
-	verdict("G4 ядро → зонд → лечение: застрявший с лентой бега вылечен за %.1f с (порог %.1f с)" % [
-			float(waited) / 60.0, float(GameManager.probes.RIP_CURE_MS) / 1000.0],
-		cured and float(waited) / 60.0 <= 6.0)
-	_kill([sid2])
-	await pframes(5)
-	var sid3: int = _squad("spearman", R, spot, 1)
-	var w3: Unit = _members(sid3)[0]
-	var hold3: Vector3 = w3.global_position
-	w3.command_move(spot + Vector3(0, 0, 40))
-	_Opt.run_in_place_cure = false
-	var c1: int = GameManager.probes.rip_cures
-	for _i2 in range(60 * 5):
-		await get_tree().physics_frame
-		if w3.state == Unit.State.MOVING:
-			w3.global_position = hold3 + (Vector3(0.12, 0, 0) if _i2 % 2 == 0 else Vector3.ZERO)
-			w3.sync_row()
-			w3._reset_stuck()
-	_Opt.run_in_place_cure = true
-	verdict("G5 без ручки лечения нет (вердикт различает)", GameManager.probes.rip_cures == c1)
-	_kill([sid3])
 	await pframes(10)
 
 # ─────────────────────────────────────────────────────────────────────────────

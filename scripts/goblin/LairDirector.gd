@@ -59,6 +59,8 @@ func _process(_delta: float) -> void:
 	_SysM.sys_add("lair_dir", Time.get_ticks_usec() - _t0)
 
 func _process_sysm(_delta: float) -> void:
+	if not _spawn_q.is_empty() or not _gnoll_fix.is_empty():
+		_drain_spawn()
 	var now: float = _clock()
 	if now < _next_tick:
 		return
@@ -116,7 +118,7 @@ func _tick_sorties(now: float) -> void:
 		if now < float(_sortie_at[key]):
 			continue
 		_sortie_at[key] = now + per
-		launch_sortie(l)
+		launch_sortie(l, _Opt.lair_sortie_slice)
 
 func _alive_patch_trolls() -> int:
 	var keep: Array = []
@@ -139,27 +141,100 @@ func _alive_patch_gnolls() -> int:
 	patch_gnoll_squads = keep
 	return keep.size()
 
-## Выпустить поход из пня (стенды зовут напрямую). Возвращает [троллей, отрядов]
-func launch_sortie(l: Node) -> Array:
+## Выпустить поход из пня (стенды зовут напрямую). Возвращает [троллей, отрядов].
+## sliced (ручка lair_sortie_slice, такт по сроку): группы встают в очередь
+## _spawn_q и рождаются по одной за кадр в бюджете lair_sortie_ms — весь поход
+## одним кадром (3 тролля + 36 гноллов, +78 узлов) давал рывки 29-35 мс раз в
+## 2-7 минут (сторож .exe 22.11.2026, ld_sorties). Отряд гноллов при этом
+## рождается очередью Main._horde_q, опоздавшим дом на пятаке ставит _fix_gnolls
+func launch_sortie(l: Node, sliced: bool = false) -> Array:
 	if l == null or not is_instance_valid(l) or (l as Building).is_dead():
 		return [0, 0]
 	var at: Vector3 = (l as Node3D).global_position
 	var goal: Vector3 = patch_point()
-	var nt: int = mini(_Spawn.LAIR_SORTIE_TROLLS, _Spawn.LAIR_PATCH_TROLLS_MAX - _alive_patch_trolls())
-	var ng: int = mini(_Spawn.LAIR_SORTIE_GNOLLS, _Spawn.LAIR_PATCH_GNOLLS_MAX - _alive_patch_gnolls())
-	var made_t := 0
-	var made_g := 0
+	var nt: int = mini(_Spawn.LAIR_SORTIE_TROLLS, _Spawn.LAIR_PATCH_TROLLS_MAX - _alive_patch_trolls() - _queued("troll"))
+	var ng: int = mini(_Spawn.LAIR_SORTIE_GNOLLS, _Spawn.LAIR_PATCH_GNOLLS_MAX - _alive_patch_gnolls() - _queued("gnoll"))
+	nt = maxi(nt, 0)
+	ng = maxi(ng, 0)
 	var parent: Node = (l as Node).get_parent()
 	# Привал у подступа к броду: вышедшие идут сперва туда (lair_sortie_march)
 	var halt: Vector3 = halt_point(at) if _Opt.lair_sortie_march else Vector3.INF
 	var mr := {"halt": halt, "t0": _clock(), "first": -1.0, "all_t": -1.0,
 		"len": Vector2(halt.x - at.x, halt.z - at.z).length() if halt.is_finite() else 0.0,
-		"trolls": [], "gnolls": []}
-	for i in range(maxi(nt, 0)):
+		"trolls": [], "gnolls": [], "pending": 0}
+	var made_t := 0
+	var made_g := 0
+	for i in range(nt):
+		var job := {"kind": "troll", "at": at, "goal": goal, "halt": halt, "parent": parent, "mr": mr}
+		if sliced:
+			_spawn_q.append(job)
+			mr["pending"] = int(mr["pending"]) + 1
+			made_t += 1
+		elif _spawn_job(job):
+			made_t += 1
+	for i in range(ng):
+		var job2 := {"kind": "gnoll", "at": at, "goal": goal, "halt": halt, "mr": mr, "sliced": sliced}
+		if sliced:
+			_spawn_q.append(job2)
+			mr["pending"] = int(mr["pending"]) + 1
+			made_g += 1
+		elif _spawn_job(job2):
+			made_g += 1
+	if halt.is_finite() and made_t + made_g > 0:
+		marches.append(mr)
+	if made_t + made_g > 0:
+		sorties += 1
+		GameManager.tm_event("lair_sortie", {"lair": int(l.get("side_faction")),
+			"trolls": made_t, "gnolls": made_g})
+	return [made_t, made_g]
+
+## Очередь рождения похода: {kind, at, goal, halt, parent, mr}
+var _spawn_q: Array = []
+## Отряды гноллов похода, чьи опоздавшие ещё рождаются очередью Main._horde_q:
+## sid → {"home": дом сейчас (привал или пятак), "done": {iid: true}}
+var _gnoll_fix: Dictionary = {}
+
+func _queued(kind: String) -> int:
+	var n := 0
+	for j in _spawn_q:
+		if String((j as Dictionary)["kind"]) == kind:
+			n += 1
+	return n
+
+## Кадр очереди: группы, пока не истёк бюджет (хотя бы одна — очередь движется)
+func _drain_spawn() -> void:
+	if get_tree() != null and get_tree().paused:
+		return
+	if not _spawn_q.is_empty():
+		var t_end: int = Time.get_ticks_usec() + int(_Opt.lair_sortie_ms * 1000.0)
+		var done := 0
+		while not _spawn_q.is_empty():
+			if done > 0 and Time.get_ticks_usec() >= t_end:
+				break
+			var job: Dictionary = _spawn_q.pop_front()
+			var mr: Dictionary = job["mr"]
+			mr["pending"] = maxi(int(mr.get("pending", 0)) - 1, 0)
+			_spawn_job(job)
+			done += 1
+	if not _gnoll_fix.is_empty():
+		_fix_gnolls()
+
+## Родить одну группу похода; false — не родилась (пень снесён, потолок орды)
+func _spawn_job(job: Dictionary) -> bool:
+	if main == null or not is_instance_valid(main):
+		return false
+	var at: Vector3 = job["at"]
+	var goal: Vector3 = job["goal"]
+	var halt: Vector3 = job["halt"]
+	var mr: Dictionary = job["mr"]
+	if String(job["kind"]) == "troll":
+		var parent = job["parent"]
+		if parent == null or not is_instance_valid(parent):
+			return false
 		var u: Unit = _TrollScene.instantiate()
 		u.faction = Constants.FACTION_GOBLIN
 		u.set("ford_hold", _spread(goal, sortie_trolls, 6.0))
-		parent.add_child(u)
+		(parent as Node).add_child(u)
 		var a: float = TAU * float(sortie_trolls) * 0.618
 		var px: float = at.x + cos(a) * 9.0
 		var pz: float = at.z + sin(a) * 9.0
@@ -175,36 +250,61 @@ func launch_sortie(l: Node) -> Array:
 		u.command_move(GameManager.land_target(u.get("ford_hold")))
 		patch_trolls.append(u)
 		sortie_trolls += 1
-		made_t += 1
+		return true
 	var size: int = int(_GobCfg.SQUAD_SIZE.get("gnoll", 12))
-	for i in range(maxi(ng, 0)):
-		var a: float = TAU * float(sortie_gnolls) * 0.618 + 1.3
-		var base: Vector3 = GameManager.land_target(at + Vector3(cos(a) * 11.0, 0.0, sin(a) * 11.0))
-		var sid: int = int(main.call("spawn_goblin_squad", "gnoll", size, base, false, 0, false))
-		if sid <= 0:
+	var a2: float = TAU * float(sortie_gnolls) * 0.618 + 1.3
+	var base: Vector3 = GameManager.land_target(at + Vector3(cos(a2) * 11.0, 0.0, sin(a2) * 11.0))
+	var sliced: bool = bool(job.get("sliced", false))
+	var sid2: int = int(main.call("spawn_goblin_squad", "gnoll", size, base, sliced, 0, false))
+	if sid2 <= 0:
+		return false
+	var home: Vector3 = _spread(goal, sortie_gnolls + 1, 12.0)
+	if halt.is_finite():
+		var gh: Vector3 = _spread(halt, sortie_gnolls + 1, 12.0)
+		mr["gnolls"].append([sid2, home, gh])
+		home = gh
+	var fix := {"home": home, "done": {}}
+	_apply_gnoll_home(sid2, fix)
+	if sliced:
+		_gnoll_fix[sid2] = fix
+	patch_gnoll_squads.append(sid2)
+	sortie_gnolls += 1
+	return true
+
+## Дом и приказ тем бойцам отряда, кому их ещё не давали
+func _apply_gnoll_home(sid: int, fix: Dictionary) -> void:
+	var sq: Variant = GameManager.squads.get(sid)
+	if sq == null:
+		return
+	var done: Dictionary = fix["done"]
+	var home: Vector3 = fix["home"]
+	for m in (sq as Dictionary)["members"]:
+		if m == null or not is_instance_valid(m):
 			continue
-		var home: Vector3 = _spread(goal, sortie_gnolls + 1, 12.0)
-		if halt.is_finite():
-			var gh: Vector3 = _spread(halt, sortie_gnolls + 1, 12.0)
-			mr["gnolls"].append([sid, home, gh])
-			home = gh
-		for m in GameManager.squads[sid]["members"]:
-			if m == null or not is_instance_valid(m):
-				continue
-			m.set("lair", null)
-			m.set("home_pos", home)
-			(m as Unit).post_pos = home
-			(m as Unit).command_move(GameManager.land_target(home))
-		patch_gnoll_squads.append(sid)
-		sortie_gnolls += 1
-		made_g += 1
-	if halt.is_finite() and made_t + made_g > 0:
-		marches.append(mr)
-	if made_t + made_g > 0:
-		sorties += 1
-		GameManager.tm_event("lair_sortie", {"lair": int(l.get("side_faction")),
-			"trolls": made_t, "gnolls": made_g})
-	return [made_t, made_g]
+		var key: int = (m as Node).get_instance_id()
+		if done.has(key):
+			continue
+		done[key] = true
+		m.set("lair", null)
+		m.set("home_pos", home)
+		(m as Unit).post_pos = home
+		(m as Unit).command_move(GameManager.land_target(home))
+
+## Опоздавшие гноллы (очередь Main._horde_q): запись снимается, когда хвост
+## отряда родился весь
+func _fix_gnolls() -> void:
+	var q: Variant = main.get("_horde_q") if main != null and is_instance_valid(main) else null
+	var waiting: Dictionary = {}
+	if q is Array:
+		for e in (q as Array):
+			waiting[int((e as Dictionary)["sid"])] = true
+	for sid in _gnoll_fix.keys():
+		if not GameManager.squads.has(int(sid)):
+			_gnoll_fix.erase(sid)
+			continue
+		_apply_gnoll_home(int(sid), _gnoll_fix[sid])
+		if not waiting.has(int(sid)):
+			_gnoll_fix.erase(sid)
 
 ## ── ПРИВАЛ ПОХОДА (ТЗ 31.10.2026, lair_sortie_march) ──────────────────────
 ## Подступ к броду: вход брода с берега пня минус HALT_FORD_APPROACH поперёк
@@ -285,7 +385,8 @@ func _march_step(mr: Dictionary, now: float) -> bool:
 	mr["there"] = there
 	mr["alive"] = alive
 	if alive == 0:
-		return true
+		# Поход ещё рождается очередью (lair_sortie_slice) — привал не снят
+		return int(mr.get("pending", 0)) <= 0
 	var why := ""
 	var c := Vector3(sx / float(cnt), 0.0, sz / float(cnt))
 	if _foe_near(c, _Spawn.CONTACT_R):
@@ -323,6 +424,9 @@ func _march_release(mr: Dictionary) -> void:
 		var sq: Variant = GameManager.squads.get(int(e2[0]))
 		if sq == null:
 			continue
+		# Опоздавшие из очереди рождения — сразу к пятаку
+		if _gnoll_fix.has(int(e2[0])):
+			(_gnoll_fix[int(e2[0])] as Dictionary)["home"] = e2[1]
 		for m in (sq as Dictionary)["members"]:
 			if m == null or not is_instance_valid(m) or (m as Unit).is_dead():
 				continue

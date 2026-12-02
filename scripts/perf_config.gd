@@ -463,6 +463,9 @@ static var ring_skip_ranged: bool = true
 
 ## Снаряд без узла: полёт, втыкание и прилёты пачкой — в ядре (ArmyCore.ProjectileFire)
 static var projectile_core: bool = true
+## 01.12.2026: кость гнолла в полёте — весь лист Gnoll_Bone (4 кадра) листает шейдер слоя
+## (кадр от TIME и номера экземпляра, ноль работы на ЦП); false — первый кадр с кручением
+static var bone_sheet_anim: bool = true
 
 ## GCSettings.LatencyMode = SustainedLowLatency (gen2 только фоном); ставится раз в GameManager._ready
 static var gc_low_latency: bool = true
@@ -496,6 +499,8 @@ static var atk_half_contact: bool = true
 static var audit_pack: bool = true
 ## Пакет 2: конница в автопилоте до рубежа разгона; построено и ВЫКЛЮЧЕНО по замеру (в шуме — дорог контакт, не подход)
 static var rider_autopilot: bool = false
+## ТЗ 26.11.2026: цель за поводком отряда — подход всё равно ведёт ядро, будит выход бойца за поводок (ArmyCore.AutopilotLeash); false — шаг в GDScript каждый тик
+static var approach_leash_core: bool = true
 ## Причины пробуждений строки / отказов объявить тишину (только при vis_meter); печатает qa_bigstand/VisAb
 const VIS_WHY_NAMES := ["прочее", "pose_dirty", "flip_dirty", "_wake_process", "ход↔стоп (_mv_tick)",
 	"разворот хода", "смена цели", "удар (анимация)", "смена ряда", "смена состояния",
@@ -508,6 +513,7 @@ static var vis_noq: PackedInt32Array = PackedInt32Array()
 ## Почему тик бойца в досягаемости цели не ушёл в дрёму (только при tick_meter)
 const ATK_WHY_NAMES := ["взвёл дрёму", "остаток ≤ запаса", "разгон", "нет строки", "ждёт залпа"]
 static var atk_why: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0])
+static var atk_dbg: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0])
 
 static func vis_why_reset() -> void:
 	vis_why.resize(VIS_WHY_NAMES.size()); vis_why.fill(0)
@@ -549,10 +555,16 @@ static var horde_spawn_ms: float = 4.0
 static var cav_front_only: bool = true
 ## Прорыв конницы после удара, пересканирование цели, поводки от рубежа разгона (ТЗ 11.11.2026)
 static var cav_breakthrough: bool = true
+## ТЗ 26.11.2026: одиночный всадник (меньше двух своих в 8 м) в прорыве — энергия ≤ 3 тел и ≤ 2 удара (Unit.LONE_*); натиск строем прежний
+static var cav_lone_cap: bool = true
 ## ТЗ 11.11.2026 (четвёртое письмо): катапульта не крутится в плоскости экрана — только зеркало влево/вправо, как у пехоты (разворот фазы 2 от 11.11); false — прежний поворот корпуса на любой угол
 static var catapult_flip_only: bool = true
 ## ТЗ 11.11.2026: ядро катапульты при падении раскалывается (лист Stone Projectile) и остаётся торчать из земли наполовину; false — только пыль
 static var catapult_stone_fx: bool = true
+## 01.12.2026: ядро катапульты по тегам Stone Projectile.aseprite (кадр 100 мс): полёт Stone_Spinning 10 к/с,
+## взрыв Stone Explosion — все 6 кадров по 0.1 с (последний не срезан), низ на грунте; выстрел — свистом как у
+## баллисты (catapult_whoosh); снаряд не вылетает из разбитой катапульты; чужое ядро и взрыв прячет туман
+static var catapult_stone_v2: bool = true
 ## ТЗ 11.11.2026 (пятое письмо): рабочий у ЦЕЛОГО рудника, в котором нет места (или рудник чужой), снимает задачу стройки; false — стоит у стены с молотком вечно
 static var mine_full_release: bool = true
 ## ТЗ 11.11.2026 (пятое письмо): значки над отрядами («!», «?», меч, щит, +XP) едут за отрядом пружиной без рывков, проявляются с подъёмом и гаснут плавно; false — прежняя ступенчатая доводка
@@ -574,6 +586,10 @@ static var boss_withdraw: bool = false
 static var boss_horn: bool = true
 ## ТЗ 29.10.2026: «Удар Свинобосса» — таран строя копейщиков раз в BOSS_RAM_CD_SEC со свитой в прорыв (PigBoss.ram_*, PigBossCommander._tick_ram); копья и Стена копий его не держат
 static var boss_ram: bool = true
+## ТЗ 24.11.2026, п. 5: подавление аур людей видно — над отрядом в ауре босса красный «−» вместо зелёного «+» (RelicManager._update_aura_view), над гоблинами под кличем — фиолетовые «+» (PigBoss._tick_ally_icons)
+static var boss_aura_icons: bool = true
+## ТЗ 24.11.2026, п. 5: горн орды на каждый старт атаки отряда после паузы, [A] простого штаба и таран босса (AudioManager.play_attack_horn, окно горна 10 с на всю орду)
+static var horde_attack_horn: bool = true
 ## ТЗ 29.10.2026: оружие босса — длина, урон и сектор взмаха туши (STATS["big_goblin"], BIG_SWEEP_*); false — своё (STATS["pig_boss"], BOSS_SWEEP_*)
 static var boss_big_weapon: bool = true
 ## ТЗ 29.10.2026: зонд босса (приказы, горн, таран, отход, сводка hp/свиты) — строки «[ЗОНД boss_…]» и события телеметрии
@@ -690,11 +706,28 @@ static var spawn_slice_n: int = 10
 static var boss_spawn_slice: bool = true
 ## Кадры туши тролля режутся один раз на партию (Troll.corpse_cut; false — на каждую гибель заново, с чтением листа)
 static var troll_corpse_cache: bool = true
+## 01.12.2026: цикл дубины тролля — Windup перед каждым ударом (из паузы удара, темп прежний),
+## одышка после доигранной ленты последнего удара серии, без перебивания; false — прежний цикл
+static var troll_windup_cycle: bool = true
+## 01.12.2026: на туше тролля две половины сломанной дубины (Troll_ClubPart1/2) падают на землю кадр в кадр с Troll_Dead
+static var troll_club_parts: bool = true
 ## Листы новых родов, ядра катапульты и туши тролля собираются под экраном загрузки (Main.start_game; false — в миг первого появления)
 static var art_prewarm: bool = true
+## ── РЫВКИ КАДРА ПО СТОРОЖУ (партии .exe 22.11.2026) ──────────────────────
+## Обводка знамён маской и сдвигами blend_rect, бит в бит как прежняя (BannerArt._outline_fast; false — get_pixel по соседям, 30-50 мс на полотно)
+static var banner_outline_fast: bool = true
+## Поход пня выходит по одной группе (тролль / отряд гноллов) за кадр в бюджете lair_sortie_ms (LairDirector; false — весь поход одним кадром, 30-35 мс)
+static var lair_sortie_slice: bool = true
+static var lair_sortie_ms: float = 3.0
+## Стартовый резерв орды — по отряду за такт вожака (GoblinAI._spawn_start_reserve; false — десять отрядов первым тактом, 61 мс)
+static var horde_reserve_slice: bool = true
+## Лучники на крыше: кадр листа режется один раз на папку, текстура общая (RoofGarrison; false — get_image листа на каждого, 36 мс на 30)
+static var roof_sprite_cache: bool = true
 ## СТОРОЖ ТЯЖЁЛЫХ КАДРОВ (ТЗ 19.11.2026): кадр длиннее frame_watch_ms пишет в лог строку «[ТЯЖЁЛЫЙ КАДР]» с раскладкой по этапам (TelemetryLogger._fw_check); только настоящая партия под telemetry_deep
 static var frame_watch: bool = true
 static var frame_watch_ms: float = 45.0
+## Листы, прочитанные с диска за текущий кадр (SpriteSheetParser, промах кэша): сторож называет их в строке тяжёлого кадра — лог .exe 24.11.2026 показывал прирост текстур на 1-33 МБ без имён
+static var fw_art: PackedStringArray = PackedStringArray()
 ## Не чаще одной строки за столько секунд стены (пропущенные считаются)
 static var frame_watch_gap_sec: float = 2.0
 ## Этап → мкс за ТЕКУЩИЙ кадр (чистит сторож на границе кадра)
@@ -717,6 +750,40 @@ static func fw_unit(u: Object, usec: int) -> void:
 static func fw_add(bucket: String, usec: int) -> void:
 	var fv: Variant = _fw.get(bucket)
 	_fw[bucket] = usec if fv == null else int(fv) + usec
+	if sys_meter:
+		var tv: Variant = _fw_tot.get(bucket)
+		_fw_tot[bucket] = usec if tv == null else int(tv) + usec
+
+## Предпаника: на прежнем пороге паники (PREPANIC_ALIVE_FRAC) отряд только пугается — полый белый «!», бой продолжается; жребий бегства — с PANIC_ALIVE_FRAC (false — паника сразу на 30 % живых)
+static var prepanic: bool = true
+## Знамя отряда — узкий флаг с двумя языками и широкими галочками (набросок утверждён 27.11.2026; false — прежний треугольный вымпел)
+static var banner_swallow: bool = true
+## Поле знамени — по ЦВЕТУ стороны из настроек (GameManager.color_of): синий / красный / жёлтый (на жёлтом старшие галочки красные); прочие цвета и false — как раньше: игрок синий, противник красный
+static var banner_side_color: bool = true
+## Замес под дрёмой: упёршийся передний ряд дремлет всю перезарядку, шаг вжимания кладёт ядро (ArmyCore.AtkSnoozeArmMix; false — шаг замеса каждый такт из GDScript, дрёмы нет)
+static var mix_core: bool = true
+## Хвост тика считает по колонкам ядра: сводка отряда одним вызовом вместо обхода состава (смыкание, подтяг к бою, мораль), неизменный строй повторно не судится, масса сторон — ArmyCore.MassAcc (false — обходы members в GDScript)
+static var tail_core: bool = true
+## Части tail_core битами (A/B): 1 суд смыкания, 2 подтяг к бою, 4 мораль, 8 масса сторон
+static var tail_core_parts: int = 15
+## ЗАГЛУШКА ЗАМЕРА ПОТОЛКА (только стендам): хвост тика без смыкания, подтяга, морали и массы
+static var tail_stub: bool = false
+## Честная цена веток автомата боя (стендам): ОДНА пара часов на тик бойца, корзина — тег ветки (Unit._pa_tag) или 40 + состояние; внутренних часов профиля нет
+static var tag_meter: bool = false
+static var _tag_us: PackedInt64Array = PackedInt64Array()
+static var _tag_n: PackedInt64Array = PackedInt64Array()
+static func tag_add(tag: int, usec: int) -> void:
+	if _tag_us.size() < 64:
+		_tag_us.resize(64); _tag_n.resize(64)
+	_tag_us[tag & 63] += usec
+	_tag_n[tag & 63] += 1
+static func tag_reset() -> void:
+	_tag_us.fill(0); _tag_n.fill(0)
+
+## Сумма этапов кадра за замер (стендам: честная раскладка тика четырьмя парами часов на кадр, без профиля)
+static var _fw_tot: Dictionary = {}
+static func fw_totals() -> Dictionary:
+	return _fw_tot
 
 ## Часы _process подсистем (ИИ, туман, HUD, выделение, Main, GameManager._process); одна проверка bool, когда выключено
 static var sys_meter: bool = false
@@ -725,6 +792,8 @@ static var _sys_max: Dictionary = {}
 static var _sys_n: Dictionary = {}
 
 static func sys_reset() -> void:
+	_fw_tot.clear()
+	tag_reset()
 	_sys_usec.clear()
 	_sys_max.clear()
 	_sys_n.clear()
@@ -918,8 +987,6 @@ static var formation_centred_tail: bool = true
 static var formation_stretch_tail: bool = true
 ## ТЗ 11.11.2026: стоящий в «Защите» ждёт такт агро в ядре, как «Вольно» (GDScript-тик раз в 0.5-2 с, а не каждый кадр, пока рядом враг); закрывающий брешь тикает как прежде; false — каждый кадр
 static var hold_idle_wait: bool = true
-## «Бег на месте» дольше RIP_CURE_MS лечится: новый путь, стоп у цели или пересчёт позы (Unit.cure_run_in_place)
-static var run_in_place_cure: bool = true
 ## Суровая сплочённость: дерущийся дальше COHESION_FIGHT_ZONES зон от отряда бросает бой и возвращается (_cohesion_guard)
 static var cohesion_strict: bool = true
 
@@ -1070,8 +1137,6 @@ static var black_box: bool = true
 static var am_no_reform: bool = true
 ## ТЗ 31.10.2026: монахи одного отряда не расходятся друг от друга (Monk._tick_spacing) — их держит строй отряда; расстановка спорила со смыканием, монахи ходили туда-обратно; false — прежнее
 static var monk_spacing_own_squad: bool = true
-## ТЗ 31.10.2026: [A] — надстройка над стойкой: отряд в «Защите» идёт с боем, НЕ переходя в «Атаку» (SquadCommander._drop_defense), бьёт встреченного фалангой — прямым приказом с переносом стены (как клик по ближнему отряду), по прибытии стоит в «Защите»; false — на марш [A] «Защита» снимается и возвращается по прибытии (28.10)
-static var am_keep_defense: bool = true
 ## ТЗ 31.10.2026: места строя раздаются ПО РЯДАМ (SquadFormation.rank_pairs: передние по курсу — в передние шеренги, в шеренге по порядку поперёк курса) — в смыкании и в марше [A] к местам у точки; false — жадно «место по порядку → ближайший» (крест-накрест, бойцы шли назад сквозь своих)
 static var rank_match: bool = true
 ## ТЗ 31.10.2026: смыкание после боя ставит переднюю шеренгу у передних бойцов по курсу (GameManager._slots_recentered, REFORM_FRONT_Q), хвост подтягивается вперёд; false — разметка по центру масс, передние идут назад
@@ -1084,6 +1149,14 @@ static var idle_form_up: bool = true
 static var faction_banners: bool = true
 ## ТЗ 31.10.2026: клик по знамени над отрядом выбирает отряд (SelectionManager._banner_squad_at) — свой выделяется, чужой открывает разведку; false — знамя не кликается
 static var banner_click: bool = true
+## Клик по знамени ловит только полотнище (по непрозрачным точкам холста), а не верхние 60 % квада во всю ширину
+static var banner_click_cloth: bool = true
+## Картинки панели (значки приёмов, иконки построек, портреты) держатся в памяти: без этого каждое выделение читало их с диска заново (рывок 45-80 мс на клик)
+static var ui_tex_keep: bool = true
+## Приказ игрока у кромки воды: строй ложится целиком на свой берег (центр отходит от русла), а не раздаётся поштучно по обоим берегам
+static var order_bank_fit: bool = true
+## Общий фокус отряда не перебивает ход игрока: приказ проверяется у всех бойцов, а не у первого живого
+static var focus_order_all: bool = true
 ## ТЗ 31.10.2026: овцеферма — клик по своей овце открывает её ферму, без выделения наведение на построенную ферму даёт палец и мягкую подсветку (Building.set_hover_glow); false — клик по овце выделяет овцу, наведения нет
 static var pen_hover: bool = true
 ## ТЗ 31.10.2026: рабочие по своему золотому руднику — курсор кирка, рудник мигает (flash_accept), реплика «Go/Come on» (AudioManager «worker_gold»); false — палец и без отклика
@@ -1127,6 +1200,8 @@ static var gnoll_no_retreat: bool = true
 static var warrior_shield_dynamic: bool = true
 ## В рукопашной мечник между ударами под щитом (−50 %), после серии ударов открыт
 static var warrior_melee_guard: bool = true
+## ТЗ 26.11.2026: щит поднимает только ПОЛУЧЕННЫЙ урон (стрела, удар), без урона опущен — и в «Защите», и в «Ярости»
+static var warrior_shield_on_hit: bool = true
 ## «Стена щитов» в «Защите»: −80 % и стрел, и стали, удары втрое реже
 static var warrior_shield_wall: bool = true
 ## «Стена щитов» смыкает ряды: разметка мечников в «Защите» сжимается к передней
@@ -1137,6 +1212,23 @@ static var warrior_wall_tight: bool = true
 ## своих в MASS_R, каждый с весом живые/штат): кулак сносит одиночку, 1 на 1 —
 ## паритет, строй в три отряда вглубь конница не сдвинет
 static var mass_push: bool = true
+## Лента фронта (проект 27.11.2026), этапы 0-1: ядро 4 раза в секунду считает фронт отряда (точка, нормаль, полуширина) и пояс каждой строки — удар / подпор / резерв. ТОЛЬКО расчёт: бой и шаг его не читают
+static var front_band: bool = false
+## Отладочная отрисовка ленты (F6 в партии): линия фронта и точки поясов — жёлтый удар, оранжевый подпор, зелёный резерв
+static var front_band_debug: bool = false
+## Лента фронта, этап 2: рукопашный в подпоре/резерве к цели не идёт — стоит на своём месте за фронтом (ждёт в ядре), следует за фронтом, когда тот ушёл вперёд; будят смена пояса на «удар», чужой в длине руки, цель в досягаемости. Включает и расчёт front_band
+static var front_band_hold: bool = true
+## Лента фронта, этап 3: вес глубины — толчок удара переднего и вес отряда в узле свалки растут с глубиной колонны за ним (свои задние ряды и отряды резерва в цепочке). Действует только вместе с front_band_hold
+static var front_band_press: bool = true
+## Резерв ленты фронта в русле (брод) не удерживается — идёт дальше
+static var front_band_ford_free: bool = true
+## Этап 4: удержанный в ядре резерв не считает разведение тел
+static var front_band_skip_sep: bool = true
+## Зонду: цена GDScript-тика бойцов по поясам ленты (работает внутри tag_meter)
+static var _band_us: PackedInt64Array = PackedInt64Array([0, 0, 0, 0])
+static var _band_n: PackedInt64Array = PackedInt64Array([0, 0, 0, 0])
+static func band_reset() -> void:
+	_band_us.fill(0); _band_n.fill(0)
 ## Первые MASS_IMPACT_SEC контакта отряда толчок сильнее (удар с разгона)
 static var mass_impact: bool = true
 ## ── MASS-PUSH (ТЗ 10.11.2026): вес отряда — головы × unit_stats_config.PUSH_WEIGHT, а не «живые/штат» ──
@@ -1194,6 +1286,10 @@ static var march_core_ford: bool = true
 static var reform_skip_dormant: bool = true
 ## «Вольно» ([C]): копейщики и мечники агрятся ОТРЯДОМ на отряд, а не поодиночке
 static var ease_squad_engage: bool = true
+## Авто-агро отрядом (27.11.2026): рукопашный вне SquadFocus/«вольно» (конница) заметил чужого — целью для всех становится чужой отряд (squad_attack_squad forced, без замка игрока), раз в AGGRO_SQ_CD_MS
+static var aggro_whole_squad: bool = true
+## Свиновсадник без охоты берёт поводок погони конницы базы (два рубежа разгона), а не пехотные 7 м
+static var rider_cav_leash: bool = true
 ## Рывок перед столкновением: за EASE_RUSH_DIST до цели шаг ×EASE_RUSH_MULT
 static var ease_rush: bool = true
 ## ТЗ 02.11.2026: рывок и по приказу атаки отряду «вольно» (не только по авто-агро)
@@ -1236,6 +1332,10 @@ static var gnoll_pack_patrol: bool = true
 static var squad_join_fight: bool = true
 ## ТЗ 04.11.2026 (скриншот 6): общий скан цели бойца (добор, радар стрелков, заслон), ответ на дальний обстрел и поиск гнолла не берут цель за глухим лесом (GameManager.forest_between, полоса aggro_forest_run); false — только авто-агро, как 03.11
 static var forest_scan_los: bool = true
+## ТЗ 23.11.2026 (лучники молчат у леса): лучший кандидат скана за глухим лесом — берётся ближайший видимый из 3 ближайших бойцов и ближайшего каждого отряда (до 8 проверок леса, Unit._nearest_visible_enemy), а не «никого»; стрелок, чей ответ отряда за лесом, ищет сам; false — прежнее
+static var forest_los_next: bool = true
+## ТЗ 23.11.2026: стрелок под замком, чья цель ушла за дальность, бьёт нефорсированно ближайшего в своей дальности из тех, кто идёт на наших (его цель — наш боец; самооборона; стоящую приманку не трогает — qa_target_lock F2; замок цел, вернулась цель — огонь на неё, Unit._lock_idle_fire); false — ждёт молча, как прежде
+static var archer_lock_idle_fire: bool = true
 ## ТЗ 04.11.2026: перемирие соблюдается строго — пока оно идёт, ИИ (красный, орда, дикие) не нападает на постройки и рабочих игрока и не входит в TRUCE_BASE_R от его крепости (точка приказа выносится за круг, цель внутри не берётся); ответный удар красного до часа штурма не идёт к базе игрока; false — прежнее
 static var truce_strict: bool = true
 ## Раздача приказов красного ИИ — бюджетом ВРЕМЕНИ на кадр (EnemyAI.ORDER_BUDGET_USEC), план отряда продолжается со следующего бойца; false — прежние 200 бойцов целыми отрядами (ТЗ 03.11.2026)
@@ -1316,6 +1416,16 @@ static var squad_march_voice: bool = true
 static var build_click_ack: bool = true
 ## Партия 12.11.2026 16:22: «бег на месте» — качание тела туда-сюда (шаг — отжим) держало ленту шага при нулевом продвижении; путь ≥ Unit.JIT_GROSS_M за Unit.JIT_WIN_MS при чистом смещении < Unit.JIT_NET_FRAC пути гасит ленту до покоя (ядро LookPass и Unit.walk_anim_recently); false — прежнее
 static var walk_jitter_guard: bool = true
+## ТЗ 23.11.2026 (бег на месте у рудника): покачивание шага (bob) по ФАКТУ смещения — то же окно хода, что лента шага (ядро ArmyCore.LookWindow, GDScript walk_anim_recently); false — по velocity (намерению): упёршийся в MOVING подпрыгивал на месте
+static var bob_fact: bool = true
+## ТЗ 23.11.2026: поза копейщика с направленными листами (ядро её не ведёт) пересчитывается по событию «лента шага погасла/зажглась по факту» (Unit.walk_anim_recently) — и вне LOD; false — только по смене _mv_moving (порог 0.6 м/с) и расписанию, «бег» держался в покое
+static var walk_pose_fact: bool = true
+## ТЗ 23.11.2026: выключение тумана (песочница, стенды) показывает спрятанные под пеленой постройки — иначе рудник/чужая база оставались с collision_layer 0 и клик по рисунку не попадал; false — прежнее
+static var fog_off_reveal: bool = true
+## ТЗ 23.11.2026 (S5 qa_order_chase): угол маршрута в непроходимом (разнос дороги отряда смещением бойца клал угол в воду у берега) переносится на ближайшую проходимую точку в GameManager.ROUTE_DRY_R или выбрасывается; false — прежнее (мечник 120 с в MOVING к углу в воде)
+static var route_dry: bool = true
+## ТЗ 23.11.2026 (S4 qa_order_chase): прогресс к точке в лестнице застревания (Unit._tick_stuck) — от лучшей дистанции, а не от прошлого замера: орбита/качели у точки копят застой и кончаются вызволением/сдачей «встать здесь»; false — прежнее (90 с в MOVING по орбите)
+static var stuck_best_progress: bool = true
 ## Партия 12.11.2026: «?» над отрядом гаснет, когда весь отряд встал в покой (IDLE, никто не хочет идти) — не раньше Unit-срока StateMarkers.STUCK_IDLE_MIN_MS; false — только по сроку 3 с/сдвигу/приказу
 static var stuck_mark_idle_clear: bool = true
 ## Письмо 12.11.2026 (вечер): паника — всегда белый «!», мягкое дыхание StateMarkers.PANIC_SOFT_SEC 2.4 с, яркость не ниже PANIC_SOFT_MIN (бойцы вспыхивают раз в тот же период); отход/лечение — ровный жёлтый; false — мигание жёлтый↔белый 1.1 с (11.11)
@@ -1372,6 +1482,10 @@ static var cav_heavy_charge: bool = true
 static var house_fame: bool = true
 ## Галоп конницы (ТЗ 13.11.2026, AudioManager._sweep_gallop): 2 — табун тремя слоями (фаза на треть, питч 1.00/0.94/1.06), 1 — цельный луп pwlpl, 0 — всадники и кабаны звучат маршем пехоты, как прежде
 static var cav_gallop_audio: int = 2
+## Починка галопа (27.11.2026): гистерезис GALLOP_HOLD_SEC, ход по факту, отход приказом и отбившийся дальше GALLOP_STRAY_M — одиночка (dragon studio), возврат голоса из хвоста без перезапуска лупа, одиночка громче
+static var gallop_fix: bool = true
+## Галоп (01.12.2026): голос рода переходит к соседнему отряду с места (фаза лупа и громкость те же) вместо затухания и перезапуска; false — перезапуск, как было
+static var gallop_handover: bool = true
 ## Клич «Charge!» у всадников людей: приказ атаки ПКМ, начало рывка, столкновение — шанс и окно отряда (AudioManager.CAV_CRY_*); false — без клича
 static var cav_charge_cry: bool = true
 ## Линия стрельбы (ТЗ 13.11.2026, ночь, «каша»): отряд стрелков [A], у которого четверть и больше не достают до врага, встаёт СТРОЕМ отряда (кирпич cols×rows, лицом к врагу) позади своего ближнего фронта в пределах дальности (SquadCommander._archers_fire_line); false — каждый стрелок идёт к ближайшему врагу сам на 0.8 дальности (дуга-«забор» за спинами своей пехоты)
@@ -1482,7 +1596,8 @@ static var tutorial_tips_node: bool = true
 ## ТЗ 18.11.2026: при открытой панели Tab отряды, отправленные «В замок», сразу выпадают из списка и выделения (HUD._drop_sent_squads)
 static var castle_drop_from_tab: bool = true
 ## Tab на выделении из одних рабочих раскладывает их карточками; рабочий с приказом выпадает из пачки (HUD.wpack_tab, ТЗ 19.11.2026)
-static var worker_tab_pack: bool = true
+## РАЗВОРОТ 22.11.2026 (п. 7): рабочих Tab на единички не раскладывает, верхней панели «Рабочих: N» нет
+static var worker_tab_pack: bool = false
 ## Панель рабочих вровень с окошком строя над картой (HUD._sync_panel_height, ТЗ 19.11.2026)
 static var worker_panel_align: bool = true
 ## Тёмно-коричневая кнопка «Tab» над портретом при выделении больше одного (HUD._tab_btn)
@@ -1503,6 +1618,12 @@ static var tip_front: bool = false
 static var tip_tab: bool = false
 ## Подсказка «Отряд … — N бойцов. Клик — выделить только этот отряд» у карточек отрядов — снята (20.11.2026)
 static var squad_card_tip_off: bool = true
+## 01.12 ночь: наведение на карточку отряда в нижней панели — карточка его характеристик со значками
+## (здоровье/атака/броня/защита/скорость/интервал/дальность, итог с кузницей и рангом; HUD._squad_stats_card)
+static var squad_card_stats_tip: bool = true
+## 01.12 ночь: новая партия — 15 стартовых рабочих (unit_stats_config.PLAYER_START_WORKERS), потолок рабочих
+## без крепости не ниже стартовой бригады (GameManager.pop_worker_cap)
+static var start_workers_15: bool = true
 ## Панель отряда — ряд приёмов по фактическому числу кнопок, а не резерв на BTN_COLS (20.11.2026)
 static var squad_panel_tight: bool = true
 ## Несколько отрядов одного рода — панель того же габарита, что у одного: заголовок рода и шкала опыта (20.11.2026)
@@ -1560,6 +1681,8 @@ static var goblin_no_knockback: bool = true
 static var remnant_autoburn: bool = true
 ## ТЗ 20.11.2026 (третье письмо, п. 5): три тыквенных поля лагеря орды разнесены шире (Main.CAMP_PUMPKIN_FIELDS_WIDE), куртины каждого поля — реже и шире
 static var pumpkin_fields_wide: bool = true
+## ТЗ 25.11.2026, п. 1: три тыквенных поля слиты в одно большое левее золотого рудника орды (Main.CAMP_PUMPKIN_ONE_*). false — три поля, как было
+static var pumpkin_field_one: bool = true
 ## ТЗ 20.11.2026 (третье письмо, п. 2): карточка слота гарнизона — название отряда, иконка, состав и шкала лечения с остатком времени (HUD._garrison_card) вместо «Гарнизон 30/30»
 static var garrison_heal_card: bool = true
 ## Рабочие по приказу «чинить» после этого здания сами чинят все повреждённые свои постройки по очереди, ближайшее первым (ТЗ 19.11.2026)
@@ -1588,6 +1711,10 @@ static var horde_order_damp: bool = true
 static var volley_point_blank: bool = true
 ## ТЗ 14.11.2026 (второе письмо, п. 3): масштаб пепелища хижины орды (GoblinHut.ruin_scale) — 1.7 (ТЗ 13.11, ночь) давал руины крупнее живого шатра, кольцо «камней» вокруг лагеря; меньше живой хижины, как руины людских домов
 static var goblin_ruin_scale: float = 0.85
+## 01.12.2026: пепелище орды — свой спрайт Goblin_House_Destroyed (хижина, дом вождя, кузница); false — людское House_Destroyed
+static var goblin_ruin_sprite: bool = true
+## доп. множитель пепелища крупных построек орды (дом вождя ×2 коробки, кузница ×1.6) поверх goblin_ruin_scale
+static var goblin_ruin_big_mult: float = 1.2
 ## ТЗ 14.11.2026 (второе письмо, п. 4): тыквы лагеря орды — «дикое поле» (Main._camp_pumpkin_wild): плотные куртины с редеющим краем, отбор Пуассона, разный размер, зеркало рисунка; false — гряды ТЗ 13.11
 static var pumpkin_wild_field: bool = true
 
@@ -1608,7 +1735,7 @@ static var mass_hold_band: float = 1.0
 ## ТЗ 14.11.2026 («FPS при приказе большой группе»): приказ движения игрока раздаётся дёшево — точка с суши не пересаживается второй раз (Unit.order_landed), скан билета прохода — раз на отряд (GameManager.squad_no_foe_within), прямая своя дорога без A* (squad_leg), остаток сверх бюджета — очередью по отрядам (SelectionManager._order_q); false — как прежде, всё в кадр клика
 static var order_batch: bool = true
 ## Бюджет раздачи приказа движения за кадр, мс (отряд целиком; первый отряд — всегда)
-static var order_batch_ms: float = 4.0
+static var order_batch_ms: float = 2.5
 ## Очередь раздачи покрывает и растяг ПКМ (линия), и ПКМ-атаку большой группой (ТЗ 20.11.2026: клики 50-110 мс); малый клик (меньше order_batch_min_men бойцов) раздаётся сразу, как раньше
 static var order_batch_line: bool = true
 ## Указатели приказов (кольца цели и точки хода) при большом выделении пересобираются реже: период 6 кадров + 1 на 60 выделенных бойцов, потолок 30 (ТЗ 20.11.2026: 7.7 мс в каждом шестом кадре при выделенной армии)
@@ -1618,13 +1745,37 @@ static var tail_spread: bool = true
 ## Точка патруля гнолла выносится из непроходимой клетки (лес-стена, вода) через nearest_passable (ТЗ 20.11.2026: 180 nav_loop и 30 вызволений за партию у трёх стай)
 static var gnoll_patrol_passable: bool = true
 static var order_batch_attack: bool = true
+## Партия .exe 30.11.2026 (рывок на клике атаки / [A] у брода): запись очереди раздачи — отряд — исполняется по бойцам, пока есть бюджет кадра order_batch_ms; остаток уходит в голову очереди на следующий кадр (SelectionManager._ob_each). Было: отряд целиком за кадр, 6-7 мс в среднем и до 15-18 мс на отряд у брода; false — как было
+static var order_batch_split: bool = true
+## Бюджет раздачи за кадр при order_batch_split, мс: больше — армия получает приказ быстрее, но кадры после клика тяжелее (3.5 мс: 41 отряд у брода — ~1.3 с, +3.5 мс к кадру)
+static var order_batch_split_ms: float = 3.5
+## Партия .exe 30.11.2026: обратная связь клика [A] (контуры разметки, места, значок над отрядами) рисуется в следующем кадре, а не в обработчике ввода; false — как было
+static var click_feedback_defer: bool = true
+## Партия .exe 30.11.2026: список отрядов выделения считается раз на кадр и версию выделения (SelectionManager.selected_squad_ids), «идёт в замок» — раз на отряд, а не на бойца (drop_castle_bound); false — как было
+static var click_sel_memo: bool = true
 static var order_batch_min_men: int = 150
+## Партия .exe 01.12.2026: колокол «рабочие в замок» раздаёт приказ порциями по 3 за кадр (false — всем в кадре клика: 70 рабочих = ввод 29 мс)
+static var shelter_slice: bool = true
+## Партия .exe 01.12.2026: порция рождения spawn_slice_n — ОДНА НА КАДР на все постройки (false — у каждой постройки своя: два барака в кадре = 20 бойцов, хвост кадра 22 мс)
+static var spawn_slice_shared: bool = true
 ## ТЗ 14.11.2026 (третье письмо, утверждённая архитектура пуша): УЗЛЫ СВАЛКИ — пары контакта отрядов в ядре (ArmyCore.PushContacts), связные группы, вес «живые × род × мораль × стойка» с вливанием и рывком, сглаженный баланс P с мёртвой зоной, гармошка проигравшего до половины глубины, наступление победителя, «Защита» несдвигаема при живом переднем ряде (GameManager._push_nodes_tick); false — снос 10.11 (_sweep_mass: свой круг 14 м, перевес 1.3)
 static var push_nodes: bool = true
 ## ТЗ 14.11.2026 (третье письмо, узел 2, «красные гибнут поштучно на своей половине»): отходящий в замок отряд ИИ, которого НАГНАЛИ (≥2 бойцов под ударом игрока за 1.5 с и чужой в 4 м от ударенного), разворачивается и дерётся ВСЕМ отрядом (EnemyAI._retreat_turn) и 12 с отход не начинает; false — как прежде: отход спиной (без ответа и авто-агро) до ворот, «в бою» его не видел никто — у отходящего нет цели, squad_engaged = 0
 static var red_retreat_turn: bool = true
 ## Наступление победителя в узле свалки (push_nodes): фронт стороны с P ≥ мёртвой зоны идёт за отходящим (режим 3); false — победитель стоит, отходит только проигравший
 static var push_follow: bool = true
+## 01.12.2026: гармошка расправляется — вне проигрыша тыл отходит до строевой глубины (GameManager.PUSH_CMP_RELAX), и следующий толчок снова сжимает строй, а не пятит его целиком
+static var push_cmp_relax: bool = true
+## 01.12.2026 вечер, решения владельца по гармошке: сжатый до предела отряд пятится медленнее (GameManager.PUSH_BLOCK_SLOW)
+static var push_block_slow: bool = true
+## «Защита» упруго поджимается до PUSH_WALL_CMP_MIN глубины и стоит (РАЗВОРОТ «массой не сдвигается» 14.11)
+static var push_wall_cmp: bool = true
+## победитель наступает гармошкой: перед впереди, строй тянется до PUSH_EXT_MAX, тыл догоняет
+static var push_win_cmp: bool = true
+## 01.12.2026 вечер: скачка конницы громче на AudioManager.GALLOP_LOUD_DB (6 дБ) — «в игре почти не слышно»
+static var gallop_loud: bool = true
+## 01.12.2026: выстрел баллисты башни — два свиста (ballista_shot_01/02.mp3) вразнобой; false — прежний синтез
+static var ballista_whoosh: bool = true
 ## ТЗ 15.11.2026 (скриншот 00:21, «отряд копейщиков идёт кучей»): план красного ИИ с целью дальше AI_FORM_APPROACH_M от центра отряда (и никто ещё не рубится) ведёт отряд КИРПИЧОМ к точке AI_FORM_STANDOFF_M перед целью, атака — следующим тактом с места (EnemyAI._form_approach); false — command_attack каждому бойцу с любой дистанции (каждый идёт своим путём и темпом — «куча»)
 static var ai_form_approach: bool = true
 ## ТЗ 15.11.2026 (п. 5, очередь отстройки руин): ПКМ рабочими по своей руине при уже идущей отстройке другой руины (или с Shift) ставит новую площадку в ОЧЕРЕДЬ рабочих (Worker._build_queue), а не перебивает текущую; цена — build_cost_for (как у новой), нет ресурсов — отказ с подсказкой, клик съеден; false — каждый клик по руине снимает рабочих на новую площадку, цена — базовая building_cost, отказ проваливается в марш
@@ -1728,7 +1879,7 @@ static var am_archer_hold_at_dest: bool = true
 static var fire_line_rows_reach: bool = true
 ## ТЗ 20.11.2026 (четвёртое письмо, п. 5): кнопка [A] панели команд горит, пока у выделения выполняется марш с боем (HUD._tick_squad_cmd_live, раз в 0.25 с; горит и когда идёт часть выделения); false — ряд перекрашивается только по событиям (клик [A] гасил кнопку до постановки на учёт)
 static var am_button_live: bool = true
-## ТЗ 20.11.2026 (четвёртое письмо, п. 5): [A] игрока снимает «Защиту» — отряд переводится в «вольно», как кнопкой стойки, и по прибытии стойка не возвращается (SquadCommander._drop_defense); РАЗВОРОТ am_keep_defense 31.10; false — прежнее (фаланга идёт с боем в «Защите»)
+## ТЗ 20.11.2026 (четвёртое письмо, п. 5): [A] игрока снимает «Защиту» — отряд переводится в «вольно», как кнопкой стойки, и по прибытии стойка не возвращается (SquadCommander._drop_defense); РАЗВОРОТ «[A] в Защите» 31.10 (ручка am_keep_defense и _def_forced сняты 23.11.2026 как недостижимые); false — на марш «Защита» снимается и возвращается по прибытии (28.10)
 static var am_drop_defense: bool = true
 ## ТЗ 20.11.2026 (четвёртое письмо, п. 5): командир [A] не сворачивает на бегущего в панике (белый флаг) позади курса приказа, стрелки — и на бегущего за дальностью; добивание бегущих не держит отряд «в бою» (SquadCommander._flee_skip/_any_engaged); false — прежнее
 static var am_no_panic_chase: bool = true
@@ -1772,6 +1923,14 @@ static var red_no_army_swing: bool = true
 static var red_block_cav_side: bool = true
 ## ТЗ 21.11.2026 (разгрузка CPU): простой штаб красного (scripts/ai/RedHQ.gd) — новобранцы ОДНИМ приказом встают на сбор у базы, пачка 1-2 отрядов получает ОДИН [A] на точку (пень → брод → два рудника → база игрока → база орды), дошедшие держат точку в «Защите» без новых приказов; роли, ответный удар, тактика и блок волны не работают; рабочих до 100; false — прежний ИИ с ролями
 static var red_hq_simple: bool = true
+## ТЗ 22.11.2026 (партия .exe, п. A): волна простого штаба орды не бросает [A] — без ложного отхода (feint давал отход 100/100), «тишина» у точки цели не копится и срок волны не истекает, пока отряды идут маршем [A]; дорога домой снимает режим [A] у командира; false — прежнее
+static var horde_simple_steady: bool = true
+## ТЗ 22.11.2026 (п. C): красный ставит склад у СКОПЛЕНИЯ дальних делянок (не у медианы всех дальних — она ложилась между лесом и рудником), место кольцами вокруг, потолок ECO_STOREHOUSES_NEAR (цена — как у игрока); false — медиана и ECO_STOREHOUSES
+static var red_store_near: bool = true
+## ТЗ 22.11.2026 (п. B): точка [A] простого штаба красного (и орды) вписывается в карту и на проходимое ДО раздачи мест (squad_inside по габариту строя), а точка марша — середина вписанных мест: рубежи по ±14-21 м вбок у рудника под кромкой карты лежали за краем, места зажимались на 25 м, и командир [A] переиздавал марш всему отряду каждые 3 с (600 приказов за 30 с, «бегают по пустой карте»); false — прежнее
+static var red_am_fit: bool = true
+## ТЗ 22.11.2026 (п. B, страховка в SquadCommander): отряд [A], которому марш переиздан «потерянным»/«застоем» AM_LOST_FIT_N раз подряд без продвижения, берёт точкой середину своих мест — недостижимая точка больше не крутит марш вечно (у всех сторон); false — прежнее
+static var am_lost_fit: bool = true
 ## ТЗ 21.11.2026 (разбор партии, п. 1а): командир [A] не переназначает бойца, у которого враг уже на длине оружия + 1 м (SquadCommander: squad_attack_squad/фронт на фронт); false — переназначает, если тот не из пары
 static var am_keep_engaged: bool = true
 ## ТЗ 21.11.2026 (п. 1б): подход к угрозе (_assist_move) не шлётся отряду, у которого рубится не меньше AM_BUSY_FRAC бойцов; false — шлётся
@@ -1784,8 +1943,12 @@ static var pull_stuck_all: bool = false
 static var horde_calm: bool = true
 ## ТЗ 21.11.2026 (четвёртое письмо, п. 1): простой штаб орды по образцу red_hq_simple — волна на месте получает ОДИН [A] на точку интереса группами по 1-3 отряда (у каждой группы своя точка), без пересмотра плана, фронта орды и якоря брода; вставшему без дела вне точки — тот же [A] не чаще 30 с (GoblinAI._simple_tick)
 static var horde_hq_simple: bool = true
-## ТЗ 21.11.2026 (письмо UI, п. 1): во всех древах кузницы нет диагональных стрелок, в двух нижних рядах нет горизонтальных связок (и стрелки C → D) — нижние ряды открываются только сверху; false — связи ТЗ 14.11 (forge_links_all)
-static var forge_links_trim: bool = true
+## ТЗ 21.11.2026 (письмо UI, п. 1): во всех древах кузницы нет диагональных стрелок, в двух нижних рядах нет горизонтальных связок (и стрелки C → D) — нижние ряды открываются только сверху; false — связи ТЗ 14.11 (forge_links_all). РАЗВОРОТ 24.11.2026 (решение владельца по REPORT_2026-11-23, п. 1): false — диагонали между рядами и ↔ в нижних рядах снова есть, путь изучения не обрывается
+static var forge_links_trim: bool = false
+## ТЗ 24.11.2026 (скриншоты 142415 / 233058): связи кузницы строго по зелёным меткам владельца — ↔ A-B и B-C в рядах 1-4, диагонали только ромбом B2 → A3/C3 → B4, C → D во всех рядах; сплошной сетки диагоналей нет (forge_config.MARKED_DIAGS); false — сетка forge_links_all/forge_links_trim
+static var forge_links_marked: bool = true
+## ТЗ 23.11.2026 (кузница, скриншот с зелёными пометками): каждая связь древа — стрелка с наконечником в обводке, выведенная из данных (вертикаль prerequisites ↓, связка link ↔, диагональ diag_ids, ворота ряда C → D во ВСЕХ рядах — снимает сокрытие C → D ручки forge_links_trim, сама зависимость row_gate не менялась); цвет: зелёный — путь открыт, серый — закрыт (HUD._draw_forge_arrows_v2); false — прежние стрелки
+static var forge_arrow_heads: bool = true
 ## ТЗ 21.11.2026 (п. 1): вкладки кузницы двуручника, всадника и катапульты закрыты замком, пока не изучено улучшение замка (keep_twohand / keep_stable / keep_siege) — игрок
 static var forge_tech_lock: bool = true
 ## ТЗ 21.11.2026 (п. 7): рудник берут ЗАХВАТОМ, а не ударами — авто-агро и цепочка замка на постройке не берут рудник целью, свои по своему руднику не бьют, после захвата атакующие его бросают; ПКМ игрока по чужому руднику по-прежнему бьёт
@@ -1838,12 +2001,36 @@ static var forge_lock_all: bool = true
 static var cav_cd_on_start: bool = true
 ## ТЗ 22.11.2026, п. Б2: паника — крупный скруглённый белый «!» со знамя, мигает гирляндой вместе с флагом отряда (белый ↔ флаг стороны)
 static var panic_garland: bool = true
+## ТЗ 22.11.2026 (день), п. 6: гирлянда без рывков — флаг плавно переливается цвет стороны → белый → цвет стороны (шейдер mix_amt), «!» светится в такт
+static var panic_garland_smooth: bool = true
+## ТЗ 22.11.2026 (день), п. 6: «!» отхода в крепость того же размера и вида, что у паники, но без мигания
+static var retreat_alert_big: bool = true
+## ТЗ 23.11.2026, п. 1: белый «!» ошеломления (тролль, туши, натиск конницы) и мягкой паники — тот же крупный скруглённый лист паники 1.35 м, а не мелкий 0.62 м
+static var white_mark_big: bool = true
+## ТЗ 25.11.2026, п. 3: знак ошеломления (сбитые встали) — КРАСНЫЙ «!»; паника, отход и очередь в лазарет — белые. Подпись — по роду ударившего (Unit.SHOCK_SRC_*)
+static var shock_mark_red: bool = true
+## ТЗ 23.11.2026, п. 2а: постройки не налезают друг на друга — основание с зазором (build_gap_m) и рисунок на экране (крыша переднего дома не заходит на задний)
+static var build_no_overlap: bool = true
+static var build_screen_overlap: bool = true
+static var build_gap_m: float = 0.5
+## ТЗ 23.11.2026, п. 2б: точка постройки — пересечение луча курсора с РЕЛЬЕФОМ, а не с плоскостью y = 0 (здание вставало «выше» клика на высоту/tan 45°)
+static var build_ray_terrain: bool = true
+## ТЗ 23.11.2026, п. 2: передняя грань кругов фундамента (block_circles) — у земли под низом рисунка, а не BLOCK_FRONT 0.35 (у замка было на 2 м позади нарисованной стены); действует при building_obstacles
+static var block_front_draw: bool = true
+## ТЗ 22.11.2026 (день), п. 3: отряды, идущие в крепость (поход/очередь лечения), в смешанном выделении не берут приказ — снимаются из выделения и доходят (SelectionManager.drop_castle_bound)
+static var castle_trip_keep: bool = true
+## ТЗ 22.11.2026 (день), п. 3: клик игрока по чужому бойцу — все выбранные отряды на ЕГО отряд, без раскладки по ширине чужого фронта (SelectionManager, frontline_targets); РАЗВОРОТ раскладки 2026-08
+static var click_target_all: bool = true
 ## ТЗ 22.11.2026, п. Б2: подпись значка при наведении — сразу целиком («Паникует»), без бегущей строки, плашка по длине слова
 static var marker_tip_instant: bool = true
 ## ТЗ 22.11.2026, п. Б1: крайние 4 м брода сверху и снизу — вода (как русло): там не ходят, столкнутый тонет; давление в воду топит за 0.9 с (было 2.5); всплеск +30 %
 static var ford_drown_edge: bool = true
+## ТЗ 23.11.2026, конница в реке: обход в пакетном шаге (касательная у чужого тела, ствол, фундамент, пол своих) разворачивал проверенный на воду шаг в кромку брода — итог перепроверяется, в воду с суши не входит (ArmyCore.StepWaterRecheck); у конницы шаг и разведение мерят воду ещё и передом корпуса (Unit.CAV_WATER_PAD 1 м, ArmyCore.SetWetPad); зонд qa_cav_ford/Probe
+static var step_water_recheck: bool = true
 ## ТЗ 22.11.2026, п. Б7: при выделении одних рабочих окошко строя [1]/[2]/[3] над мини-картой прячется
 static var form_panel_hide_workers: bool = true
+## ТЗ 23.11.2026, п. 4: клик по кнопке [1]/[2]/[3] над мини-картой сразу перестраивает ВЫДЕЛЕННЫЕ отряды на месте (тот же путь, что протяжка ПКМ: фронт по передней кромке группы, курс строя, ширина по штату). ТЗ 24.11.2026: кнопки действуют только при 2+ выделенных боевых отрядах (SelectionManager.form_buttons_enabled), при одном отряде или пустом выделении плитки тусклые и клик не делает ничего; клавиши 1/2/3 — как прежде (растяг ПКМ — режим превью, вне его — контрольные группы); false — кнопка всегда только ставит режим
+static var form_button_apply_now: bool = true
 ## ТЗ 22.11.2026, п. Б3: рабочий после сдачи груза берёт у кучи ближайшее свободное место (а не прежнее с дальней стороны — шёл сквозь камни и дрожал)
 static var worker_slot_near: bool = true
 ## ТЗ 22.11.2026, п. Б3: рабочий, зажатый внутри контура кучи по дороге к месту на кольце, через 0.5 с начинает работать там, где стоит (не продирается сквозь камни)
@@ -1858,3 +2045,199 @@ static var pull_stuck_cav: bool = true
 static var cav_fist_click: bool = true
 ## ТЗ 22.11.2026, п. Б3: «стоят в шаге от удара» — поиск врага в длине оружия у вставшего бойца для красного ИИ и орды (у игрока pull_stuck_all выключена — краснила qa_tz1120am/qa_target_lock)
 static var pull_stuck_ai: bool = true
+## ТЗ 22.11.2026 (лучники молчат под [A]): стрелок в покое, которому радар отряда (дальность от знаменосца) не дал цели, сам ищет врага в своей дальности — передние ряды и фланг линии стрельбы стояли без цели при враге в дальности; false — только ответ радара
+static var archer_own_scan: bool = true
+## ТЗ 22.11.2026 (лучники молчат под [A]): линия стрельбы (SquadCommander._archers_fire_line) не уводит на ячейку стрелка, у которого в дальности есть любой враг (не только отряд-цель), — он получает цель и бьёт с места; «не достающими» считаются только те, кому стрелять не в кого; false — уводились все, кто в этот миг не стрелял по отряду-цели
+static var fire_line_in_range_stay: bool = true
+## ТЗ 22.11.2026 (задние лучники в кашу): свежая линия стрельбы отряда — бронь на FIRE_LINE_HOLD_MS×2; линия соседнего отряда стрелков сдвигается от неё вдоль фронта (не отходя от врага), а не ложится в ту же точку (приказ линии в очереди ещё не переписал посты, free_squad_spot их не видел); false — только free_squad_spot
+static var fire_line_reserve: bool = true
+## ТЗ 22.11.2026 (лучники молчат под [A]): в режиме залпа готовый стрелок с целью в дальности ждёт окна не дольше Archer.VOLLEY_WAIT_CAP_MS (1.5 с, свой отсчёт, не сбрасываемый миганием «редкого строя» и пропуском опроса) — дальше бьёт сам; false — ожидание держат только порог/потолок отряда и терпение
+static var volley_wait_cap: bool = true
+## ТЗ 22.11.2026 (лучники молчат): стрелок, бросающий цель, ушедшую за дальность, берёт другого врага в дальности и вне [A] (марш, оставшийся от командира, не продолжается при враге рядом); под ходом игрока (замок хода) — по-прежнему идёт; false — только под [A]
+static var archer_retarget_any: bool = true
+## ТЗ 22.11.2026 (задние лучники в кашу): отряд стрелков под [A], вошедший в стоящий отряд стрелков своей стороны (центры ближе 0.75 суммы габаритов) и стоящий дальше от врага, строит линию стрельбы «с силой» в стороне вдоль фронта (не чаще 9 с; SquadCommander._archers_declump); живые центры стоящих отрядов стрелков — бронь для линий; false — как было
+static var archer_declump: bool = false
+## ТЗ 22.11.2026 (вечер): линия стрелков при наложении на соседа встаёт ПОЗАДИ него (если достаёт) или в первое свободное место вбок; расцепка стоящих отрядов — тем же путём (SquadCommander._line_free_spot)
+static var archer_line_behind: bool = true
+## Под archer_line_behind: расцепка уже СТОЯЩИХ отрядов (ход на свободное место с силой)
+static var archer_line_declump: bool = false
+## ТЗ 22.11.2026 (вечер): стрелок под [A], упёршийся в стоящего стрелка ЧУЖОГО отряда по ходу, встаёт за ним (задний отряд колонны не входит в передний; Unit._archer_ahead_standing)
+static var archer_queue_stop: bool = true
+## ТЗ 22.11.2026 (вечер): долг перезарядки после быстрого перевода огня гасится частями (≤ 0.25 cd за выстрел), а не целиком следующей — разрыв ≤ 1.25 cd вместо ~2 cd (Unit._process_attack)
+static var reload_debt_spread: bool = true
+## ТЗ 23.11.2026 (застряли в деревьях в «Защите»): ход стены фаланги к точке приказа (Unit._phalanx_march) идёт в обход по сетке A* (_nav_dir), точка стены в лесу/воде/фундаменте садится на проходимое; false — прямой ход в точку, как было
+static var def_wall_nav: bool = true
+## ТЗ 23.11.2026 («ПКМ по пню — 33-38 FPS, [A] туда же — 70+»): ждущие у постройки (вторая линия осады и задние ряды bld_rear_hold) стоят в ядре (автопилот «стоять», такт AGGRO_INTERVAL_HOT), точка второй линии — от кэша центра отряда, а не от медианы на бойца (Unit._process_attack, зонд qa_stump_click); false — как было
+static var bld_wait_core: bool = true
+## ТЗ 23.11.2026 (брод): марш [A] выброшен из очереди (player_gen) — точка не «где стою», а клик со сдвигом отряда и марш заново (SquadCommander.am_order_landed); false — как было
+static var am_landed_guard: bool = true
+## ТЗ 23.11.2026 (брод, корень): очередь раздачи сверяет Unit.order_gen — его поднимают только приказы игрока (ход player_order, ПКМ-атака); forced-атаки ИИ и ответный удар не выбрасывают отложенный марш; false — сверка по player_gen, как было
+static var order_gen_split: bool = true
+## ТЗ 23.11.2026, макет «Гарнизон / Лечение» (docs/castle_slots_mockup_2026-11-23): у главной крепости (building_id "castle", обе стороны) 2 места «Гарнизон» (крыша, ТОЛЬКО ручной ПКМ лучниками) + 8 мест «Лечение» раздельно; полное лечение — очередь у стены (точки ожидания по кругу, белый «!», первый в очереди заходит сам); башня, бараки, хижины — как было
+static var castle_slots_2_8: bool = true
+## ТЗ 23.11.2026, тот же макет: очередь лечения и у красного ИИ (после паники, отход легенды, отход EnemyAI при полной крепости); простой штаб (RedHQ) стоящих в очереди не трогает. Действует при castle_slots_2_8
+static var red_heal_queue: bool = true
+## ТЗ 24.11.2026, п. 1 (паника жёлтых/гоблинов/туш): срыв в панику снимает марш [A] командира с отряда (иначе по концу ступора командир возобновлял марш к точке приказа — отряд разворачивался обратно на врага); ИИ (не игрок) по концу паники уходит БЕГОМ в режиме отхода к своей крепости (squad_to_castle), без ответа на удар; false — как было
+static var panic_drop_am: bool = true
+## ТЗ 24.11.2026, п. 1 («жёлтые стоят растянутой линией и не реагируют на атаку в центр»): стоящий отряд простого штаба (RedHQ, ST_HOLD) с врагом в RED_HQ_ASSIST_R от себя или с соседом своей стороны в бою ближе RED_HQ_ASSIST_ALLY_R выходит на него маршем [A]; по концу стычки снова держит; false — держали только «перед фронтом в пределах оружия»
+static var red_hq_assist: bool = true
+## ТЗ 24.11.2026, п. 3 (ПКМ по пню через брод — FPS падает до брода): далёкая ПОСТРОЙКА у пешего рукопашного отряда — тоже подход строем (SelectionManager._fa_*): коробка одной дорогой отряда до точки перед стеной, атака с замком по приходу; false — command_attack каждому бойцу сразу (каждый ведёт свой обход)
+static var player_form_approach_bld: bool = true
+## ТЗ 24.11.2026, п. 3 (застройка): плотно — крыша переднего дома может лечь на нижние 45 % заднего, зазор основания 0.25 м (Main.build_spot_free); false — рисунки не перекрываются вовсе (> 0.25 м), зазор build_gap_m
+static var build_dense: bool = true
+## ТЗ 24.11.2026, п. 3 («постройка выше клика»): курсор приходится на середину рисунка постройки, а не на середину основания (Main.build_point — фантом и клик); false — начало постройки в точке клика
+static var build_cursor_centre: bool = true
+## ТЗ 26.11.2026 (застройка), п. 1: под курсором — середина ФУНДАМЕНТА (круги block_circles: рабочие, ворота, навигация), кольцо фантома там же; build_cursor_centre уводил фундамент на 1.7-4.8 м к камере, а короткий рисунок недостроя ложился ниже фантома. Сильнее build_cursor_centre (РАЗВОРОТ п. 3 ТЗ 24.11)
+static var build_click_foundation: bool = true
+## ТЗ 26.11.2026, п. 1: рисунок недостроя стоит подошвой на линии земли готового здания (фантом → стройка → здание без скачка; сдвиг считался по ширине картинки стройки — у замка подошва на 0.7 м ближе)
+static var site_foot_match: bool = true
+## Недострой постройки без своего рисунка (овцеферма) — серединой лесов на центр площадки (ТЗ 28.11.2026)
+static var site_centre_flat: bool = true
+## Стройка убирает кусты и деревья под своим фундаментом (ТЗ 28.11.2026, п. 7)
+static var site_clear_veg: bool = true
+## Рабочие красного не добывают и не ставят склад у крепости игрока (ТЗ 28.11.2026, п. 10)
+static var ai_res_keepout: bool = true
+## Кольцо выделения ставится и снимается одним переходом в ядро (ТЗ 28.11.2026: выделение всей армии — рывок 100+ мс)
+static var decal_one_call: bool = true
+## Удержанный резерв ленты стоит только в плотной глубине за фронтом своего отряда, дальний хвост подтягивается (ТЗ 28.11.2026, письмо 2, п. 2)
+static var front_band_compact: bool = true
+## Кулак конницы туже: круг 3.5 + 0.15 на всадника, рубящийся — до 1.2 круга (ТЗ 28.11.2026, письмо 2, п. 3)
+static var cav_fist_tight: bool = true
+## Стоящий без цели боец дерущегося отряда берёт ближайшую цель товарищей (ТЗ 28.11.2026, письмо 2, п. 2; зонд qa_tail)
+static var tail_join: bool = true
+## Резерв ленты не стоит, если цель в FB_NEAR_FREE_M за длиной оружия (qa_mass_ford: «статуй» −25…−50 %, тик в шуме; ВЫКЛ: хвост qa_tail 1.0 → 2-3, qa_squad_leash_test E — решение владельца)
+static var front_band_near_free: bool = false
+## Красный идёт коробкой (копья впереди, стрелки и мечи за ними) пачками по 4 и ставит вышки/барак у взятых точек (ТЗ 28.11.2026, письмо 2, п. 1)
+static var red_fist: bool = true
+static var red_outposts: bool = true
+## ТЗ 26.11.2026, п. 2: точка Y-сортировки рисунка постройки — земля под низом рисунка, а не под кромкой квада (на _draw_base_y ближе); рабочие стройки/ремонта встают у передней грани фундамента + Building.STAND_FRONT_GAP, без двойного отступа
+static var build_stand_close: bool = true
+## ТЗ 26.11.2026, п. 3: предел постройки у края — фундамент (коробка размещения) целиком в поле ходьбы (MAP_HALF − MAP_EDGE_MARGIN), а не начало постройки в MAP_HALF − 5
+static var build_edge_footprint: bool = true
+## ТЗ 26.11.2026, п. 4: точка приказа по земле (ПКМ, растяжка, [A]) — пересечение луча с РЕЛЬЕФОМ, а не с плоским коллайдером y = 0 (на гребне +0.8 м точка уезжала на 0.8 м)
+static var order_ray_terrain: bool = true
+## ТЗ 24.11.2026, п. 3: рабочий, бросивший работу ради самообороны/артели (не приказ игрока), по концу боя (без дела 1.5 с, врага в 9 м нет) возвращается к ней (Worker._fight_resume_tick, снимок shelter_snapshot); false — стоит без дела
+static var worker_resume_after_fight: bool = true
+## ТЗ 25.11.2026, п. 7: обводка кучи руды/камня под курсором — круг на земле (на экране овал в перспективе), а не овал по габариту кучи, который под наклоном камеры выглядел плоским кругом
+static var ore_ring_round: bool = true
+## ТЗ 25.11.2026, п. 9: фигуры в слотах панели — в одном масштабе, ориентир копейщик (HUD.unit_slot_figure дополняет кадр полем до его высоты); false — каждая вписана по своей большей стороне
+static var slot_fig_same_scale: bool = true
+## ТЗ 26.11.2026, п. 2: ориентир масштаба слота — мечник, копьё копейщика обрезается сверху (фигуры крупнее)
+static var slot_fig_crop: bool = true
+## ТЗ 25.11.2026, п. 10: рабочие стороны под ИИ в бой не ходят — ни артелью (GameManager.workers_rally), ни ответом на удар, ни авто-агро (Worker.command_attack без замка — отказ); false — как у игрока
+static var ai_workers_no_fight: bool = true
+## ТЗ 25.11.2026, п. 2: предел погони под замком игрока не меньше дистанции до цели в миг приказа + запас (Unit._lock_lim: подход к далёкому отряду не снимает замок через 45 м); стрелок, не бивший цель замка, доходит до неё и из покоя (_lock_reached)
+static var lock_approach_far: bool = true
+## ТЗ 25.11.2026, п. 5: жёлтая подсказка строя вне растяга ПКМ (клавиша/кнопка [1]/[2]/[3]) — по линии на месте и курсу отрядов (SelectionManager._inplace_line), а не от точки прошлой протяжки к курсору
+static var form_hint_inplace: bool = true
+## ТЗ 24.11.2026, п. 4: кнопки [1]/[2]/[3] перестраивают на месте от самого переднего ПОСТА строя (SelectionManager.reform_selection_in_place); false — от медианы + полгабарита (отставший сзади сдвигал линию вперёд)
+static var form_inplace_front_post: bool = true
+## ТЗ 24.11.2026, п. 3 («бег на месте» по концу приказа): отряд объявил прибытие, а боец 2 с не продвигается к слоту (до 18 м) — встаёт где стоит (Unit._crowd_arrived); false — бежит в спины своих до смены приказа
+static var crowd_arrive: bool = true
+## ТЗ 24.11.2026, п. 7: над любым зданием без выделения — палец и мягкая подсветка (SelectionManager.hover_building, Main._update_pen_glow), стрелы над башней нет; ЛКМ по зданию — мигание и щелчок (_click_ack); false — палец только у овцефермы/своих укреплений, стрела над башней с баллистой
+static var bld_finger_all: bool = true
+## ТЗ 24.11.2026, п. 7: карточка разведки чужого отряда — флажок ранга с опытом, значок приёма, значки статов в таблице (HUD._build_recon_panel/_show_stat_panel); false — как было
+static var recon_card_full: bool = true
+## ТЗ 24.11.2026, п. 7: итог статов своего/чужого отряда с аурами — штандарт, монах, клич Свинобосса бирюзовым отрезком, подавленное боссом — красной рамкой вне итога (HUD._squad_aura_parts); false — база+кузница+опыт
+static var stat_aura_seg: bool = true
+## ТЗ 24.11.2026, п. 7 (скриншот 235346): боец, его флажок и белый «!» мигают одной фазой от Unit.game_ms — синусоида 1 с (StateMarkers.blink_level/_blink_units_tick); false — раздельные часы
+static var blink_sync: bool = true
+## ТЗ 24.11.2026, п. 7: при blink_sync белый «!» очереди в лазарет (KIND_QUEUE) тоже дышит в общем такте; false — горит ровно, как по макету 23.11
+static var blink_sync_queue: bool = false
+## 24.11.2026 (FPS партии с Жёлтыми): сцены res://qa_* (стенды, зонды, снимки) ЖДУТ, пока открыт экспорт игры владельца (.exe из export_presets.cfg; GameManager._qa_wait_owner_game; `-- nowait=1` — не ждать); false — стартуют сразу
+static var qa_wait_owner_game: bool = true
+## Лог .exe 24.11.2026: зонд nav_loop пишет строку только бойцу, который за окно пересчитал обход 8+ раз И не сдвинулся на 4 м (Unit._nav_rebuild_note); false — прежнее «8 пересчётов за 10 с» (любой длинный обход: 1446 строк за партию, из них стояли 11)
+static var nav_loop_progress: bool = true
+## Лог .exe 24.11.2026: подход строем к ПОСТРОЙКЕ (player_form_approach_bld) не обрывается по сроку PLAYER_FA_MAX_MS 30 с — цель стоит, далёкий марш дольше; false — обрывался, и отряд доходил поодиночке
+static var fa_bld_no_deadline: bool = true
+## Лог .exe 24.11.2026: замок игрока на ПОСТРОЙКЕ не снимается, когда боец встал в покой дальше обзора (стычка по дороге) — подход возобновляется тем же приказом (Unit._check_auto_aggro); false — замок снимался «lock_lost_sight», отряд оставался на полпути
+static var lock_bld_resume: bool = true
+## ТЗ 25.11.2026 (вечер), п. 6: меню постройки рабочего — 11 кнопок в порядке HUD.BUILD_MENU_ORDER
+static var build_menu_order: bool = true
+## ТЗ 25.11.2026 (вечер), п. 3: рабочий игрока, достроив площадку при пустой очереди Shift, идёт к ближайшему недострою своей стороны (Worker._next_site)
+static var build_all_sites: bool = true
+## ТЗ 25.11.2026 (вечер), п. 4: число отрядов рода — внутри слота, в правом верхнем углу (HUD._filter_slot), строки под рамкой нет
+static var slot_count_corner: bool = true
+## Фигуры в слотах родов — один масштаб по росту (широкий силуэт режется по краям, а не ужимается); число отрядов мельче и в самом углу
+static var slot_fig_fit_height: bool = true
+## Секция «Гарнизон» бараков — как у башни: крупный слот 44 px и подпись 14 pt (была мини-слотом)
+static var barracks_gar_like_tower: bool = true
+## Секция «Гарнизон» башни и бараков — сразу за портретом (ТЗ 28.11.2026, п. 5)
+static var gar_post_left: bool = true
+## ПКМ рабочим по любой части рисунка дерева, а не только по комлю (ТЗ 28.11.2026, п. 3)
+static var tree_pick_sprite: bool = true
+## Отряд из бараков/замка идёт к точке сбора режимом [A] (бьёт встреченных по пути, потом идёт дальше)
+static var rally_attack_move: bool = true
+## Песочница: нетронутый ползунок из файла не перебивает конфиг, «КОНФИГ» действует сразу, вкладки мечников/двуручников/лучников
+static var sandbox_cfg_chain: bool = true
+## Красный после разгрома: брошенные стройки получают рабочих, замок чинится, еда — рабочим, склад под 1-2 добытчиков, фермеры ≤ трети бригады
+static var red_recovery: bool = true
+## Свиноконница: шок только от настоящего тарана — взвод с местом для разбега, удар после своего пробега на скорости, свой откат всадника
+static var boar_charge_strict: bool = true
+## Лучники под [A]: страж марша ядра не гаснет от приказов командира — враг в 0.95 дальности будит и останавливает стрелка
+static var am_archer_guard_keep: bool = true
+## Лучники под замком (ПКМ) на подходе отвечают: 0 — нет, 1 — тем, кто бьёт их отряд, 2 — тем, кто бьёт любого нашего
+static var lock_archer_way_fire: int = 1
+## Звуковой пакет 27.11.2026: удар щитов (строй под ударом и замес), обрушение постройки, «Huh?» на недостижимый приказ, «Ahh, shoot!» лучникам, виолончель первой встречи, клич «Ages» при выборе/марше, камень у рабочих
+static var sound_pack_1127: bool = true
+## Удар по щиту/доспеху (из пакета 27.11) — ВЫКЛ 29.11.2026 по заказу владельца: однообразно, «барабан». Вернуть только с 3-4+ тембрами, рандомом pitch/volume и кулдауном на источник/свалку
+static var shield_hit_snd: bool = false
+## Брызги на воде (27.11.2026): точка всплеска уводится от кромки вглубь, пока круг брызг весь над водой; несколько утонувших разносятся по номеру бойца; звуки одновременных всплесков — очередью со сдвигом SPLASH_STAGGER_SEC, каждый в своей точке
+static var splash_on_water: bool = true
+static var boar_runup_tol: float = 0.7       # доля charge_min_runup к зачёту (опоздание шардированного тика)
+static var boar_charge_speed_k: float = 0.8  # средняя скорость своего пробега ≥ доли базовой скорости
+static var boar_charge_cd_sec: float = 8.0   # откат натиска каждого всадника, с
+## Натиск во фланг/тыл (27.11.2026): сектор удара — по курсу строя жертвы (как «копья держат лоб»), а не по направлению на ближайшего врага; вне лба строгий пробег — доля boar_rear_runup_k; откат отряда — с удавшегося тарана
+static var boar_rear_charge: bool = true
+static var boar_rear_runup_k: float = 0.5    # доля charge_min_runup к зачёту при заходе во фланг/тыл
+## ТЗ 25.11.2026 (вечер), п. 7: горн орды на атаку — только крупная группа (≥ 5 отрядов за 8 с) или бой после передышки 60 с, не чаще 45 с (GoblinAI._horn_note); раньше — каждый отряд, вступивший в бой (151 горн за партию)
+static var horn_sparse: bool = true
+## ТЗ 25.11.2026 (вечер), п. 8: карточка ресурса — шкала жёлтая (остаток) + синяя (выработано), строка «Осталось: N из M»
+static var res_bar_yellow_blue: bool = true
+## 01.12: карточка «Золотая жила» — иконка крупных золотых камней (Gold Stone 6, обрезка по рисунку)
+static var res_card_big_icon: bool = true
+## 01.12: панель башни одного габарита (гарнизон — в пустом резерве очереди, место под обе кнопки, высота TOWER_PANEL_H)
+static var tower_panel_fixed: bool = true
+## 01.12 ночь: секция «Гарнизон» башни компактная — тёмный фон, тонкая фиолетовая рамка, подпись 9 px,
+## высота вровень с иконкой башни, прижата к иконке (HUD._show_garrison_post, константы TOWER_GAR_*)
+static var tower_gar_compact: bool = true
+## ТЗ 25.11.2026 (вечер), п. 9: у башни и бараков игрока — секция «Гарнизон» как у крепости (места видны и пустые, «n/N»; HUD._show_garrison_post)
+static var gar_section_posts: bool = true
+## ТЗ 25.11.2026 (вечер), п. 5: охрана рудников сторон — дугой на «1-2 часа» дальше от рудника (Main._spawn_mine_guard)
+static var mine_guard_arc: bool = true
+## ТЗ 25.11.2026 (вечер), п. 5: под перемирием охрану рудника будит только чужой у самого рудника (добыча) или удар; мимо проходящие — нет
+static var guard_wake_strict: bool = true
+## ТЗ 25.11.2026 (вечер), п. 5: приказ атаки по орде под перемирием — окно «Нарушение перемирия» (Да — GameManager.goblin_war_declared)
+static var truce_war_confirm: bool = true
+## ТЗ 25.11.2026 (вечер), п. 2: ЛКМ мимо круга клика бойца (промах > SelectionManager.LMB_MISS_MAX) — клик по земле, а не выбор ближайшего в 5-7 м
+static var lmb_pick_strict: bool = true
+## ЛКМ: рамку фигуры проходят ВСЕ кандидаты клика, а не один победитель (в строю побеждал сосед сбоку и клик по бойцу уходил в траву); свой под курсором сильнее чужого
+static var lmb_pick_figure: bool = true
+## Рамка выделения: ловит фигуру бойца (ступни → грудь), а не точку ступней; крошечная пустая рамка = клик; отпускание над панелью рамку не гасит; рамка рисуется из _input
+static var box_select_figure: bool = true
+## ТЗ 01.12.2026 (вечер): рамка и ЛКМ сверяют НАРИСОВАННУЮ фигуру (draw_position, плюс логическая точка) её габаритом — всадник и катапульта шире и выше пехотинца (pick_body_h/pick_radius)
+static var box_select_body: bool = true
+## ТЗ 25.11.2026 (вечер), п. 1: место у флажка занимает пост отряда, только пока отряд на нём или идёт к нему; ушедший (рабочий к жиле, отряд в бой) место не держит (GameManager._squad_spot_centre)
+static var spot_by_fact: bool = true
+## ТЗ 25.11.2026 (вечер), п. 1: терпение у дверей гарнизона (широкий допуск входа 5 м) считается от прихода первого бойца к дверям, а не от клика (Castle._door_secs) — бойцы доходят до стены, а не пропадают в 5 м от ворот
+static var door_patience_at_gate: bool = true
+## ТЗ 25.11.2026 (вечер), п. 11: шаг «замеса» без сближения (упёрся в чужое тело) снимает замес на Unit.MIX_STALL_MS — боец в упоре дремлет до удара, а не шагает на месте каждый тик
+static var mix_stall_snooze: bool = false
+## ТЗ 26.11.2026, п. 5: отряд игрока после стычки смыкается в разметку своего приказа (≤ 30 м), а не по месту боя — РАЗВОРОТ правила 29.10
+static var reform_return_post: bool = true
+## ТЗ 30.11.2026 (партия 29.11): стяжка конницы в кулак (Unit._shock_cohesion) не трогает всадника под ПКМ-замком цели игрока; false — перебивала замок (52 «internal_move_over_lock» за партию)
+static var cav_fist_respect_lock: bool = true
+## ТЗ 30.11.2026 (партия 29.11): темп колонны на ОБЫЧНОМ марше отряда игрока (GameManager._march_pace) — голова за просветом идёт медленнее, хвост быстрее, пока колонна не сомкнётся (как у [A]); false — куски шли одной скоростью и не смыкались до конца марша
+static var march_pace: bool = true
+## ТЗ 30.11.2026 (партия 29.11): «Вольно — в бой отрядом» (GameManager.squad_ease_engage) не срывает отряд, у кого-либо в котором живой приказ игрока (ход, замок цели, отход); false — весь идущий отряд уходил в бой («attack_over_move» по 27-30 бойцов)
+static var ease_engage_order_guard: bool = true
+## ТЗ 30.11.2026 (партия 29.11): кольца выделения ставятся и снимаются ПАЧКОЙ, одним переходом в ядро (SelectionManager.flush_sel_decals, SelectionDecalRenderer.register_many/unregister_many); false — поштучно (~10 мкс на бойца: 13-16 мс на выделение 1200, вдвое на Tab)
+static var sel_decal_batch: bool = true
+## ТЗ 30.11.2026: HUD помнит список отрядов выделения и группы по родам на кадр (HUD._selected_squad_ids/_selection_groups) — панель спрашивала их 6-10 раз за клик обходом всего выделения; false — считать каждый раз
+static var hud_sel_memo: bool = true
+## ТЗ 30.11.2026: Tab по родам собирает панель ОДИН раз (HUD._expand_type_from_parent) — раньше show_selection строил её, и сразу же её пересобирали под раскрытый род; false — дважды
+static var tab_single_build: bool = true
+## ТЗ 30.11.2026: GameManager.free_squad_spot считает центр чужого отряда раз на вызов и пропускает заведомо далёкие отряды (по первому живому бойцу и его посту) — было 6.3 мс на приказ одному отряду при 100 отрядах; false — обход всех составов в каждом из трёх проходов
+static var spot_cheap: bool = true
+## 01.12.2026 вечер: под перемирием орда (не тролли/гноллы) не начинает бой с игроком сама — ни подход/захват рудника (тревога рудника, побудка охраны, тревога лагеря), ни авто-агро; отвечает только отряд, задетый игроком (удар по бойцу/отряду/охраняемому руднику), и бойцы игрока без приказа (замка) не берут целью мирную орду. Требует truce_strict; война объявлена (goblin_war_declared) — прежнее поведение
+static var truce_horde_calm: bool = true

@@ -81,7 +81,13 @@ func aggro_radius() -> float:
 	return _GobCfgV.RIDER_AGGRO_RADIUS
 
 func pursuit_limit() -> float:
-	return _GobCfgV.RIDER_PURSUIT_LIMIT if hunting else PURSUIT_LIMIT
+	if hunting:
+		return _GobCfgV.RIDER_PURSUIT_LIMIT
+	# Без охоты (командир ведёт отряд или выключен, как в песочнице) — поводок
+	# конницы базы, а не пехотные 7 м: таран отбрасывает цель на 2-3 м, и 7 м
+	# рвались первым натиском (ручка rider_cav_leash, ТЗ 27.11.2026)
+	return super.pursuit_limit() if _OptPR.rider_cav_leash else PURSUIT_LIMIT
+const _OptPR := preload("res://scripts/perf_config.gd")
 
 func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		bonus_ver: int = -1) -> void:

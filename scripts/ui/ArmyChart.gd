@@ -18,6 +18,22 @@ const PAD_B := 20.0
 const FS := 11
 
 const SIDE_NAME := ["Вы", "Красные", "Орда"]
+const _GSc := preload("res://scripts/game_settings.gd")
+
+## Цвет и имя стороны — по выбранным в партии цветам (ТЗ 26.11.2026, п. 3):
+## ИИ за жёлтых — «Жёлтые» жёлтой линией, а не всегда «Красные»
+func _side_col(k: int) -> Color:
+	if k == 0 or k == 1:
+		var c: String = GameManager.player_color if k == 0 else GameManager.ai_color
+		return _GSc.color_tint(c).lerp(Color.WHITE, 0.25)
+	return SIDE_COL[k]
+
+func _side_name(k: int) -> String:
+	if k == 1:
+		var i: int = _GSc.COLORS.find(_GSc.normalize_color(GameManager.ai_color))
+		if i >= 0:
+			return String(_GSc.COLOR_LABELS[i])
+	return String(SIDE_NAME[k])
 
 var history: Node = null
 ## Живые числа сторон сейчас — для легенды
@@ -115,7 +131,7 @@ func _draw() -> void:
 		for i in range(n):
 			pts[i] = Vector2(plot.position.x + plot.size.x * tt[i] / t_max,
 				plot.end.y - plot.size.y * float(cc[i * 3 + side]) / v_max)
-		var col: Color = SIDE_COL[side]
+		var col: Color = _side_col(side)
 		# Мягкая подложка под линией — та же линия шире и прозрачнее
 		draw_polyline(pts, Color(col, 0.18), 5.0, true)
 		draw_polyline(pts, col, 2.0, true)
@@ -129,12 +145,12 @@ func _draw_legend(font: Font, plot: Rect2) -> void:
 	var w_all: float = 0.0
 	var texts: Array = []
 	for k in range(3):
-		var s: String = "%s %d" % [String(SIDE_NAME[k]), live[k] if k < live.size() else 0]
+		var s: String = "%s %d" % [_side_name(k), live[k] if k < live.size() else 0]
 		texts.append(s)
 		w_all += 12.0 + font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, FS).x + 10.0
 	draw_rect(Rect2(x - 4.0, y - 1.0, w_all, 16.0), Color(COL_BG, 0.85), true)
 	for k in range(3):
-		var col: Color = SIDE_COL[k]
+		var col: Color = _side_col(k)
 		draw_rect(Rect2(x, y + 4.0, 8.0, 8.0), col, true)
 		draw_string(font, Vector2(x + 12.0, y + 12.0), String(texts[k]),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, FS, col.lerp(Color.WHITE, 0.25))

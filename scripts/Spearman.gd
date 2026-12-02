@@ -618,6 +618,14 @@ func _update_walk_anim(delta: float, seen: bool = true) -> void:
 	if _spear_ready_ms > 0 and not _spear_down 			and _live_rank < PHALANX_FRONT_RANKS 			and now_ms >= _spear_ready_ms:
 		mark_pose_dirty()
 
+## Лента хода, выбранная последним пересчётом позы (стендам, см. Unit.shows_walk)
+var _pose_walk: bool = false
+
+func shows_walk() -> bool:
+	if _dir_sprite == null:
+		return super.shows_walk()
+	return _pose_walk
+
 func _update_dir_sprite() -> void:
 	var tex_key: String
 	# ── ПОЗА БЕГА ТРЕБУЕТ ФАКТИЧЕСКОГО СМЕЩЕНИЯ ────────────────────────────
@@ -627,6 +635,7 @@ func _update_dir_sprite() -> void:
 	# запертого в тесноте. Спрашиваем, СДВИНУЛСЯ ли он на самом деле
 	# (см. Unit.moved_recently); не сдвинулся — стоит, как и положено
 	var afoot: bool = walk_anim_recently()
+	_pose_walk = afoot and (state == State.MOVING or (state == State.ATTACKING and not target_in_range()))
 	match state:
 		State.MOVING:
 			if not afoot:

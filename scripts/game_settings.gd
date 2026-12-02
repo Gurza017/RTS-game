@@ -202,10 +202,12 @@ static func load_view_settings() -> void:
 	if cfg.load(VIEW_CFG) != OK:
 		return
 	_show_fps = bool(cfg.get_value("view", "show_fps", _show_fps))
-	_edge_pan = bool(cfg.get_value("view", "edge_pan", _edge_pan))
+	# edge_pan и float_markers2 из файла не читаются: пункты убраны из меню
+	# (ТЗ 28.11.2026), обе настройки всегда включены
+	_vsync = bool(cfg.get_value("view", "vsync", _vsync))
+	_apply_vsync()
 	_armistice = bool(cfg.get_value("game", "armistice", _armistice))
 	_sandbox = bool(cfg.get_value("game", "sandbox", _sandbox))
-	_float_markers = bool(cfg.get_value("view", "float_markers2", _float_markers))
 	_dust_fx = bool(cfg.get_value("view", "dust_fx", _dust_fx))
 	_fire_fx = bool(cfg.get_value("view", "fire_fx", _fire_fx))
 	_ballistae = bool(cfg.get_value("game", "ballistae", _ballistae))
@@ -217,6 +219,7 @@ static func save_view_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("view", "show_fps", _show_fps)
 	cfg.set_value("view", "edge_pan", _edge_pan)
+	cfg.set_value("view", "vsync", _vsync)
 	cfg.set_value("game", "armistice", _armistice)
 	cfg.set_value("game", "sandbox", _sandbox)
 	cfg.set_value("view", "float_markers2", _float_markers)
@@ -237,6 +240,26 @@ static func show_fps() -> bool:
 
 static func set_show_fps(on: bool) -> void:
 	_show_fps = on
+	save_view_settings()
+
+## Вертикальная синхронизация: по умолчанию ВЫКЛ (ТЗ 28.11.2026), выбор игрока
+## хранится в файле настроек и применяется при загрузке
+static var _vsync: bool = false
+
+static func _apply_vsync() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	DisplayServer.window_set_vsync_mode(
+		DisplayServer.VSYNC_ENABLED if _vsync else DisplayServer.VSYNC_DISABLED)
+
+static func vsync() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _vsync
+
+static func set_vsync(on: bool) -> void:
+	_vsync = on
+	_apply_vsync()
 	save_view_settings()
 
 static func edge_pan() -> bool:

@@ -227,12 +227,32 @@ func _queue_secs(squad_id: int) -> float:
 
 func _enter_radius(squad_id: int) -> float:
 	var door: float = minf(_door_radius(), _UCfg.GARRISON_ENTER_RADIUS)
+	# Идущий доходит до дверей всегда; широкий допуск — только вставшему
+	# (упёрся в своих), см. ветку patient в такте гарнизона
+	if _OptB.door_patience_at_gate:
+		return door
 	var since: Variant = _incoming_at.get(squad_id)
 	if since == null:
 		return door
 	if float(Unit.game_ms() - int(since)) * 0.001 < DOOR_PATIENCE:
 		return door
 	return _UCfg.GARRISON_ENTER_RADIUS
+
+## ── ТЕРПЕНИЕ У ДВЕРЕЙ СЧИТАЕТСЯ ОТ ПРИХОДА К ДВЕРЯМ (ТЗ 25.11.2026, вечер,
+## п. 1; ручка door_patience_at_gate) ── часы шли от ЗАЯВКИ (клика), а дорога
+## почти всегда дольше DOOR_PATIENCE: к воротам отряд приходил уже
+## «потерявшим терпение», и бойцы пропадали по широкому допуску — в 5 м от
+## точки ворот, не дойдя до нарисованной стены («входит раньше и в стороне»).
+## Теперь часы стартуют, когда первый боец отряда встал у дверей (в радиусе
+## двери плюс DOOR_NEAR_PAD): голова входит в двери, хвост — через терпение
+const DOOR_NEAR_PAD := 1.5
+var _door_at: Dictionary = {}       # sid → game_ms первого бойца у дверей
+var door_wide_absorbs: int = 0     # стендам: вошло по широкому допуску (не у дверей)
+func _door_secs(squad_id: int) -> float:
+	var since: Variant = _door_at.get(squad_id)
+	if since == null:
+		return 0.0
+	return float(Unit.game_ms() - int(since)) * 0.001
 
 ## ── РУЧКИ ГАРНИЗОНА, КОТОРЫЕ ПЕРЕОПРЕДЕЛЯЕТ НАСЛЕДНИК ──────────────────────
 ## Башня (Tower.gd) принимает только лучников, один отряд и не выпускает
@@ -241,11 +261,172 @@ func _enter_radius(squad_id: int) -> float:
 
 ## Сколько отрядов помещается внутрь
 func garrison_limit() -> int:
+	if split_slots():
+		return heal_limit() + roof_squads_max()
 	return _UCfg.GARRISON_SQUAD_LIMIT
 
-## Есть ли место ещё одному отряду (внутри + идущие по заявке)
+## Есть ли место ещё одному отряду (внутри + идущие по заявке).
+## Крепость 2 + 8 — место ЛЕЧЕНИЯ, и только если у стены нет очереди: иначе
+## первым заходит голова очереди (её пускает сама крепость, _heal_wait_tick)
 func garrison_has_room() -> bool:
+	if split_slots():
+		_heal_wait_prune()
+		return heal_count() < heal_limit() and _heal_wait.is_empty()
 	return garrison.size() + _incoming.size() < garrison_limit()
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 2 + 8: «ГАРНИЗОН» И «ЛЕЧЕНИЕ» РАЗДЕЛЬНО (ТЗ 23.11.2026, макет
+# docs/castle_slots_mockup_2026-11-23, ручка perf_config.castle_slots_2_8)
+# ═════════════════════════════════════════════════════════════════════════════
+# Только ГЛАВНАЯ крепость (building_id "castle", игрок и красный): башня,
+# бараки, хижины и кузница орды наследуют Castle ради гарнизона, но у них
+# building_id свой — их правила прежние.
+#   • «Гарнизон» — ROOF_SQUADS["castle"] (2) мест на крыше, ТОЛЬКО лучники и
+#     ТОЛЬКО ручной ПКМ выделенными (request_garrison(..., manual = true)) или
+#     явная посадка garrison_now(sid, 1) (стартовые лучники красного, сейв).
+#   • «Лечение» — GARRISON_SQUAD_LIMIT (8) мест: любой род, все прочие пути
+#     («В замок» [F1], очередь после паники, отход легенды, отход ИИ, ПКМ
+#     не-лучниками и лучниками при полной крыше). Лучник здесь не стреляет и
+#     выходит сам, вылечившись.
+#   • Лимиты раздельные: крыша не съедает места лечения.
+#   • ОЧЕРЕДЬ: лечение полно — отряд встаёт у стены на СВОЁ место ожидания
+#     (heal_wait_spot, дуга вокруг крепости в стороне от ворот, место выдаётся
+#     один раз и не переезжает), над ним белый «!» (StateMarkers.KIND_QUEUE),
+#     освободилось место — крепость сама пускает ГОЛОВУ очереди
+#     (GameManager.heal_queue_admit), пришедшие позже вперёд не проходят.
+func split_slots() -> bool:
+	return _OptB.castle_slots_2_8 and building_id == "castle"
+
+## Мест «Лечения»
+func heal_limit() -> int:
+	return _UCfg.GARRISON_SQUAD_LIMIT
+
+## Отрядов в «Лечении»: внутри и идущих к воротам с признаком «не крыша»
+func heal_count() -> int:
+	var n := 0
+	for g in garrison:
+		if not bool((g as Dictionary).get("roof", false)):
+			n += 1
+	for s in _incoming:
+		if not bool(_incoming_roof.get(s, false)):
+			n += 1
+	return n
+
+## Отрядов в «Гарнизоне» (на крыше и идущих на крышу)
+func roof_count() -> int:
+	return int(_roof.squads()) if _roof != null else 0
+
+## Очередь лечения у стены: sid по порядку прихода; голова заходит первой
+var _heal_wait: Array = []
+## sid → номер места ожидания (выдаётся при постановке, не переезжает)
+var _heal_spot: Dictionary = {}
+var _heal_wait_acc: float = 0.0
+## Стендам и телеметрии: сколько голов очереди крепость впустила сама
+var heal_wait_admits: int = 0
+const HEAL_WAIT_TICK_SEC := 0.25
+## Места ожидания: от кольца крепости, м; шаг кольца мест, м; углы от фасада, °
+const HEAL_SPOT_GAP := 9.0
+const HEAL_SPOT_RING_STEP := 13.0
+const HEAL_SPOT_DEG := [55.0, 105.0, 155.0]
+
+## Встать в очередь (повторно — без изменений). Ответ — номер в очереди (0 — голова)
+func heal_wait_join(sid: int, from: Vector3 = Vector3.INF) -> int:
+	var i: int = _heal_wait.find(sid)
+	if i >= 0:
+		return i
+	_heal_wait.append(sid)
+	var used: Dictionary = {}
+	for k in _heal_spot:
+		used[int(_heal_spot[k])] = true
+	var spot := 0
+	while used.has(spot):
+		spot += 1
+	# Из свободных мест ближнего кольца — ближайшее к пришедшему: отряд не
+	# обходит крепость кругом под ударами (qa_heal_wait C)
+	if from.is_finite():
+		var best_d := INF
+		var lim: int = (spot / 6 + 1) * 6
+		for c in range(spot, lim):
+			if used.has(c):
+				continue
+			var cp: Vector3 = _heal_spot_pos(c)
+			var dd: float = Vector2(cp.x - from.x, cp.z - from.z).length_squared()
+			if dd < best_d:
+				best_d = dd
+				spot = c
+	_heal_spot[sid] = spot
+	_tm("heal_wait_join", sid, {"pos": _heal_wait.size() - 1, "spot": spot})
+	set_process(true)
+	return _heal_wait.size() - 1
+
+## Номер в очереди (-1 — не стоит)
+func heal_wait_index(sid: int) -> int:
+	return _heal_wait.find(sid)
+
+func heal_wait_size() -> int:
+	return _heal_wait.size()
+
+func heal_wait_list() -> Array:
+	return _heal_wait.duplicate()
+
+## Точка ожидания отряда у стены (Vector3.INF — не в очереди). Дуга по обе
+## стороны от фасада (ворота свободны), по 6 мест на кольцо
+func heal_wait_spot(sid: int) -> Vector3:
+	var v: Variant = _heal_spot.get(sid)
+	if v == null:
+		return Vector3.INF
+	return _heal_spot_pos(int(v))
+
+func _heal_spot_pos(idx: int) -> Vector3:
+	var ring: int = idx / 6
+	var j: int = idx % 6
+	var sgn: float = 1.0 if j % 2 == 0 else -1.0
+	var ang: float = deg_to_rad(float(HEAL_SPOT_DEG[j / 2])) * sgn
+	var f: Vector3 = facade_dir()
+	f.y = 0.0
+	f = f.normalized() if f.length() > 0.01 else Vector3.BACK
+	var d: Vector3 = f.rotated(Vector3.UP, ang)
+	var r: float = ring_radius() + HEAL_SPOT_GAP + float(ring) * HEAL_SPOT_RING_STEP
+	var p: Vector3 = global_position + d * r
+	p.y = 0.0
+	return p
+
+func _heal_wait_drop(sid: int) -> void:
+	var i: int = _heal_wait.find(sid)
+	if i >= 0:
+		_heal_wait.remove_at(i)
+	_heal_spot.erase(sid)
+
+## Снять из очереди ушедших (приказ игрока, гибель, ушёл в другую крепость)
+func _heal_wait_prune() -> void:
+	var i: int = _heal_wait.size() - 1
+	while i >= 0:
+		var sid: int = int(_heal_wait[i])
+		if not GameManager.squad_heal_waits_at(sid, self):
+			_heal_wait.remove_at(i)
+			_heal_spot.erase(sid)
+		i -= 1
+
+## Голова очереди — та, кому можно занять освободившееся место
+func _heal_head_ok(sid: int) -> bool:
+	_heal_wait_prune()
+	return _heal_wait.is_empty() or int(_heal_wait[0]) == sid
+
+## Такт очереди: место освободилось — голова заходит сама
+func _heal_wait_tick(delta: float) -> void:
+	_heal_wait_acc += delta
+	if _heal_wait_acc < HEAL_WAIT_TICK_SEC:
+		return
+	_heal_wait_acc = 0.0
+	_heal_wait_prune()
+	var guard := 0
+	while not _heal_wait.is_empty() and heal_count() < heal_limit() and guard < 8:
+		guard += 1
+		var head: int = int(_heal_wait[0])
+		if GameManager.heal_queue_admit(head, self):
+			heal_wait_admits += 1
+		# Не взялся (отряд пуст, приказ снят) — из очереди вон, иначе застопорит
+		_heal_wait_drop(head)
 
 ## Годится ли отряд этого рода войск
 func garrison_accepts(_unit_type: String) -> bool:
@@ -270,13 +451,21 @@ func vision_radius() -> float:
 ## Отправить отряд в Замок. false — гарнизон полон или отряд не годится
 ## run — бегом (кнопка/клавиша «в замок» [F1]: бег +30 %, ТЗ 10.10.2026);
 ## ПКМ по башне/крепости — обычным шагом (бег по двойному клику снят целиком)
-func request_garrison(squad_id: int, run: bool = true) -> bool:
+## manual — ручной ПКМ выделенными по крепости (SelectionManager._try_garrison):
+## у крепости 2 + 8 только он сажает лучников на крышу («Гарнизон»)
+func request_garrison(squad_id: int, run: bool = true, manual: bool = false) -> bool:
 	if squad_id <= 0:
 		return false
 	if _slot_of(squad_id) >= 0 or _incoming.has(squad_id):
 		return true                        # уже идёт или уже внутри
 	var utype: String = GameManager.squad_type(squad_id)
-	if garrison.size() + _incoming.size() >= garrison_limit():
+	var split: bool = split_slots()
+	var split_roof := false
+	var split_full := false
+	if split:
+		split_roof = manual and roof_accepts(utype) and _roof.squads() < roof_squads_max()
+		split_full = not split_roof and (heal_count() >= heal_limit() or not _heal_head_ok(squad_id))
+	if (split and split_full) or (not split and garrison.size() + _incoming.size() >= garrison_limit()):
 		# Отряд у ворот переспрашивает раз в 2 с (очередь «в замок») — в
 		# телеметрию отказ идёт раз в REFUSED_TELL_MS на отряд (лог 22.10:
 		# 107 одинаковых отказов за две минуты)
@@ -297,10 +486,14 @@ func request_garrison(squad_id: int, run: bool = true) -> bool:
 	# лечится, пополняется, выходит сам. Башня и бараки этого пути не имеют:
 	# у них garrison_limit == roof_squads_max, полная крыша = полный лимит
 	var on_roof: bool = roof_accepts(utype) and _roof.squads() < roof_squads_max()
+	if split:
+		on_roof = split_roof
 	var members := GameManager.squad_members(squad_id)
 	if members.is_empty():
 		_tm("garrison_refused", squad_id, {"type": utype, "why": "empty"})
 		return false
+	if split:
+		_heal_wait_drop(squad_id)
 	_incoming.append(squad_id)
 	_incoming_at[squad_id] = Unit.game_ms()
 	_incoming_roof[squad_id] = on_roof
@@ -325,7 +518,7 @@ func request_garrison(squad_id: int, run: bool = true) -> bool:
 		u.drop_abilities()
 		u.begin_retreat()
 		if _OptB.garrison_order_slice and gi >= GATE_ORDER_NOW:
-			_gate_q.append([u, run, squad_id])
+			_gate_q.append([u, run, squad_id, manual])
 		else:
 			u.command_move(gate, false, Vector3.ZERO, true, false, run)
 		gi += 1
@@ -351,7 +544,14 @@ func _gate_drain() -> void:
 		# Отход отменён (приказ игрока, отказ замка) — ход к воротам не нужен
 		if u == null or u.is_dead() or u.garrisoned or not u.retreating or not _incoming.has(int(e[2])):
 			continue
+		# ТЗ 30.11.2026: ход к воротам по ПКМ игрока — это и есть его приказ, а
+		# не перехват (партия 29.11: отряд 190, 26 бойцов «internal_move_over_move»
+		# без источника — порция очереди шла мимо метки player_castle_click)
+		var pc0: String = GameManager.probes.ctx
+		if e.size() > 3 and bool(e[3]):
+			GameManager.probes.ctx = "player_castle_click"
 		u.command_move(gate, false, Vector3.ZERO, true, false, bool(e[1]))
+		GameManager.probes.ctx = pc0
 		if Time.get_ticks_usec() >= deadline:
 			break
 	if _gate_qi >= _gate_q.size():
@@ -364,15 +564,22 @@ func _gate_drain() -> void:
 ## войск, вместимость крыши), тот же absorb_unit и та же запись в garrison —
 ## отличие ровно одно: бойцы не идут ко входу, а зачисляются здесь и сейчас.
 ## false — не годится или места нет; отряд тогда остаётся на карте
-func garrison_now(squad_id: int) -> bool:
+## roof (крепость 2 + 8): 1 — на крышу («Гарнизон»), 0 — в «Лечение», -1 —
+## как раньше (лучник — на крышу, если там место). У прочих построек не читается
+func garrison_now(squad_id: int, roof: int = -1) -> bool:
 	if squad_id <= 0 or _slot_of(squad_id) >= 0 or _incoming.has(squad_id):
 		return false
-	if garrison.size() + _incoming.size() >= garrison_limit():
-		return false
 	var utype: String = GameManager.squad_type(squad_id)
+	var on_roof: bool = roof_accepts(utype) and _roof.squads() < roof_squads_max()
+	if split_slots():
+		if roof == 0:
+			on_roof = false
+		if not on_roof and heal_count() >= heal_limit():
+			return false
+	elif garrison.size() + _incoming.size() >= garrison_limit():
+		return false
 	if not garrison_accepts(utype):
 		return false
-	var on_roof: bool = roof_accepts(utype) and _roof.squads() < roof_squads_max()
 	var members := GameManager.squad_members(squad_id)
 	if members.is_empty():
 		return false
@@ -380,8 +587,16 @@ func garrison_now(squad_id: int) -> bool:
 	for m in members:
 		absorb_unit(m as Unit)
 	garrison.append({"sid": squad_id, "type": utype, "revive": 0.0, "roof": on_roof})
+	_note_roof(squad_id, on_roof)
 	set_process(true)
 	return true
+
+## Признак «на крыше» — и в запись отряда GameManager (сейв: SaveLoadManager
+## кладёт его в файл и сажает отряд обратно туда же)
+func _note_roof(squad_id: int, on_roof: bool) -> void:
+	var raw: Variant = GameManager.squads.get(squad_id)
+	if raw != null:
+		(raw as Dictionary)["gar_roof"] = on_roof
 
 ## Индекс отряда в гарнизоне (-1 — его там нет)
 func _slot_of(squad_id: int) -> int:
@@ -577,6 +792,9 @@ func _release_members(squad_id: int) -> void:
 			u._set_sprinting(true)
 		slots.append(dest + off)
 	GameManager.squad_set_formation(squad_id, slots, exit_dir, false)
+	# Из гарнизона к флажку — тоже через атаку (ТЗ 27.11.2026, п. 3)
+	if has_rally:
+		GameManager.rally_attack_move(squad_id, faction)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # ЗАМОК ПАЛ — ГАРНИЗОН ВЫХОДИТ ИЗ РУИН
@@ -673,8 +891,11 @@ func _evacuate_on_death() -> void:
 				u.end_retreat(true)
 	_incoming.clear()
 	_incoming_at.clear()
+	_door_at.clear()
 	_incoming_roof.clear()
 	_patience_told.clear()
+	_heal_wait.clear()
+	_heal_spot.clear()
 
 ## Сводка лечения отряда в гарнизоне для карточки HUD (ТЗ 20.11.2026): состав,
 ## доля запаса жизни от полного отряда и оценка времени до полного восстановления
@@ -796,6 +1017,8 @@ func _process_garrison(delta: float) -> void:
 		var sid: int = s
 		var members := GameManager.squad_members(sid)
 		var patient: bool = _queue_secs(sid) >= DOOR_PATIENCE
+		if _OptB.door_patience_at_gate:
+			patient = _door_secs(sid) >= DOOR_PATIENCE
 		if members.is_empty():
 			continue
 		var all_in := true
@@ -837,6 +1060,8 @@ func _process_garrison(delta: float) -> void:
 				continue
 			var up: Vector3 = u.global_position
 			var dg: float = up.distance_to(gate)
+			if dg <= _door_radius() + DOOR_NEAR_PAD and not _door_at.has(sid):
+				_door_at[sid] = Unit.game_ms()
 			# ── ДОШЁЛ ДО ДВЕРИ — ВСОСАЛО (ТЗ 29.09.2026, блок 2) ─────────────────
 			# Три двери: радиус у точки ворот; полоса у нарисованной стены (тот же
 			# допуск, что у сдачи ресурсов, at_deposit); упор в чужие тела у самой
@@ -844,6 +1069,8 @@ func _process_garrison(delta: float) -> void:
 			if dg <= _enter_radius(sid) or at_deposit(up) \
 					or (u._enemy_contact and dg <= _UCfg.GARRISON_ENTER_RADIUS) \
 					or (patient and dg <= crowd_r and not u.moved_recently()):
+				if dg > _door_radius() + 1.0:
+					door_wide_absorbs += 1
 				absorb_unit(u)
 				continue
 			all_in = false
@@ -941,6 +1168,7 @@ func _process_garrison(delta: float) -> void:
 		if all_in:
 			garrison.append({"sid": sid, "type": GameManager.squad_type(sid), "revive": 0.0,
 				"roof": bool(_incoming_roof.get(sid, false))})
+			_note_roof(sid, bool(_incoming_roof.get(sid, false)))
 			GameManager.squad_mark_to_castle(sid, false)
 			_tm("garrison_in", sid, {"roof": bool(_incoming_roof.get(sid, false)),
 				"men": members.size(), "secs": _queue_secs(sid)})
@@ -961,6 +1189,7 @@ func _process_garrison(delta: float) -> void:
 	for sid_key in _incoming_at.keys():
 		if not still.has(sid_key):
 			_incoming_at.erase(sid_key)
+			_door_at.erase(sid_key)
 			_incoming_roof.erase(sid_key)
 			_patience_told.erase(sid_key)
 			_idle_kick_ms.erase(sid_key)
@@ -1134,7 +1363,8 @@ func shelter_release(n: int = -1) -> int:
 
 func _needs_tick() -> bool:
 	return faction == Constants.FACTION_PLAYER \
-		or not garrison.is_empty() or not _incoming.is_empty() or not _shelter_in.is_empty()
+		or not garrison.is_empty() or not _incoming.is_empty() or not _shelter_in.is_empty() \
+		or not _heal_wait.is_empty()
 
 func _process(delta: float) -> void:
 	# Часы подсистемы (perf_config.sys_meter, зонд qa_frame_split): гарнизон и
@@ -1152,6 +1382,8 @@ func _process(delta: float) -> void:
 		_s0 = _s1
 	if not garrison.is_empty() or not _incoming.is_empty():
 		_process_garrison(delta)
+	if not _heal_wait.is_empty():
+		_heal_wait_tick(delta)
 	if _sy:
 		var _s2: int = Time.get_ticks_usec()
 		_OptB.sys_add("bld_garrison", _s2 - _s0)

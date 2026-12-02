@@ -101,8 +101,6 @@ func reset() -> void:
 	_split_state.clear()
 	_stuck_last.clear()
 	_ovr.clear()
-	_rip.clear()
-	rip_cures = 0
 	stuck_reports = 0
 	stuck_units_total = 0
 	split_reports = 0
@@ -143,9 +141,7 @@ func reset() -> void:
 
 # ─────────────────────────────────────────────────────────────────────────────
 func tick() -> void:
-	# Лечение «бега на месте» (run_in_place_cure) берёт ту же сводку ядра, что
-	# и зонд: работает и при выключенном зонде, печать — только при нём
-	if not _Opt.squad_probes and not _Opt.run_in_place_cure and not _Opt.probes_ext:
+	if not _Opt.squad_probes and not _Opt.probes_ext:
 		return
 	var now: int = Unit.game_ms()
 	if _Opt.probes_ext and now >= _sum_next:
@@ -162,7 +158,7 @@ func tick() -> void:
 	if _Opt.probes_ext and not _exit_watch.is_empty() and now >= _exit_next:
 		_exit_next = now + EXIT_SAMPLE_MS
 		_tick_castle_exit(now)
-	if not _Opt.squad_probes and not _Opt.run_in_place_cure:
+	if not _Opt.squad_probes:
 		return
 	if now >= _stuck_next:
 		_stuck_next = now + STUCK_TICK_MS
@@ -286,8 +282,6 @@ func _tick_stuck(now: int) -> void:
 	var rows: PackedInt32Array = GameManager.army.probe_stuck_rows(now, STUCK_MIN_DIST,
 		STUCK_WINDOW_MS, STUCK_HITS, Unit.State.MOVING)
 	if rows.is_empty():
-		if _Opt.run_in_place_cure:
-			_rip_expire(now)
 		return
 	var ru: Array = GameManager._row_units
 	var per: Dictionary = {}
@@ -301,8 +295,6 @@ func _tick_stuck(now: int) -> void:
 		var u := raw as Unit
 		if u == null or u.is_dead():
 			continue
-		if _Opt.run_in_place_cure:
-			_rip_note(u, now)
 		if u.squad_id <= 0:
 			continue
 		var lst: Variant = per.get(u.squad_id)
@@ -310,10 +302,6 @@ func _tick_stuck(now: int) -> void:
 			lst = []
 			per[u.squad_id] = lst
 		(lst as Array).append(u)
-	if _Opt.run_in_place_cure:
-		_rip_expire(now)
-	if not _Opt.squad_probes:
-		return
 	for sid in per:
 		var men: Array = per[sid]
 		if men.size() < STUCK_MIN_MEN:
@@ -324,47 +312,9 @@ func _tick_stuck(now: int) -> void:
 		_stuck_last[sid] = now
 		_report_stuck(int(sid), men)
 
-## ── ЛЕЧЕНИЕ «БЕГА НА МЕСТЕ» (ТЗ 27.10.2026, четвёртое письмо, п. 1) ──────
-## Ядро отдаёт застрявшего в каждом окне (раз в STUCK_WINDOW_MS), пока он
-## стоит с лентой ходьбы. Здесь — с какого мига он стоит (первая отметка) и
-## когда видели последний раз: пропал из сводки дольше RIP_GAP_MS — пошёл,
-## запись снимается. Стоит дольше RIP_CURE_MS — Unit.cure_run_in_place, и
-## отсчёт заново (повтор в окне 20 с сам решает «встать здесь»)
-const RIP_CURE_MS := 2000
-const RIP_GAP_MS := 1200
-var _rip: Dictionary = {}           # instance_id → [первая отметка, последняя, узел]
-var rip_cures: int = 0              # стендам
-
-func _rip_note(u: Unit, now: int) -> void:
-	var id: int = u.get_instance_id()
-	var rec: Variant = _rip.get(id)
-	if rec == null:
-		_rip[id] = [now, now, u]
-		return
-	var a: Array = rec
-	a[1] = now
-	if now - int(a[0]) >= RIP_CURE_MS:
-		_rip.erase(id)
-		if u.garrisoned:
-			return
-		# Боец отряда с общей целью: сброс тупика и возврат к своим (SquadFocus)
-		if _Opt.squad_focus and GameManager.focus.reconnect(u):
-			rip_cures += 1
-			return
-		u.cure_run_in_place()
-		rip_cures += 1
-
-func _rip_expire(now: int) -> void:
-	if _rip.is_empty():
-		return
-	var gone: Array = []
-	for id in _rip:
-		var a: Array = _rip[id]
-		var raw = a[2]
-		if now - int(a[1]) > RIP_GAP_MS or raw == null or not is_instance_valid(raw):
-			gone.append(id)
-	for id2 in gone:
-		_rip.erase(id2)
+## Лечение «бега на месте» по этой сводке (_rip_note → Unit.cure_run_in_place)
+## снято 23.11.2026 — его заменили корни bob_fact/walk_pose_fact/route_dry/
+## stuck_best_progress (см. Unit.gd, «Лечение … СНЯТО»)
 
 func _report_stuck(sid: int, men: Array) -> void:
 	var states: Dictionary = {}
@@ -951,7 +901,7 @@ func _snapshot() -> Dictionary:
 	return {"stuck": stuck_reports, "stuck_units": stuck_units_total, "split": split_reports,
 		"override": override_reports, "banner": banner_passes,
 		"std": standard_passes + standard_drops + standard_pickups,
-		"retreat": retreat_reports, "unstuck": unstuck_notes, "rip_cures": rip_cures,
+		"retreat": retreat_reports, "unstuck": unstuck_notes,
 		"nav_calls": int(_Opt.nav_calls), "nav_usec": int(_Opt.nav_usec),
 		"nav_built": int(GameManager.nav_routes_built), "nav_failed": int(GameManager.nav_routes_failed),
 		"nav_miss_key": int(GameManager.nav_miss_key), "nav_miss_reuse": int(GameManager.nav_miss_reuse),
@@ -975,8 +925,8 @@ func _tick_summary(_now: int) -> void:
 	summaries += 1
 	last_summary = d
 	_order_stats(d)
-	_emit("probe_summary", d, "за минуту: перебор цели (>10 за 5 с) %d бойцов, бег на месте %d сводок (%d бойцов), лечений %d, разрывов %d, сбросов приказа %d, знамён %d, штандартов %d, отходов %d, вызволений %d | A* %d (ср. %d мкс, худший %d), маршрутов %d, отказов %d, промахов кэша %d/%d" % [
-		int(d["tgt_spam"]), int(d["stuck"]), int(d["stuck_units"]), int(d["rip_cures"]), int(d["split"]),
+	_emit("probe_summary", d, "за минуту: перебор цели (>10 за 5 с) %d бойцов, бег на месте %d сводок (%d бойцов), разрывов %d, сбросов приказа %d, знамён %d, штандартов %d, отходов %d, вызволений %d | A* %d (ср. %d мкс, худший %d), маршрутов %d, отказов %d, промахов кэша %d/%d" % [
+		int(d["tgt_spam"]), int(d["stuck"]), int(d["stuck_units"]), int(d["split"]),
 		int(d["override"]), int(d["banner"]), int(d["std"]), int(d["retreat"]), int(d["unstuck"]),
 		int(d["nav_calls"]), int(d["nav_avg_us"]), int(d["nav_worst_us"]), int(d["nav_built"]),
 		int(d["nav_failed"]), int(d["nav_miss_key"]), int(d["nav_miss_reuse"])])

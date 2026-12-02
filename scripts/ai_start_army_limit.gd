@@ -17,6 +17,14 @@ const WORKER_LIMIT := _Spawn.AI_WORKER_LIMIT
 ## Сколько рабочих выходит на карту в первую секунду партии
 const START_WORKERS := _Spawn.AI_START_WORKERS
 
+## Сколько рабочих у красного на старте НА САМОМ ДЕЛЕ: при ручке
+## start_workers_15 — столько же, сколько у игрока (unit_stats_config.
+## PLAYER_START_WORKERS = 15), иначе START_WORKERS (5). Читать ЭТО, а не константу
+static func start_workers() -> int:
+	if preload("res://scripts/perf_config.gd").start_workers_15:
+		return maxi(_UCfgRef.PLAYER_START_WORKERS, 1)
+	return START_WORKERS
+
 # ── СТАРТОВЫЕ ОТРЯДЫ: СОСТАВ И РАНГ ПРИ РОЖДЕНИИ ──
 ## Строки {"unit", "count" (0 = уставной), "vet", "picks"}; пусто — старт равный
 const START_SQUADS := _Spawn.AI_START_SQUADS
@@ -481,6 +489,10 @@ const ECO_FARMERS_PER_PEN := 3
 const ECO_STOREHOUSES := 2
 const ECO_STORE_FAR_M := 28.0
 const ECO_STORE_MIN_WORKERS := 3
+## ТЗ 22.11.2026 (ручка red_store_near): потолок складов вместо ECO_STOREHOUSES, склад —
+## у СКОПЛЕНИЯ дальних делянок (рабочие в ECO_STORE_CLUSTER_R друг от друга), место ищется кольцами
+const ECO_STOREHOUSES_NEAR := 6
+const ECO_STORE_CLUSTER_R := 22.0
 ## Рынок: держать еду не ниже FOOD_TARGET, платить излишком сверх KEEP (дерево/золото/камень)
 const ECO_FOOD_TARGET := 700.0
 const ECO_TRADE_KEEP := {0: 1500.0, 1: 900.0, 2: 600.0}

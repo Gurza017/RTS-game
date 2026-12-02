@@ -10,7 +10,7 @@ var _combo_step: int = 0
 func _ready() -> void:
 	_apply_config_stats("warrior")   # характеристики — из unit_stats_config.gd
 	_attack_2_damage = _UStats.stat("warrior", "attack_2", attack_damage * 2.4)
-	display_name    = "Мечник"
+	display_name    = "Рыцарь"   # ТЗ 30.11.2026: warrior — рыцарь Крепости; «мечники» — двуручники
 	super._ready()
 	_setup_warrior_visual()
 
@@ -458,7 +458,9 @@ func _ranged_foe(a: Node3D) -> bool:
 func melee_guard_up() -> bool:
 	if not _Opt.warrior_melee_guard:
 		return false
-	if not rage_active() and not _stance_holds_ground():
+	# Щит по удару (warrior_shield_on_hit): контакт взводит только ПОЛУЧЕННЫЙ
+	# удар (take_damage), стойка и ярость не нужны
+	if not _Opt.warrior_shield_on_hit and not rage_active() and not _stance_holds_ground():
 		return false
 	return now_ms < _melee_until_ms \
 		and now_ms >= _melee_open_until_ms and state == State.ATTACKING
@@ -513,6 +515,8 @@ func set_auto_guard(on: bool) -> void:
 func notify_incoming_fire(from: Vector3) -> void:
 	if not auto_guard or state == State.DEAD:
 		return
+	# Выстрел В ЭТОГО мечника — обстрел: щит встаёт до прилёта (ТЗ 26.11.2026:
+	# «только при уроне / обстреле»)
 	_mark_threat()
 	# Стоящий разворачивается ЛИЦОМ к стрелку: иначе щит окажется не с той
 	# стороны и фронтальная проверка честно откажет в защите. Идущего не
@@ -541,6 +545,10 @@ func take_damage(amount: float, attacker: Node3D = null) -> void:
 		_mark_threat()
 	elif attacker != null and is_instance_valid(attacker):
 		_melee_until_ms = now_ms + MELEE_CONTACT_MS
+		# Ударили не в рубке (на марше, в покое) — щит вверх по угрозе; в рубке
+		# щит ведёт ритм серии (melee_guard_up), иначе он не опускался бы вовсе
+		if _Opt.warrior_shield_on_hit and state != State.ATTACKING:
+			_mark_threat()
 
 ## Долевое снижение входящего урона щитом
 func _incoming_damage_factor(attacker: Node3D) -> float:
@@ -610,8 +618,10 @@ func _update_guard() -> void:
 		if _Opt.warrior_shield_dynamic:
 			# Щит по делу: обстрел, «Защита», последние метры рывка, рукопашная
 			# между ударами. На бегу рывка и в покое — опущен
-			want = _threatened() or _stance_holds_ground() or shield_wall_active() \
-				or melee_guard_up()
+			# Щит по удару (ТЗ 26.11.2026, warrior_shield_on_hit): «Защита» сама
+			# щита не держит — поднимает полученный урон, без него опущен
+			want = _threatened() or (_stance_holds_ground() and not _Opt.warrior_shield_on_hit) \
+				or shield_wall_active() or melee_guard_up()
 		else:
 			want = _threatened() or _stance_holds_ground() or rage_active()
 	if want != _guard_active:
@@ -750,8 +760,10 @@ func _setup_warrior_visual() -> void:
 func _on_attack_fired(target: Node3D, damage: float) -> void:
 	super._on_attack_fired(target, damage)
 	_wall_charge_until_ms = 0
-	# Ритм щита в рукопашной: серия ударов — окно без щита
-	_melee_until_ms = now_ms + MELEE_CONTACT_MS
+	# Ритм щита в рукопашной: серия ударов — окно без щита. Под ручкой
+	# warrior_shield_on_hit контакт продлевает только полученный удар
+	if not _Opt.warrior_shield_on_hit:
+		_melee_until_ms = now_ms + MELEE_CONTACT_MS
 	_melee_strikes += 1
 	if _melee_strikes >= MELEE_SERIES:
 		_melee_strikes = 0

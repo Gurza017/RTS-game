@@ -292,6 +292,14 @@ func _block_d() -> void:
 	dir._sortie_at[key] = -1.0
 	dir._next_tick = -1.0
 	dir._process(0.0)
+	# Поход по сроку рождается очередью (lair_sortie_slice, 22.11.2026): ждём,
+	# пока очередь пня и хвосты отрядов гноллов не дорождаются (такт директора
+	# в стенде выключен — очередь двигаем сами)
+	for _w in range(600):
+		if (dir._spawn_q as Array).is_empty() and (dir._gnoll_fix as Dictionary).is_empty():
+			break
+		dir._drain_spawn()
+		await pframes(1)
 	var tr: Array = (dir.patch_trolls as Array).duplicate()
 	var gs: Array = (dir.patch_gnoll_squads as Array).duplicate()
 	var ok_own := true

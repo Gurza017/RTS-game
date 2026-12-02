@@ -247,6 +247,7 @@ static func _capture_phases(main: Node) -> Dictionary:
 	var gai = main.get("goblin_ai")
 	if gai != null and is_instance_valid(gai):
 		out["gob_clock"] = float(gai.get("clock"))
+		out["gob_war_declared"] = GameManager.goblin_war_declared
 		out["gob_phase"] = String(gai.get("phase"))
 		out["gob_last_launch"] = float(gai.get("_last_launch_clock"))
 		out["gob_wave_seq"] = int(gai.get("_wave_seq"))
@@ -279,6 +280,7 @@ static func _restore_phases(main: Node, meta: Dictionary) -> void:
 	var gai = main.get("goblin_ai")
 	if gai != null and is_instance_valid(gai):
 		gai.set("clock", maxf(float(gai.get("clock")), float(ph.get("gob_clock", clk))))
+		GameManager.goblin_war_declared = bool(ph.get("gob_war_declared", false))
 		var gp: String = String(ph.get("gob_phase", ""))
 		if gp != "":
 			gai.set("phase", gp)
@@ -376,6 +378,9 @@ static func _capture_squads() -> Array:
 			"vet_scale": _UCfg.LEGEND_TIER,
 			# Отряд свинобосса — знамя полководца (ТЗ 28.10.2026)
 			"boss": bool(sq.get("boss", false)),
+			# Крепость 2 + 8 (ТЗ 23.11.2026): отряд сидел на крыше («Гарнизон»)
+			# или в «Лечении»; без ключа (старый файл) — прежнее правило
+			"gar_roof": int(sq.get("gar_roof", -1)) if sq.has("gar_roof") else -1,
 		})
 	return out
 
@@ -1201,8 +1206,17 @@ static func _restore_squads(src: Array) -> Dictionary:
 		sq["kills"]   = int(d.get("kills", 0))
 		sq["level"]   = int(d.get("level", 0))
 		# Старая шкала (7-я ступень — легенда): легенда остаётся легендой
-		if int(d.get("vet_scale", 7)) < _UCfg.LEGEND_TIER and int(sq["level"]) >= int(d.get("vet_scale", 7)):
+		var vs: int = int(d.get("vet_scale", 7))
+		if vs < _UCfg.LEGEND_TIER and int(sq["level"]) >= vs:
 			sq["level"] = _UCfg.LEGEND_TIER
+		elif vs > _UCfg.LEGEND_TIER and int(sq["level"]) > 0:
+			# Шкала 9 ступеней + легенда → 6 рангов + легенда (ТЗ 27.11.2026):
+			# легенда остаётся легендой, ступень — в ранг той же доли шкалы;
+			# накопленные прибавки едут числами в bonuses, счёт убийств — как был
+			if int(sq["level"]) >= vs:
+				sq["level"] = _UCfg.LEGEND_TIER
+			else:
+				sq["level"] = clampi(int(ceil(float(int(sq["level"]) * (_UCfg.LEGEND_TIER - 1)) / float(vs - 1))), 1, _UCfg.LEGEND_TIER - 1)
 		sq["pending"] = int(d.get("pending", 0))
 		sq["chosen"]  = (d.get("chosen", []) as Array).duplicate()
 		sq["bonuses"] = (d.get("bonuses", {}) as Dictionary).duplicate()
@@ -1220,6 +1234,8 @@ static func _restore_squads(src: Array) -> Dictionary:
 			sq["legend_extra"] = mini(int(d.get("legend_extra", 0)), _UCfg.LEGEND_EXTRA_MAX)
 		if bool(d.get("boss", false)):
 			sq["boss"] = true
+		if int(d.get("gar_roof", -1)) >= 0:
+			sq["gar_roof_load"] = int(d.get("gar_roof", -1))
 		map[int(d["id"])] = sid
 	return map
 
@@ -1356,7 +1372,12 @@ static func _restore_units(main: Node, src: Dictionary, sid_map: Dictionary,
 		var host := blds[hi] as Castle
 		if host == null or not is_instance_valid(host):
 			continue
-		host.garrison_now(int(pair[1]))
+		var gsq: Variant = GameManager.squads.get(int(pair[1]))
+		var groof: int = -1
+		if gsq != null:
+			groof = int((gsq as Dictionary).get("gar_roof_load", -1))
+			(gsq as Dictionary).erase("gar_roof_load")
+		host.garrison_now(int(pair[1]), groof)
 	# Артель рудника — обратно внутрь (без места или чужой рудник — остаётся у стены)
 	for i in range(n):
 		if i >= col_host.size() or col_host[i] < 0 or col_host[i] >= blds.size() or made[i] == null:

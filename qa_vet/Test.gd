@@ -1189,7 +1189,7 @@ func _cmd_row_ok() -> bool:
 	if bar == null or not is_instance_valid(bar) or not bar.visible:
 		return false
 	var lit := 0
-	for k in ["A", "C", "S", "F1"]:
+	for k in hud._scmd_keys():
 		var b = hud._squad_cmd_btns.get(k)
 		if b == null or not is_instance_valid(b):
 			return false
@@ -1199,7 +1199,7 @@ func _cmd_row_ok() -> bool:
 
 func _cmd_row_str() -> String:
 	var out: Array = []
-	for k in ["A", "C", "S", "F1"]:
+	for k in hud._scmd_keys():
 		var b = hud._squad_cmd_btns.get(k)
 		if b != null and is_instance_valid(b):
 			out.append(k + ("*" if bool((b as Button).get_meta("active", false)) else ""))

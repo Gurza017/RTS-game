@@ -955,6 +955,9 @@ func _measure(label: String, secs: float, headless: bool, detail0: bool = false)
 	r["scan"] = _Opt.scan_report()
 	r["sys"] = _Opt.sys_report()
 	r["sys_frames"] = frames_total
+	r["fw"] = _Opt.fw_totals().duplicate()
+	r["tag_us"] = _Opt._tag_us.duplicate()
+	r["tag_n"] = _Opt._tag_n.duplicate()
 	_Opt.sys_meter = false
 	r["nav_ms_frame"] = float(_Opt.nav_usec - nav0) / 1000.0 / float(frames_total)
 	r["nav_calls"] = _Opt.nav_calls - navc0
@@ -977,6 +980,13 @@ func _measure(label: String, secs: float, headless: bool, detail0: bool = false)
 	_Opt.sep_meter = false
 	_Opt.cmd_meter = false
 	_Opt.scan_meter = false
+	var _aw := "  упор без дрёмы (тиков/с):"
+	for _k in range(_Opt.atk_why.size()):
+		_aw += " %s %.0f;" % [_Opt.ATK_WHY_NAMES[_k], float(_Opt.atk_why[_k]) / maxf(secs, 0.01)]
+	print(_aw)
+	print("    из «нет строки»: без ядра/замес/притирка/цель-постройка/цель без строки = ", _Opt.atk_dbg)
+	_Opt.atk_dbg.fill(0)
+	_Opt.atk_why.fill(0)
 	print("  [%s] физтик %.2f мс, кадр логики %.2f мс, физкадр p95 %.1f / худший %.1f мс, живых %d → %d, расталк. %.0f тел/кадр, приказов %.0f/с, сканов %.0f/с, шардов %d  (стенные часы %d с)" % [
 		label, r["tick"], r["vis"], r["wall_p95"], r["wall_worst"], alive0, r["alive1"], r["sep_per_frame"], r["cmd_per_sec"], r["scan_per_sec"], r["shards"], Time.get_ticks_msec() / 1000])
 	print("       в GDScript-тике строк/кадр: %s; полутактом %.0f" % [String(r["lstat"]), float(r["core_halved"])])
@@ -1083,6 +1093,25 @@ func _summary(rs: Array, headless: bool) -> void:
 			float(j.get("autop", 0)) / ns, float(j.get("rearp", 0)) / ns, float(j.get("matrixd", 0)) / ns, float(j.get("snoozing", 0)) / ns,
 			float(j.get("physasleep", 0)) / ns, float(j.get("tickoff", 0)) / ns, float(d["core_skipped"]), float(d["core_listed"]),
 			float(d.get("vis_listed", 0.0)), float(d.get("vis_quiet", 0.0))])
+		# Честная раскладка тика: четыре пары часов на кадр (без профиля)
+		var fwt: Dictionary = d.get("fw", {})
+		if not fwt.is_empty():
+			var fparts: PackedStringArray = PackedStringArray()
+			for fk in fwt:
+				if String(fk).begins_with("тик:"):
+					fparts.append("%s %.2f" % [String(fk).trim_prefix("тик:"), float(int(fwt[fk])) / 1000.0 / float(maxi(int(d.get("sys_frames", 1)), 1))])
+			print("  ЭТАПЫ ТИКА (мс/кадр, честно): " + "; ".join(fparts))
+		var tgu: PackedInt64Array = d.get("tag_us", PackedInt64Array())
+		var tgn: PackedInt64Array = d.get("tag_n", PackedInt64Array())
+		if _Opt.tag_meter and tgu.size() >= 64:
+			var trow: Array = []
+			for ti in range(64):
+				if tgn[ti] > 0:
+					trow.append([ti, tgu[ti], tgn[ti]])
+			trow.sort_custom(func(a, b): return int(a[1]) > int(b[1]))
+			print("  ВЕТКИ ПО ТЕГАМ (tag_meter, одна пара часов на тик; тег ветки атаки или 40+состояние): мс/кадр, тиков, мкс/тик")
+			for tr in trow.slice(0, 14):
+				print("      тег %2d   %6.2f   %8d   %6.1f" % [int(tr[0]), float(int(tr[1])) / 1000.0 / float(maxi(int(d.get("sys_frames", 1)), 1)), int(tr[2]), float(int(tr[1])) / float(int(tr[2]))])
 		# Раскладка кадра: физтик армии + логика армии + всё остальное (хвост
 		# физшага, прочий _process, рендер, движок, а в лёгких фазах headless —
 		# простой до следующего физшага). Мониторы Performance.TIME_* при снятом
@@ -1226,6 +1255,12 @@ func _summary(rs: Array, headless: bool) -> void:
 				break
 			print("    %2d. %-22s %6.2f мс/кадр  (%d вызовов, %.1f мкс каждый, худший %d)" % [
 				k, name, float(int(row[1])) / 1000.0 / float(maxi(frames_total, 1)), int(row[2]), float(row[3]), int(row[4])])
+		# Автопилот подхода: отказы взвода (ap-), взводы (ap+), кто шагает сам (pa17:)
+		print("  АВТОПИЛОТ ПОДХОДА (вызовов за замер): пробуждения ядра [цель, срок, дистанция, тело, вне окна, поводок/стоп] = %s" % str(GameManager.army.ap_why_take()))
+		for row in prof:
+			var an: String = String(row[0])
+			if an.begins_with("ap") or an.begins_with("pa17:") or an.begins_with("pa24:"):
+				print("      %-44s %8d" % [an, int(row[2])])
 		# Подветки пересчёта коридора (BigStand-5, этап 4): что осталось в GDScript
 		var cor_any := false
 		for row in prof:

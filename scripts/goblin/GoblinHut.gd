@@ -24,6 +24,7 @@ extends Castle
 
 const _UCfgH  := preload("res://scripts/unit_stats_config.gd")
 const _GobCfg := preload("res://scripts/goblin/goblin_config.gd")
+const _OptGR := preload("res://scripts/perf_config.gd")
 
 const SPRITE := "res://assets/factions/Goblin/Goblins building/Goblin Hut.png"
 
@@ -63,7 +64,19 @@ func sprite_fps() -> float:
 ## на месте большого шатра оставался крошечный обломок
 ## 14.11.2026: 1.7 вышло крупнее живого шатра — число в perf_config.goblin_ruin_scale
 func ruin_scale() -> float:
-	return float(preload("res://scripts/perf_config.gd").goblin_ruin_scale)
+	var k: float = float(_OptGR.goblin_ruin_scale)
+	# 01.12.2026: крупные постройки орды (дом вождя, кузница) — пепелище крупнее
+	if _OptGR.goblin_ruin_sprite and building_id != "goblin_hut":
+		k *= float(_OptGR.goblin_ruin_big_mult)
+	return k
+
+## 01.12.2026 (владелец): своё пепелище орды — обугленные брёвна
+## (Tiny Swords, Goblin_House_Destroyed) вместо людского House_Destroyed;
+## у хижины, дома вождя и кузницы. Ручка perf_config.goblin_ruin_sprite
+const RUIN_SPRITE := "res://assets/factions/Goblin/Goblins building/Goblin_House_Destroyed.png"
+
+func ruin_sprite_override() -> String:
+	return RUIN_SPRITE if _OptGR.goblin_ruin_sprite else ""
 
 ## Не дальше периметра рисунка — см. Building.gate_depth
 func gate_depth() -> float:

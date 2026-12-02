@@ -84,6 +84,8 @@ var squads: Array = []
 var guards: Dictionary = {}
 ## Рудник → время последнего удара по нему (сигнал Mine.attacked)
 var _mine_hit: Dictionary = {}
+## Рудник → сторона последнего удара (перемирие: провокация — только игрока)
+var _mine_hit_by: Dictionary = {}
 ## Слот площадки сбора → sid; и обратно
 var muster: Dictionary = {}
 var _muster_slot: Dictionary = {}
@@ -183,6 +185,7 @@ func attach_mine(m: Node) -> void:
 
 func _on_mine_attacked(_by_faction, _at, m: Node) -> void:
 	_mine_hit[m] = clock
+	_mine_hit_by[m] = int(_by_faction) if _by_faction != null else -1
 
 ## Отряд на особой роли (охрана, площадка сбора): командир конницы его не
 ## берёт — спящих и стоящих на посту нельзя уводить в набег
@@ -237,7 +240,7 @@ func _process_sysm(delta: float) -> void:
 		return
 	_prune()
 	if not _reserve_done:
-		_spawn_start_reserve()
+		_spawn_start_reserve(1 if _OptGA.horde_reserve_slice else -1)
 	_economy_tick(dt)
 	_gforge.tick(self, dt)
 	_production_tick()
@@ -248,6 +251,7 @@ func _process_sysm(delta: float) -> void:
 		_HordeMend.tick(self, dt)
 	_maybe_launch()
 	_check_first_contact()
+	_attack_horn_tick()
 	_reflect()
 
 ## Тот же такт вожака по веткам (только при sys_meter — атрибуция пиков кадра)
@@ -255,7 +259,7 @@ func _think_metered(dt: float) -> void:
 	var t: int = Time.get_ticks_usec()
 	_prune()
 	if not _reserve_done:
-		_spawn_start_reserve()
+		_spawn_start_reserve(1 if _OptGA.horde_reserve_slice else -1)
 	t = _sm_lap("go_prune", t)
 	_economy_tick(dt)
 	_gforge.tick(self, dt)
@@ -273,6 +277,7 @@ func _think_metered(dt: float) -> void:
 	_maybe_launch()
 	t = _sm_lap("go_launch", t)
 	_check_first_contact()
+	_attack_horn_tick()
 	_reflect()
 	_sm_lap("go_reflect", t)
 
@@ -289,12 +294,22 @@ var _reserve_done: bool = false
 var reserve_spawned: int = 0
 var _last_launch_clock: float = -1.0
 
-func _spawn_start_reserve() -> void:
+## limit — сколько отрядов родить за вызов (−1 — весь остаток). Такт вожака
+## зовёт по одному (ручка horde_reserve_slice): десять отрядов первым тактом
+## давали кадр 61 мс на третьей секунде партии (сторож .exe 22.11.2026, go_prune)
+var _reserve_i: int = 0
+
+func _spawn_start_reserve(limit: int = -1) -> void:
 	_reserve_done = true
 	if main == null or phase == PHASE_DEFEATED:
 		return
-	for t in _Spawn.START_RESERVE:
-		var want: String = String(t)
+	var made := 0
+	while _reserve_i < (_Spawn.START_RESERVE as Array).size():
+		if limit >= 0 and made >= limit:
+			_reserve_done = false      # остаток — в следующих тактах
+			break
+		var want: String = String(_Spawn.START_RESERVE[_reserve_i])
+		_reserve_i += 1
 		var n: int = int(_GobCfg.SQUAD_SIZE.get(want, 50))
 		if field_units + n > _Spawn.field_cap(clock) or horde_alive() + n > _Spawn.horde_cap(clock):
 			break
@@ -317,7 +332,84 @@ func _spawn_start_reserve() -> void:
 		_set_horde_formation(sid, base, n, Vector3.FORWARD)
 		_sleep_squad(sid)
 		reserve_spawned += 1
+		made += 1
 	last_action = "стартовый резерв: %d отрядов" % reserve_spawned
+
+## ── ГОРН НА СТАРТ АТАКИ (ТЗ 24.11.2026, п. 5; ручка horde_attack_horn) ──────
+## Раз в такт вожака (THINK_SEC): отряд орды, вступивший в бой (squad_in_combat)
+## после ATTACK_HORN_PAUSE_SEC без боя, — новый старт атаки, горн. Окно горна на
+## всю орду держит AudioManager (VOICE_LIMITS.horde_horn.gap). horn_blows не
+## трогается — его считают стенды первого контакта и волн
+const ATTACK_HORN_PAUSE_SEC := 20.0
+var _combat_seen: Dictionary = {}     # sid → clock последнего такта в бою
+var attack_starts: int = 0            # стендам: стартов атаки отрядов
+func _attack_horn_tick() -> void:
+	if not _OptGA.horde_attack_horn:
+		return
+	var started: int = 0
+	var in_combat: int = 0
+	var any_before: float = _horn_any_combat
+	for key in GameManager.squads:
+		var sid: int = int(key)
+		var sq: Dictionary = GameManager.squads[key]
+		var fv: Variant = sq.get("faction")
+		if fv == null or int(fv) != Constants.FACTION_GOBLIN:
+			continue
+		if not GameManager.squad_in_combat(sid):
+			continue
+		in_combat += 1
+		var last: Variant = _combat_seen.get(sid)
+		if last == null or clock - float(last) > ATTACK_HORN_PAUSE_SEC:
+			started += 1
+		_combat_seen[sid] = clock
+	# Распущенные отряды — из памяти (раз в такт, словарь мал)
+	if _combat_seen.size() > 0 and int(clock) % 30 == 0:
+		for s in _combat_seen.keys():
+			if not GameManager.squads.has(s):
+				_combat_seen.erase(s)
+	if started > 0:
+		attack_starts += started
+		if _OptGA.horn_sparse:
+			_horn_note(started, any_before, "вступило в бой")
+		else:
+			AudioManager.play_attack_horn("отрядов орды вступило в бой: %d" % started)
+	if in_combat > 0:
+		_horn_any_combat = clock
+
+## ── ГОРН ТОЧЕЧНО (ТЗ 25.11.2026, вечер, п. 7; ручка horn_sparse) ────────────
+## Партия 25.11: 151 горн на атаку, 140 из них — «вступил в бой 1 отряд», раз
+## в 10 с весь замес («бесконечный гул»). Теперь горн на атаку — только:
+##   • крупная группа: ≥ HORN_GROUP_MIN отрядов вступили в бой / получили [A]
+##     за HORN_GROUP_WINDOW_SEC;
+##   • снова нашли противника после передышки: ни один отряд орды не дрался
+##     HORN_LULL_SEC;
+## и не чаще HORN_MIN_GAP_SEC. Волна, первый контакт и Свинобосс — свои вызовы
+const HORN_GROUP_MIN := 5
+const HORN_GROUP_WINDOW_SEC := 8.0
+const HORN_LULL_SEC := 60.0
+const HORN_MIN_GAP_SEC := 45.0
+var _horn_any_combat: float = -1000.0
+var _horn_acc: int = 0
+var _horn_acc_from: float = -1000.0
+var _horn_last: float = -1000.0
+var horn_skipped: int = 0            # стендам: стартов атаки без горна
+func _horn_note(n: int, any_before: float, what: String) -> void:
+	if clock - _horn_acc_from > HORN_GROUP_WINDOW_SEC:
+		_horn_acc = 0
+		_horn_acc_from = clock
+	_horn_acc += n
+	var why: String = ""
+	if _horn_acc >= HORN_GROUP_MIN:
+		why = "крупная группа (%s): %d отрядов за %.0f с" % [what, _horn_acc, clock - _horn_acc_from]
+	elif clock - any_before >= HORN_LULL_SEC:
+		why = "снова бой после передышки %.0f с" % minf(clock - any_before, 9999.0)
+	if why == "" or clock - _horn_last < HORN_MIN_GAP_SEC:
+		horn_skipped += 1
+		return
+	_horn_acc = 0
+	_horn_acc_from = clock
+	if AudioManager.play_attack_horn(why):
+		_horn_last = clock
 
 func _blow_horn(why: String) -> void:
 	horn_blows += 1
@@ -358,7 +450,7 @@ func _check_first_contact() -> void:
 			return
 
 func _peace_sec() -> float:
-	if not GameManager.truce_enabled():
+	if not GameManager.truce_enabled() or GameManager.goblin_war_declared:
 		return 0.0
 	return _Diff.goblin_peace_sec()
 
@@ -385,7 +477,23 @@ func _alive_n(sid: int) -> int:
 
 func _centre(sid: int) -> Vector3:
 	var c: Vector2 = GameManager.squad_centre_xz(sid)
-	return Vector3(c.x, 0.0, c.y) if c.x != INF else Vector3.INF
+	if c.x != INF:
+		return Vector3(c.x, 0.0, c.y)
+	# Кэш центров пишет тик отрядов: отряда, рождённого или восстановленного
+	# из слепка в этом кадре, в нём ещё нет. Без этой ветки adopt_after_load
+	# видел у ВСЕХ отрядов центр INF — охрана рудников не восстанавливалась,
+	# и вся орда шла на площадку сбора с признаком отхода (_home_retreat)
+	var raw: Variant = GameManager.squads.get(sid)
+	if raw == null:
+		return Vector3.INF
+	var mem: Variant = (raw as Dictionary).get("members")
+	if mem == null:
+		return Vector3.INF
+	var live: Array = []
+	for m in mem:
+		if is_instance_valid(m) and not (m as Unit).is_dead():
+			live.append(m)
+	return GameManager._centroid_of(live) if not live.is_empty() else Vector3.INF
 
 func _type(sid: int) -> String:
 	return GameManager.squad_type(sid)
@@ -988,7 +1096,9 @@ func _waves_tick(dt: float) -> void:
 			continue
 		var on_halts: bool = w.has("legs") and not (w["legs"] as Array).is_empty() and not bool(w.get("legs_done", false))
 		if not on_halts and clock - float(w["t0"]) > _Spawn.WAVE_MAX_SEC and String(w["stage"]) != "home" \
-				and not _razing(w):
+				and not _razing(w) \
+				and not (_simple_steady(w) and clock - float(w["t0"]) <= _Spawn.WAVE_MAX_SEC * 2.0 \
+					and _simple_marching(w)):
 			_wave_home(w)
 			continue
 		# У БАЗЫ ИГРОКА НЕ СТОЯТЬ (ТЗ 27.10.2026, второе письмо, п. 1): отряд
@@ -1152,7 +1262,9 @@ func _wave_engage(w: Dictionary, dt: float) -> void:
 	var live: Array = w["sids"]
 	var nm: String = w["name"]
 	# Ложный отход: один раз за волну
-	if String(w["tactic"]) == "feint" and not bool(w["feint_done"]) and not w.has("front"):
+	# Простой штаб (horde_simple_steady): ложного отхода нет — один [A] до точки
+	if String(w["tactic"]) == "feint" and not bool(w["feint_done"]) and not w.has("front") \
+			and not _simple_steady(w):
 		var men := 0
 		for sid in live:
 			men += _alive_n(sid)
@@ -1188,6 +1300,11 @@ func _wave_engage(w: Dictionary, dt: float) -> void:
 	var node = w.get("node")
 	var node_ok: bool = node != null and is_instance_valid(node) and not (node as Building).is_dead() \
 		and _hostile_building(node)
+	# Простой штаб: пока хоть один отряд идёт маршем [A] к своей точке, «тишина
+	# у цели» не копится — волна, встретившая врага в 60-80 м от цели и
+	# добившая его, иначе уходила домой через 12 с (партия 22.11)
+	if foes == 0 and _simple_steady(w) and _simple_marching(w):
+		foes = 1
 	if foes == 0 and not node_ok:
 		w["calm"] = float(w["calm"]) + dt
 	else:
@@ -1344,7 +1461,12 @@ func _wave_home(w: Dictionary) -> void:
 	w.erase("front")
 	waves_returned += 1
 	raid_retreats += 1
+	# Простой штаб: [A] командира снимается — иначе он возвращал отряд к точке
+	# марша поверх дороги домой (качели «домой ↔ [A]»)
+	var sc_h = _simple_sc() if _OptGA.horde_simple_steady and w.has("simple") else null
 	for sid in (w["sids"] as Array):
+		if sc_h != null:
+			sc_h.cancel_squad(int(sid))
 		_to_muster(int(sid))
 
 func _wave_home_tick(w: Dictionary) -> bool:
@@ -1414,9 +1536,19 @@ func _guards_tick(dt: float) -> void:
 	var now_ms: int = Unit.game_ms()
 	for m2 in by_mine:
 		var mp: Vector3 = (m2 as Node3D).global_position
-		var foe: Node3D = _nearest_foe(mp, _Spawn.GUARD_WAKE_R)
+		# ── ПОД ПЕРЕМИРИЕМ ОХРАНУ БУДИТ ТОЛЬКО ДОБЫЧА ИЛИ УДАР (ТЗ 25.11.2026,
+		# вечер, п. 5; ручка guard_wake_strict) ── чужой у самого рудника
+		# (радиус захвата/добычи) или удар по руднику/охране; проходящий мимо
+		# в GUARD_WAKE_R охрану не поднимает. Война объявлена или перемирие
+		# кончилось — прежняя побудка по радиусу
+		var quiet: bool = _OptGA.guard_wake_strict and GameManager.truce_active() and not GameManager.goblin_war_declared
+		# Перемирие с ордой (01.12.2026 вечер, truce_horde_calm): игрок у рудника
+		# и захват охрану НЕ будят — только удар игрока (провокация отряда)
+		var calm: bool = GameManager.truce_horde_calm()
+		var foe: Node3D = _nearest_foe(mp, _Spawn.GUARD_MINE_CLEAR if quiet else _Spawn.GUARD_WAKE_R, calm)
 		var hit: bool = clock - float(_mine_hit.get(m2, -1.0e9)) < 6.0
 		var threat: bool = foe != null or hit
+		var provoked: bool = calm and hit and int(_mine_hit_by.get(m2, -1)) == Constants.FACTION_PLAYER
 		# ── УДАР ПО ЛЮБОМУ ОТРЯДУ ОХРАНЫ — ТРЕВОГА ВСЕЙ ОХРАНЫ РУДНИКА ─────
 		# (ТЗ 22.10.2026). Прежде тревогу поднимали только чужой у самого
 		# рудника и удар по руднику: лучников с 20+ м от поста и копейщиков у
@@ -1432,8 +1564,10 @@ func _guards_tick(dt: float) -> void:
 				var hb: Variant = (sqh as Dictionary).get("last_hit_by")
 				if hb != null and is_instance_valid(hb) and hb is Unit and not (hb as Unit).is_dead():
 					striker = hb
+					if calm and (hb as Unit).faction == Constants.FACTION_PLAYER:
+						provoked = true
 			# Чужой у самого отряда (не только у рудника) — тоже тревога
-			if foe == null:
+			if foe == null and not quiet:
 				var cg: Vector3 = _centre(int(sid_h))
 				if cg.x != INF:
 					var fg: Node3D = _nearest_foe(cg, _Spawn.GUARD_WAKE_R)
@@ -1442,6 +1576,10 @@ func _guards_tick(dt: float) -> void:
 						threat = true
 		if foe == null and striker != null:
 			foe = striker
+		# Нарушение перемирия по охране рудника — ответ разрешён всей охране
+		if provoked:
+			for sid_p in (by_mine[m2] as Array):
+				GameManager.truce_provoke(int(sid_p))
 		for sid2 in (by_mine[m2] as Array):
 			var g2: Dictionary = guards[sid2]
 			var st: String = g2["st"]
@@ -1482,7 +1620,7 @@ func _guards_tick(dt: float) -> void:
 # ═════════════════════════════════════════════════════════════════════════════
 func _camp_tick(dt: float) -> void:
 	var p: Vector3 = (chief as Node3D).global_position if chief_alive() else village
-	var foe: Node3D = _nearest_foe(p, _Spawn.CAMP_ALARM_R)
+	var foe: Node3D = _nearest_foe(p, _Spawn.CAMP_ALARM_R, GameManager.truce_horde_calm())
 	if foe != null:
 		_camp_calm = 0.0
 		if not _camp_awake:
@@ -1511,10 +1649,13 @@ func _camp_tick(dt: float) -> void:
 # ═════════════════════════════════════════════════════════════════════════════
 # ЦЕЛИ
 # ═════════════════════════════════════════════════════════════════════════════
-func _nearest_foe(from: Vector3, radius: float) -> Node3D:
+## skip_player — перемирие с ордой: игрок рядом не враг (truce_horde_calm)
+func _nearest_foe(from: Vector3, radius: float, skip_player: bool = false) -> Node3D:
 	var best: Node3D = null
 	var bd := radius * radius
 	for f in [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY]:
+		if skip_player and f == Constants.FACTION_PLAYER:
+			continue
 		var seen = GameManager.army.nearest_of_side(from.x, from.z, f, radius)
 		if seen == null:
 			continue
@@ -1883,7 +2024,12 @@ func _simple_tick(w: Dictionary) -> void:
 		var j: int = int(sp["in_g"])
 		sp["in_g"] = j + 1
 		var inner: float = (float(j) - 1.0) * SIMPLE_IN_GROUP_M
-		var at: Vector3 = GameManager.land_target(tgt + right * (side * SIMPLE_STEP_M + inner))
+		var at_raw: Vector3 = tgt + right * (side * SIMPLE_STEP_M + inner)
+		# Точка у кромки карты — внутрь на габарит толпы (horde_simple_steady):
+		# зажатые края места командир [A] считал «потерянными» и крутил марш
+		if _OptGA.horde_simple_steady:
+			at_raw = GameManager.squad_inside(at_raw, SIMPLE_IN_GROUP_M)
+		var at: Vector3 = GameManager.land_target(at_raw)
 		at.y = 0.0
 		pts[sid] = at
 		tt[sid] = clock
@@ -1898,12 +2044,41 @@ func _simple_tick(w: Dictionary) -> void:
 		tt[sid2] = clock
 		_simple_order(int(sid2), p, course)
 
+## Волна ведётся простым штабом и ручка horde_simple_steady включена
+func _simple_steady(w: Dictionary) -> bool:
+	return _OptGA.horde_simple_steady and _OptGA.army_hq and _OptGA.horde_hq_simple \
+		and w.has("simple")
+
+## Хоть один отряд волны ещё идёт маршем [A] к своей точке простого штаба
+## (командир держит режим) и до точки дальше ARRIVE_M
+func _simple_marching(w: Dictionary) -> bool:
+	var sc = _simple_sc()
+	if sc == null:
+		return false
+	var pts: Dictionary = (w["simple"] as Dictionary)["pts"]
+	for sid in (w["sids"] as Array):
+		if not bool(sc.is_attack_moving(int(sid))):
+			continue
+		var p: Variant = pts.get(sid)
+		var c: Vector3 = _centre(int(sid))
+		if p == null or c.x == INF:
+			return true
+		if Vector2(c.x - (p as Vector3).x, c.z - (p as Vector3).z).length() > ARRIVE_M:
+			return true
+	return false
+
 func _simple_order(sid: int, at: Vector3, course: Vector3) -> void:
 	simple_orders += 1
 	var sc = _simple_sc()
 	if sc != null:
 		sc._register_am({sid: true}, at, false, false)
 	_order_move(sid, at, false)
+	# Старт атаки [A] — горн (окно на всю орду в AudioManager)
+	if _OptGA.horde_attack_horn:
+		if _OptGA.horn_sparse:
+			_horn_note(1, clock, "[A] орды")
+		else:
+			AudioManager.play_attack_horn("[A] орды, отряд %d" % sid)
 
 func _hq_tick(w: Dictionary) -> void:
 	if _OptGA.horde_hq_simple:

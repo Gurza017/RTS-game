@@ -404,12 +404,10 @@ func _tab_video() -> Control:
 	var g := _grid("Графика")
 	# V-Sync: пока включён, FPS упирается в развёртку монитора, и любой замер
 	# производительности показывает её частоту (см. HUD, «инженерный переключатель»)
-	var vs := _check("VsyncCheck", "кадры по развёртке монитора",
-		DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED)
+	var vs := _check("VsyncCheck", "кадры по развёртке монитора", _GS.vsync())
 	_row(g, "Вертикальная синхронизация", vs, "выключите для честного замера FPS")
 	vs.toggled.connect(func(on: bool):
-		DisplayServer.window_set_vsync_mode(
-			DisplayServer.VSYNC_ENABLED if on else DisplayServer.VSYNC_DISABLED)
+		_GS.set_vsync(on)
 		Engine.max_fps = 0)
 	var fps := _check("FpsCheck", "счётчик в правом верхнем углу", _GS.show_fps())
 	_row(g, "Отображать FPS", fps)
@@ -421,14 +419,8 @@ func _tab_video() -> Control:
 			var lbl = m.hud.get("_fps_label")
 			if lbl != null and is_instance_valid(lbl):
 				lbl.visible = on)
-	var edge := _check("EdgePanCheck", "прокрутка мышью у кромки", _GS.edge_pan())
-	_row(g, "Камера от края экрана", edge)
-	edge.toggled.connect(func(on: bool): _GS.set_edge_pan(on))
-	# Экспериментальный режим (ТЗ 03.11.2026, третье письмо)
-	var mk := _check("FloatMarkersCheck", "приказ, стойка, ярость и разгон — значком над отрядом",
-		_GS.float_markers())
-	_row(g, "Значки над отрядами", mk, "всплывающие значки со звуком")
-	mk.toggled.connect(func(on: bool): _GS.set_float_markers(on))
+	# «Камера от края экрана» и «Значки над отрядами» из меню убраны (ТЗ 28.11.2026):
+	# обе всегда включены
 	# Индикаторы состояний (ТЗ 05.11.2026, второе письмо, п. 4) — действуют сразу
 	var st := _check("StateMarkersCheck", "жёлтый «!» — отряд после бегства идёт в замок, красный «?» — застрял",
 		_GS.state_markers())

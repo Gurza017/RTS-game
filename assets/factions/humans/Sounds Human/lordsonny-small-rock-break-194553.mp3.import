@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://candqbejfl1rd"
+path="res://.godot/imported/lordsonny-small-rock-break-194553.mp3-9db07f23f9d1e8e3d868b96f7f27f784.mp3str"
+
+[deps]
+
+source_file="res://assets/factions/humans/Sounds Human/lordsonny-small-rock-break-194553.mp3"
+dest_files=["res://.godot/imported/lordsonny-small-rock-break-194553.mp3-9db07f23f9d1e8e3d868b96f7f27f784.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

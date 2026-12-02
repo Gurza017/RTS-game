@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://ck6e3vfs7xhue"
+path="res://.godot/imported/freesound_community-middle-ages-war-cry-2-39931.mp3-d26410e5de309a103820e88e100755df.mp3str"
+
+[deps]
+
+source_file="res://assets/factions/humans/Sounds Human/freesound_community-middle-ages-war-cry-2-39931.mp3"
+dest_files=["res://.godot/imported/freesound_community-middle-ages-war-cry-2-39931.mp3-d26410e5de309a103820e88e100755df.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

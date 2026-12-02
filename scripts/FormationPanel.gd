@@ -10,7 +10,8 @@ extends Control
 ##       (копейщики → мечники → лучники по кругу).
 ## Активный режим — в золотой рамке. Клик по ячейке — то же, что клавиша
 ## (SelectionManager._formation_key): режим запоминается и действует на
-## следующий растяг ПКМ. Состояние читается ПРЯМО из SelectionManager каждый
+## следующий растяг ПКМ; с ТЗ 23.11.2026 (п. 4) клик ещё и сразу перестраивает
+## выделенные отряды на месте (reform_selection_in_place). Состояние читается ПРЯМО из SelectionManager каждый
 ## кадр отрисовки (второго источника правды нет — тот же принцип, что был у
 ## текстового индикатора). Создаёт и ставит Minimap (тот же слой, над картой).
 
@@ -70,6 +71,15 @@ func _process(_delta: float) -> void:
 					_tip.visible = false
 	elif not visible:
 		visible = true
+	# ТЗ 24.11.2026: плитки действуют только при 2+ выделенных боевых отрядах
+	# (SelectionManager.form_buttons_enabled); иначе тусклые и клик — ничего
+	_en_t -= _delta
+	if _en_t <= 0.0:
+		_en_t = 0.15
+		var en: bool = sm.form_buttons_enabled() if sm.has_method("form_buttons_enabled") else true
+		if en != _enabled:
+			_enabled = en
+			queue_redraw()
 	if _press_left > 0.0:
 		_press_left -= _delta
 		if _press_left <= 0.0:
@@ -82,6 +92,9 @@ func _process(_delta: float) -> void:
 
 const _OptFP := preload("res://scripts/perf_config.gd")
 var _vis_t: float = 0.0
+var _en_t: float = 0.0
+## Плитки строя действуют (2+ боевых отряда в выделении) — стендам и отрисовке
+var _enabled: bool = true
 
 ## Выделение не пусто и в нём только рабочие (смотрим не больше 64 первых:
 ## смешанное выделение армии с рабочими раскрывается отрядами вперёд)
@@ -114,6 +127,7 @@ const C_CELL_ON := Color(0.22, 0.19, 0.10)
 const C_BEVEL_LT := Color(1.0, 1.0, 1.0, 0.16)
 const C_BEVEL_DK := Color(0.0, 0.0, 0.0, 0.45)
 const PRESS_SEC := 0.14
+const C_DIM := Color(0.04, 0.04, 0.07, 0.62)
 var _hover_cell: int = -1
 var _press_cell: int = -1
 var _press_left: float = 0.0
@@ -164,6 +178,9 @@ func _draw() -> void:
 				for k in range(4):
 					draw_circle(c + Vector2((float(k) - 1.5) * 6.0, -3.5), dot + 0.4, fc)
 					draw_circle(c + Vector2((float(k) - 1.5) * 6.0, 3.5), dot, C_DOT)
+		# Неактивна (меньше двух отрядов) — плитка притушена, как Tab вне 2+ отрядов
+		if not _enabled:
+			draw_rect(r, C_DIM, true)
 
 func _gui_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseMotion:
@@ -173,6 +190,8 @@ func _gui_input(ev: InputEvent) -> void:
 			if _cell_rect(i).has_point(p):
 				hit = i
 		_show_tip(hit)
+		if not _enabled:
+			hit = -1
 		if hit != _hover_cell:
 			_hover_cell = hit
 			queue_redraw()
@@ -185,8 +204,19 @@ func _gui_input(ev: InputEvent) -> void:
 		return
 	for i in range(CELLS):
 		if _cell_rect(i).has_point(mb.position):
+			# ТЗ 24.11.2026: меньше двух боевых отрядов — клик не делает ничего
+			# (ни режима, ни перестройки), но в мир не проваливается
+			_enabled = sm.form_buttons_enabled() if sm.has_method("form_buttons_enabled") else true
+			if not _enabled:
+				queue_redraw()
+				accept_event()
+				return
 			var keys := [KEY_1, KEY_2, KEY_3]
 			sm._formation_key(keys[i])
+			# ТЗ 23.11.2026 (п. 4): выделенные отряды (2+) перестраиваются сразу,
+			# на месте (SelectionManager.reform_selection_in_place)
+			if sm.has_method("reform_selection_in_place"):
+				sm.reform_selection_in_place()
 			_press_cell = i
 			_press_left = PRESS_SEC
 			AudioManager.play_ui("menu_button")

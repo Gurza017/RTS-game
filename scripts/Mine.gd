@@ -182,6 +182,10 @@ func _tick_capture(dt: float) -> void:
 	if faction == Constants.FACTION_GOBLIN:
 		for pf in present:
 			if int(pf) != faction:
+				# Под перемирием игрок на площадке (подход, захват) — не удар:
+				# тревога только от урона (01.12.2026 вечер, truce_horde_calm)
+				if int(pf) == Constants.FACTION_PLAYER and GameManager.truce_horde_calm():
+					continue
 				_raise_alarm(int(pf))
 				break
 	if contested or present.size() != 1:

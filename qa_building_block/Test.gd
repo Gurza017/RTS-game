@@ -186,17 +186,22 @@ func _run() -> void:
 	var front_ok := true
 	var width_ok := true
 	var r_min := 1e9
+	# Передняя грань: BLOCK_FRONT, а с ручкой block_front_draw (ТЗ 23.11.2026) —
+	# земля под низом рисунка (_draw_z − _draw_base_y), у крепости +2.4 м
+	var front_lim: float = keep.BLOCK_FRONT
+	if bool(load("res://scripts/perf_config.gd").block_front_draw):
+		front_lim = clampf(keep._draw_z - keep._draw_base_y, -keep.build_size.z * 0.25, keep.build_size.z * 0.5)
 	for k in range(n_c):
 		var x: float = cc[k * 3] - keep.global_position.x - keep._draw_cx
 		var z: float = cc[k * 3 + 1] - keep.global_position.z
 		var r: float = cc[k * 3 + 2]
 		r_min = minf(r_min, r)
-		if z + r > keep.BLOCK_FRONT + 0.01:
+		if z + r > front_lim + 0.01:
 			front_ok = false
 		if absf(x) + r > keep.ring_radius() + 0.01:
 			width_ok = false
-	verdict("A2 круги крепости: %d шт., передняя грань не дальше BLOCK_FRONT, ширина в пределах рисунка" % n_c,
-		n_c >= 2 and front_ok and width_ok and r_min >= 0.4, "r_min %.2f" % r_min)
+	verdict("A2 круги крепости: %d шт., передняя грань у низа рисунка, ширина в пределах рисунка" % n_c,
+		n_c >= 2 and front_ok and width_ok and r_min >= 0.4, "r_min %.2f, перед ≤ %.2f" % [r_min, front_lim])
 	var gate: Vector3 = keep._gate_position()
 	verdict("A3 ворота крепости снаружи фундамента (с зазором тела)",
 		GameManager.bld_depth(gate.x, gate.z, keep.BLOCK_FRONT) <= 0.0,

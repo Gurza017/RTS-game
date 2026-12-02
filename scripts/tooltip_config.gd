@@ -85,7 +85,7 @@ static var TOOLTIPS: Dictionary = {
 		"show_cost": true,
 	},
 	"warrior": {
-		"display_name": "Мечник",
+		"display_name": "Рыцарь",
 		"role": "Штурмовая пехота",
 		"skills": "Стена щитов",
 		"special": "Яростная атака (серия стремительных ударов)",

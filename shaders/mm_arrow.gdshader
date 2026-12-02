@@ -20,8 +20,15 @@ uniform float alpha_scissor : hint_range(0.0, 1.0) = 0.2;
 // Фаза берётся у INSTANCE_ID: иначе все кости в воздухе крутились бы в такт
 uniform float spin_turns = 0.0;
 uniform float spin_gate : hint_range(0.0, 1.0) = 0.75;
+// ── ЛИСТ КАДРОВ ЛЕТЯЩЕЙ КОСТИ (01.12.2026, perf_config.bone_sheet_anim) ──
+// Горизонтальная лента sheet_frames кадров; летящий (ось короче spin_gate)
+// листает её с sheet_fps от TIME, фаза от INSTANCE_ID; лежащий — кадр 0.
+// Один floor и сдвиг UV на вершину — ЦП и буфер экземпляров не тронуты
+uniform int sheet_frames = 1;
+uniform float sheet_fps = 0.0;
 
 varying float v_fade;
+varying float v_frame;
 
 void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
@@ -42,6 +49,11 @@ void vertex() {
 	// кость идёт через голову, как брошенная от руки, а не винтом вокруг
 	// собственной оси (вокруг оси поворот у осевого билборда не виден вовсе)
 	vec3 y = cross(z, ax);
+	v_frame = 0.0;
+	if (sheet_frames > 1 && axl < spin_gate) {
+		float nf = float(sheet_frames);
+		v_frame = mod(floor(TIME * sheet_fps + float(INSTANCE_ID) * 1.618), nf);
+	}
 	if (spin_turns > 0.0 && axl < spin_gate) {
 		float ang = TIME * spin_turns * 6.2831853
 			+ float(INSTANCE_ID) * 2.399963;
@@ -64,7 +76,11 @@ void vertex() {
 const int BAYER4[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
 
 void fragment() {
-	vec4 col = texture(albedo_tex, UV) * modulate;
+	vec2 uv = UV;
+	if (sheet_frames > 1) {
+		uv.x = (floor(v_frame + 0.5) + UV.x) / float(sheet_frames);
+	}
+	vec4 col = texture(albedo_tex, uv) * modulate;
 	if (v_fade < 0.999) {
 		int bx = int(FRAGCOORD.x) & 3;
 		int by = int(FRAGCOORD.y) & 3;

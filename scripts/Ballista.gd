@@ -1,4 +1,5 @@
 extends RefCounted
+const _OptBW := preload("res://scripts/perf_config.gd")
 ## ═══════════════════════════════════════════════════════════════════════════
 ## БАЛЛИСТА НА БАШНЕ (ТЗ 05.11.2026, второе письмо, п. 8)
 ## ═══════════════════════════════════════════════════════════════════════════
@@ -327,7 +328,8 @@ func fire_at(target: Node3D, reload_sec: float, force: int = -1, instant: bool =
 	reload_left = _reload_total
 	_want_angle = atan2(dir.z, dir.x)
 	var from: Vector3 = fire_point()
-	AudioManager.play_3d("ballista_shot", from)
+	# 01.12.2026: выстрел башни — два свиста вразнобой (ручка ballista_whoosh)
+	AudioManager.play_3d("ballista_whoosh" if _OptBW.ballista_whoosh else "ballista_shot", from)
 	if instant:
 		_aim_angle = _want_angle
 		_land(impact, dir, dry)
@@ -715,6 +717,12 @@ const C_IRON := Color(0.70, 0.72, 0.77)
 const C_IRON_D := Color(0.43, 0.45, 0.51)
 const C_STRING := Color(0.93, 0.88, 0.74)
 const C_LINE := Color(0.11, 0.07, 0.05)
+
+## Рисунки направлений и болт — под экраном загрузки (Main.start_game, ручка
+## art_prewarm): в миг первого выстрела это был кадр 104-112 мс (партии 22.11)
+static func prewarm() -> void:
+	_frame_tex(true, 0)
+	_bolt_texture()
 
 static func _frame_tex(loaded: bool, k: int) -> ImageTexture:
 	if _tex_cache.is_empty():

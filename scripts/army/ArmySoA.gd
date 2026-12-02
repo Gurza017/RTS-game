@@ -435,6 +435,21 @@ const F_ATK_SNOOZE := 1 << 18
 func atk_snooze_arm(i: int, cd: float, reach: float) -> void:
 	_c.AtkSnoozeArm(i, cd, reach)
 
+## Сводка отряда для хвоста тика: строк | живых<<12 | покой<<24 | идут<<36 | в атаке<<48 (ручка tail_core)
+func squad_tail_scan(sid: int, st_idle: int, st_moving: int, st_attacking: int) -> int:
+	return _c.SquadTailScan(sid, st_idle, st_moving, st_attacking)
+
+## Подпись состава последнего squad_tail_scan (состояния и точки до 5 см)
+func squad_tail_sig() -> int:
+	return _c.SquadTailSig()
+
+func mass_acc(xs: PackedFloat32Array, zs: PackedFloat32Array, fs: PackedInt32Array, ws: PackedFloat32Array, on: PackedByteArray, r2: float, nf: int) -> PackedFloat32Array:
+	return _c.MassAcc(xs, zs, fs, ws, on, r2, nf)
+
+## Дрёма с замесом: шаг к цели до mix_d кладёт ядро (ручка mix_core)
+func atk_snooze_arm_mix(i: int, cd: float, reach: float, mix_v: float, mix_d: float, max_rank: int) -> void:
+	_c.AtkSnoozeArmMix(i, cd, reach, mix_v, mix_d, max_rank)
+
 func atk_snooze_clear(i: int) -> float:
 	return _c.AtkSnoozeClear(i)
 
@@ -587,6 +602,22 @@ func push_contact_rows() -> int:
 func set_drown_press(sec: float) -> void:
 	_c.DrownPressSec = sec
 
+## Обход в шаге (ствол, тело, пол своих) перепроверяет воду (ТЗ 23.11.2026)
+func set_step_water_recheck(on: bool) -> void:
+	_c.StepWaterRecheck = on
+
+## Полкорпуса над водой: шаг и разведение мерят воду передом корпуса (конница)
+func set_wet_pad(i: int, r: float) -> void:
+	_c.SetWetPad(i, r)
+
+## Диагностика входов в воду по ветке шага (зонд qa_cav_ford)
+func wet_diag(on: bool) -> void:
+	_c.WetDiag = on
+	_c.WetDiagReset()
+
+func wet_entry(branch: int) -> int:
+	return _c.WetEntryAt(branch)
+
 func drowned_by_sep() -> int:
 	return _c.DrownedBySep
 
@@ -658,6 +689,14 @@ func march_stall_take(i: int) -> bool:
 func autopilot_arm(i: int, speed: float, pull_speed: float, stop: float,
 		pull_lim: float, cadence: float, side_sign: float) -> void:
 	_c.AutopilotArm(i, speed, pull_speed, stop, pull_lim, cadence, side_sign)
+
+## Поводок подхода: будит выход бойца за leash_r от якоря — см. ArmyCore.AutopilotLeash
+func autopilot_leash(i: int, lx: float, lz: float, leash_r: float) -> void:
+	_c.AutopilotLeash(i, lx, lz, leash_r)
+
+## «Стоять» на своей точке со взглядом (fx, fz) — см. ArmyCore.AutopilotArmStand
+func autopilot_arm_stand(i: int, fx: float, fz: float, cadence: float) -> void:
+	_c.AutopilotArmStand(i, fx, fz, cadence)
 
 ## Марш стены к точке (Unit._phalanx_march): стоп на ARRIVE_RADIUS
 func autopilot_arm_goal(i: int, speed: float, gx: float, gz: float,
@@ -887,6 +926,14 @@ func set_idle_state(s: int) -> void:
 func set_look_jitter(on: bool, ms: int, gross: float, net_frac: float) -> void:
 	_c.SetLookJitter(on, ms, gross, net_frac)
 
+## Покачивание шага по факту смещения (ТЗ 23.11.2026, perf_config.bob_fact)
+func set_bob_fact(on: bool) -> void:
+	_c.BobFact = on
+
+## Покачивание шага в слоте строки сейчас, м (стендам)
+func row_bob(i: int) -> float:
+	return _c.RowBob(i)
+
 func row_jitter(i: int) -> bool:
 	return _c.RowJitter(i)
 
@@ -1022,6 +1069,10 @@ func ally_floor_blocked() -> int:
 ## Измерительная ручка: проверка чужих тел на шаге выключена (потолок хака №2)
 func set_skip_body_scan(on: bool) -> void:
 	_c.SkipBodyScan = on
+
+## Лента фронта, этап 4: удержанный резерв разведение тел не считает
+func set_front_skip_sep(on: bool) -> void:
+	_c.FrontSkipSep = on
 
 ## Пересмотр подтягивания: раз в n окон строка подтягивания уходит в автомат
 ## GDScript (скан заслона). 0 — выключено. ТЗ 03.11.2026, п. 5
@@ -1186,6 +1237,23 @@ func decal_config(ring_y: float, shadow_y: float, hp_y: float) -> void:
 func decal_bind(i: int, ring_b: int, sh_b: int, idx: int) -> void:
 	_c.DecalBind(i, ring_b, sh_b, idx)
 
+func decal_place(i: int, ring_b: int, sh_b: int, idx: int, kx: float, kz: float,
+		shk: float, x: float, y: float, z: float) -> void:
+	_c.DecalPlace(i, ring_b, sh_b, idx, kx, kz, shk, x, y, z)
+
+func decal_place_row(i: int, ring_b: int, sh_b: int, idx: int, kx: float, kz: float, shk: float) -> void:
+	_c.DecalPlaceRow(i, ring_b, sh_b, idx, kx, kz, shk)
+
+func decal_drop(i: int, ring_b: int, sh_b: int, idx: int) -> void:
+	_c.DecalDrop(i, ring_b, sh_b, idx)
+
+## Пачкой — один переход на всё выделение (ручка sel_decal_batch)
+func decal_place_rows(rows: PackedInt32Array, ring_b: int, sh_b: int, idx: PackedInt32Array, k: PackedFloat32Array) -> void:
+	_c.DecalPlaceRows(rows, ring_b, sh_b, idx, k, rows.size())
+
+func decal_drops(rows: PackedInt32Array, ring_b: int, sh_b: int, idx: PackedInt32Array) -> void:
+	_c.DecalDrops(rows, ring_b, sh_b, idx, rows.size())
+
 func decal_unbind(i: int) -> void:
 	_c.DecalUnbind(i)
 
@@ -1252,6 +1320,35 @@ func enemy_overlap_count_flagged(radius: float, mask: int) -> int:
 ## (инвариант твёрдости строя, см. ArmyCore.EnemyOverlapCount)
 func enemy_overlap_count(radius: float) -> int:
 	return _c.EnemyOverlapCount(radius)
+
+## ── ЛЕНТА ФРОНТА (проект 27.11.2026, этапы 0-1: только расчёт) ─────────────
+func front_pass(reach_slack: float, melee_cap: float, strike_def: float,
+		support_depth: float, inherit_r: float, coherence: float, phases: int, phase: int) -> Variant:
+	return _c.FrontPass(reach_slack, melee_cap, strike_def, support_depth, inherit_r, coherence, phases, phase)
+func front_rows() -> PackedFloat32Array:
+	return _c.FrontRows()
+func front_bands() -> PackedByteArray:
+	return _c.FrontBands()
+func front_stat() -> PackedFloat32Array:
+	return _c.FrontStat()
+func front_stat_reset() -> void:
+	_c.FrontStatReset()
+func front_set_squad_depth(sid: int, depth: float) -> void:
+	_c.FrontSetSquadDepth(sid, depth)
+func front_band_of(i: int) -> int:
+	return _c.FrontBandOf(i)
+func front_set_squad(sid: int, rows: int, col_w: float) -> void:
+	_c.FrontSetSquad(sid, rows, col_w)
+func front_hold_mark(i: int) -> void:
+	_c.FrontHoldMark(i)
+func front_hold_arm(i: int, stop: float, cadence: float, side_sign: float, thr: float) -> void:
+	_c.FrontHoldArm(i, stop, cadence, side_sign, thr)
+func front_wake_flush() -> int:
+	return _c.FrontWakeFlush()
+func front_depths() -> PackedFloat32Array:
+	return _c.FrontDepths()
+func contact_probe(ally_r: float, attacking: int, far_r: float) -> PackedFloat32Array:
+	return _c.ContactProbe(ally_r, attacking, far_r)
 
 func allies_ahead(row: int, dx_dir: float, dz_dir: float, look: float,
 		half_width: float) -> int:

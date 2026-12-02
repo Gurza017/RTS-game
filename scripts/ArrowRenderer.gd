@@ -26,6 +26,7 @@ extends RefCounted
 
 const _SHADER := preload("res://shaders/mm_arrow.gdshader")
 const _GobCfg := preload("res://scripts/goblin/goblin_config.gd")
+const _OptAR := preload("res://scripts/perf_config.gd")
 const GROW := 64
 
 ## Длина квада в метрах. Задаётся ЯВНО, а не из пикселей: сама картинка
@@ -66,6 +67,16 @@ func flight_axis_k() -> float:
 func ensure_layer(world: Node3D) -> bool:
 	if mmi != null and is_instance_valid(mmi) and mmi.is_inside_tree():
 		return true
+	# Кость листом (bone_sheet_anim): квад — квадратный кадр, кадры листает шейдер
+	if is_bone and _OptAR.bone_sheet_anim:
+		var sheet: Texture2D = load(BONE_SHEET) as Texture2D if ResourceLoader.exists(BONE_SHEET) else null
+		if sheet != null:
+			if not ensure(world, sheet, _GobCfg.GNOLL_BONE_FRAME_SIZE, 1.0):
+				return false
+			mat.set_shader_parameter("sheet_frames", _GobCfg.GNOLL_BONE_FRAMES)
+			mat.set_shader_parameter("sheet_fps", _GobCfg.GNOLL_BONE_FRAME_FPS)
+			set_spin(0.0)
+			return true
 	var tex: Texture2D = load_bone_texture() if is_bone else load_arrow_texture()
 	var aspect: float = 43.0 / 12.0
 	if tex != null:

@@ -42,7 +42,12 @@ const REFRESH_SEC := 0.5
 const ICON := 28.0
 const ROW_ICON := 24.0
 ## Ширина правой колонки: строка топа и график одной ширины
-const ROW_W := 340.0
+## Строка шире и число бойцов — своим столбцом (ТЗ 25.11.2026, п. 8): название
+## «Отряд ветеранов лучников (30)» резалось до «…(3…»
+const ROW_W := 390.0
+const ROW_MEN_W := 26.0
+const ROW_TITLE_FS := 13
+const ROW_TITLE_FS_MIN := 10
 const ROW_H := 28.0
 const CHART_H := 160.0
 const COL_DIM := Color(0.78, 0.74, 0.64)
@@ -233,11 +238,22 @@ func _squad_row(place: int, e: Dictionary) -> Control:
 		title = _UNIT_PL.get(typ, "")
 	if title.is_empty():
 		title = "Отряд №%d" % int(e["sid"])
-	var tl := _cell("%s (%d)" % [title, int(e["men"])], 0.0, Color.WHITE, 13)
+	var tl := _cell(title, 0.0, Color.WHITE, ROW_TITLE_FS)
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tl.clip_text = true
 	tl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Длинное звание не режется, а ужимается кеглем под ширину столбца
+	var room: float = ROW_W - 8.0 - 20.0 - ROW_ICON - ROW_MEN_W - 16.0 - 38.0 - 6.0 * 6.0
+	var font: Font = tl.get_theme_font("font")
+	var fs: int = ROW_TITLE_FS
+	while fs > ROW_TITLE_FS_MIN and font != null 			and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		fs -= 1
+	tl.add_theme_font_size_override("font_size", fs)
+	tl.tooltip_text = title
 	h.add_child(tl)
+	var ml := _cell("%d" % int(e["men"]), ROW_MEN_W, COL_DIM, 12)
+	ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(ml)
 	var sw := _cell("⚔", 16.0, COL_GOLD, 14)
 	sw.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h.add_child(sw)

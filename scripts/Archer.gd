@@ -496,6 +496,13 @@ static var patience_shots: int = 0
 static var free_shots: int = 0
 const POINT_BLANK_M := 4.0
 static var point_blank_shots: int = 0
+## Потолок ожидания залпа у стрелка (volley_wait_cap): готов и с целью дольше —
+## бьёт сам; отсчёт рвётся, если опроса не было дольше VOLLEY_CAP_GAP_MS
+const VOLLEY_WAIT_CAP_MS := 1500
+const VOLLEY_CAP_GAP_MS := 1500
+var _vol_cap_ms: int = 0
+var _vol_cap_ask_ms: int = 0
+static var volley_cap_shots: int = 0
 
 func _may_strike_now() -> bool:
 	# Отряда нет (одиночный лучник стенда) или режим выключен — обычная стрельба
@@ -503,7 +510,24 @@ func _may_strike_now() -> bool:
 		return true
 	if GameManager.squad_volley_open(squad_id):
 		_vol_wait_ms = 0
+		_vol_cap_ms = 0
 		return true
+	# ── ПОТОЛОК ОЖИДАНИЯ У САМОГО СТРЕЛКА (ТЗ 22.11.2026, ручка volley_wait_cap)
+	# Ожидание залпа держали три механизма — порог отряда, его жёсткий
+	# потолок (отсчёт volley_wait обнуляет мигание «редкого строя») и
+	# терпение (отсчёт обнуляет пропуск опроса > 0.4 с, а до первого залпа
+	# его нет вовсе). Под [A] у кромки дальности все три сбрасывались, и
+	# готовый стрелок с целью в дальности молчал 4-6 с подряд (зонд
+	# qa_am_archers_mass/Save: «ждёт залпа» — треть эпизодов молчания).
+	# Свой отсчёт: готов и с целью дольше VOLLEY_WAIT_CAP_MS — стреляет сам
+	if _OptA.volley_wait_cap:
+		if _vol_cap_ms == 0 or now_ms - _vol_cap_ask_ms > VOLLEY_CAP_GAP_MS:
+			_vol_cap_ms = now_ms
+		_vol_cap_ask_ms = now_ms
+		if now_ms - _vol_cap_ms >= VOLLEY_WAIT_CAP_MS:
+			_vol_cap_ms = 0
+			volley_cap_shots += 1
+			return true
 	# ── ВРАГ В УПОРЕ — ПО ГОТОВНОСТИ (ТЗ 19.11.2026, стенд брода) ─────────
 	# Свиноконница на стрелках: 58 % эпизодов «лучник молчит > 4 с» — цель
 	# в 3 м, а стрелок ждёт сбора залпа, которого в свалке нет. Залп в упор

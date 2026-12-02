@@ -33,10 +33,23 @@ const RES := [
 	{"t": Constants.RESOURCE_FOOD,  "name": "еда",    "icon": "res://assets/factions/humans/icons/hud/Meat.png"},
 ]
 const BTN := 46.0
+## Зазор между колонками ресурсов (и ячейками ряда «Количество»)
+const BTN_SEP := 6.0
 ## Ширина подписи строки: кнопки всех строк начинаются с одной вертикали
 const CAPTION_W := 112.0
 ## Иконка здания в правом верхнем углу
 const ICON_PX := 72.0
+## Зазор от колонок ресурсов до колонки иконки (и до «Всё»)
+const ICON_SEP := 12.0
+## Кегль итога и курса; длинная строка ужимается до *_MIN
+const RESULT_FONT := 16
+const RESULT_FONT_MIN := 12
+const RATE_FONT := 11
+const RATE_FONT_MIN := 10
+
+## Ширина центральной секции — четыре колонки ресурсов
+static func mid_w() -> float:
+	return BTN * float(RES.size()) + BTN_SEP * float(RES.size() - 1)
 
 var market: Node = null
 var give_t: int = Constants.RESOURCE_WOOD
@@ -73,15 +86,12 @@ func _ready() -> void:
 	add_child(v)
 	# ── Верх: строки ресурсов слева, иконка здания справа ─────────────────
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 12)
+	top.add_theme_constant_override("separation", ICON_SEP)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 6)
 	rows.add_child(_row("Продать", _give_btns, true))
 	rows.add_child(_row("Купить", _get_btns, false))
 	top.add_child(rows)
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(gap)
 	_icon = TextureRect.new()
 	_icon.name = "MarketIcon"
 	_icon.custom_minimum_size = Vector2(ICON_PX, ICON_PX)
@@ -95,17 +105,20 @@ func _ready() -> void:
 	v.add_child(top)
 	lot = clampf(1000.0, lot_min(), lot_max())
 	# ── Низ: «Количество  [−] [ 1 000 ] [+] [Всё]» ────────────────────────
+	# СЕТКА КОЛОНОК (ТЗ 23.11.2026): «−» стоит под деревом, поле — под камнем
+	# и золотом, «+» — под мясом (правый край «+» = правый край кнопки мяса),
+	# «Всё» — в колонке иконки рынка шириной ICON_PX. Прежде ширины были
+	# «на глаз» (34/112/34/56 при отступах рамы кнопки 16+16): «+» уезжал за мясо
 	var qty := HBoxContainer.new()
-	qty.add_theme_constant_override("separation", 6)
-	var ll := Label.new()
-	ll.text = "Количество"
-	ll.custom_minimum_size = Vector2(CAPTION_W, 0)
-	ll.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	qty.add_child(ll)
-	qty.add_child(_small_btn("MarketMinus", "−", 34, func(): _step_lot(-1)))
+	qty.add_theme_constant_override("separation", BTN_SEP)
+	qty.add_child(_caption("Количество"))
+	qty.add_child(_small_btn("MarketMinus", "−", BTN, func(): _step_lot(-1)))
 	_lot_edit = LineEdit.new()
 	_lot_edit.name = "MarketLot"
-	_lot_edit.custom_minimum_size = Vector2(112, 32)
+	_lot_edit.custom_minimum_size = Vector2(BTN * 2.0 + BTN_SEP, 32)
+	_lot_edit.add_theme_stylebox_override("normal", _edit_style(false))
+	_lot_edit.add_theme_stylebox_override("focus", _edit_style(true))
+	_lot_edit.add_theme_stylebox_override("read_only", _edit_style(false))
 	_lot_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lot_edit.max_length = 7
 	_lot_edit.select_all_on_focus = true
@@ -116,17 +129,24 @@ func _ready() -> void:
 	_lot_edit.focus_exited.connect(func(): _commit_edit(false))
 	_lot_edit.gui_input.connect(_on_edit_input)
 	qty.add_child(_lot_edit)
-	qty.add_child(_small_btn("MarketPlus", "+", 34, func(): _step_lot(1)))
-	qty.add_child(_small_btn("MarketAll", "Всё", 56, _lot_all))
+	qty.add_child(_small_btn("MarketPlus", "+", BTN, func(): _step_lot(1)))
+	var all_gap := Control.new()
+	all_gap.custom_minimum_size = Vector2(ICON_SEP - BTN_SEP * 2.0, 0)
+	all_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	qty.add_child(all_gap)
+	qty.add_child(_small_btn("MarketAll", "Всё", ICON_PX, _lot_all))
 	v.add_child(qty)
+	# ИТОГ И КУРС — В ЦЕНТРАЛЬНОЙ СЕКЦИИ (ширина четырёх колонок ресурсов,
+	# под ними): длинная строка ужимает кегль (_fit_font), а не вылезает за рамку
 	_result = Label.new()
 	_result.name = "MarketResult"
 	_result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result.add_theme_font_size_override("font_size", 16)
-	v.add_child(_result)
-	_rate = _MUI.hint_label("", 11)
+	_result.add_theme_font_size_override("font_size", RESULT_FONT)
+	v.add_child(_mid_row(_result))
+	_rate = _MUI.hint_label("", RATE_FONT)
+	_rate.name = "MarketRate"
 	_rate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_rate)
+	v.add_child(_mid_row(_rate))
 	_go = Button.new()
 	_go.name = "MarketTrade"
 	_go.text = "Обменять"
@@ -140,12 +160,8 @@ func _ready() -> void:
 
 func _row(caption: String, store: Dictionary, give: bool) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 6)
-	var l := Label.new()
-	l.text = caption
-	l.custom_minimum_size = Vector2(CAPTION_W, 0)
-	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(l)
+	h.add_theme_constant_override("separation", BTN_SEP)
+	h.add_child(_caption(caption))
 	for r in RES:
 		var t: int = int(r["t"])
 		var b := Button.new()
@@ -206,8 +222,63 @@ func _small_btn(nm: String, txt: String, w: float, cb: Callable) -> Button:
 	b.text = txt
 	b.custom_minimum_size = Vector2(w, 32)
 	_MUI.style_button(b, "wood", 17)
+	# Ширина ячейки — ровно w: отступы содержимого рамы кнопки (16+16) сжаты,
+	# иначе кнопка «32 + знак» раздувалась шире колонки и сдвигала ряд
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var sb: StyleBox = b.get_theme_stylebox(st)
+		if sb != null:
+			sb = sb.duplicate()
+			sb.content_margin_left = 4.0
+			sb.content_margin_right = 4.0
+			b.add_theme_stylebox_override(st, sb)
 	b.pressed.connect(cb)
 	return b
+
+## Подпись строки — по центру своей колонки шириной CAPTION_W
+func _caption(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.custom_minimum_size = Vector2(CAPTION_W, 0)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return l
+
+## Ряд «под колонками ресурсов»: пустая колонка подписи + ячейка mid_w()
+func _mid_row(lbl: Label) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", BTN_SEP)
+	var pad := Control.new()
+	pad.custom_minimum_size = Vector2(CAPTION_W, 0)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(pad)
+	lbl.custom_minimum_size = Vector2(mid_w(), 0)
+	lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	h.add_child(lbl)
+	return h
+
+## Поле количества — утопленная плашка в тон окна, той же высоты, что кнопки:
+## тема MedievalUI LineEdit не задаёт, и движковая рамка (скругление, светлый
+## контур фокуса) торчала углом между «−» и «+»
+static func _edit_style(focus: bool) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.07, 0.05, 0.04, 0.9)
+	s.border_color = Color(0.95, 0.78, 0.42) if focus else Color(0.45, 0.34, 0.18, 0.9)
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(2)
+	s.content_margin_left = 4
+	s.content_margin_right = 4
+	return s
+
+## Кегль строки — наибольший, при котором самая длинная строка текста влезает
+## в ширину секции (переносов нет: высота окна не прыгает от смены ресурса)
+func _fit_font(lbl: Label, base: int, lo: int) -> void:
+	var font: Font = lbl.get_theme_font("font")
+	var fs: int = base
+	if font != null:
+		while fs > lo and font.get_multiline_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > mid_w() - 2.0:
+			fs -= 1
+	lbl.add_theme_font_size_override("font_size", fs)
 
 ## Следующая ступень сетки вверх (dir > 0) или вниз от текущего количества:
 ## 1 000 → «+» → 2 000; 1 300 → «−» → 1 000, «+» → 2 000
@@ -321,10 +392,13 @@ func _refresh() -> void:
 		else:
 			_icon.tooltip_text = "Рынок"
 	var got: float = _MarketS.quote(give_t, get_t, lot)
-	_result.text = "%s %s  →  %s %s" % [fmt(lot), _name_of(give_t), fmt(got), _name_of(get_t)]
+	_result.text = "%s %s → %s %s" % [fmt(lot), _name_of(give_t), fmt(got), _name_of(get_t)]
 	var one: float = _MarketS.quote(give_t, get_t, 100.0)
-	_rate.text = "Курс: 100 %s = %d %s · пошлина %d%%" % [_name_of(give_t), int(one), _name_of(get_t),
+	# Две строки: курс и пошлина — в одну строку секция мелчила кегль до 9
+	_rate.text = "Курс: 100 %s = %d %s\nпошлина %d%%" % [_name_of(give_t), int(one), _name_of(get_t),
 		int(round(float(_UCfg.MARKET["fee"]) * 100.0))]
+	_fit_font(_result, RESULT_FONT, RESULT_FONT_MIN)
+	_fit_font(_rate, RATE_FONT, RATE_FONT_MIN)
 	var have: float = ResourceManager.get_amount(Constants.FACTION_PLAYER, give_t)
 	if have < lot:
 		_result.add_theme_color_override("font_color", SHORT_COL)

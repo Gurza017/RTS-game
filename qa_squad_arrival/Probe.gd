@@ -56,7 +56,6 @@ func _run() -> void:
 	var unst0: int = Unit.unstuck_total
 	var trap0: int = GameManager.trap_pushes
 	var give0: int = Unit.unstuck_giveups
-	var cure0: int = GameManager.probes.rip_cures
 	var prev: Dictionary = {}          # instance_id → позиция прошлого окна
 	var why: Dictionary = {}           # разбор застрявших у цели по признакам
 	var by_sid: Dictionary = {}        # sid → [окон, род]
@@ -140,8 +139,8 @@ func _run() -> void:
 	Engine.time_scale = 1.0
 	print("\n═════ ЗОНД qa_squad_arrival/Probe: %.1f игровых мин, ручка squad_arrive_validate = %s ═════" % [_minutes, str(_Opt.squad_arrive_validate)])
 	print("  бойцо-окон бега на месте (MOVING, < 0.15 м за 0.5 с): %d за %d выборок, из них ближе 1 м к цели хода: %d; по сторонам %s" % [stuck_windows, samples, stuck_near, str(stuck_by_fac)])
-	print("  сводок stuck_running зонда: %d (бойцов %d); лечений run_in_place_cure %d" % [
-		GameManager.probes.stuck_reports - rep0, GameManager.probes.stuck_units_total - units0, GameManager.probes.rip_cures - cure0])
+	print("  сводок stuck_running зонда: %d (бойцов %d)" % [
+		GameManager.probes.stuck_reports - rep0, GameManager.probes.stuck_units_total - units0])
 	print("  валидатор: проходов %d, остановлено проходом %d, по флагу в тике %d; лестница stall_arrive %d; вызволений %d, сдач %d" % [
 		GameManager.squad_arrive_validations - val0, GameManager.squad_arrive_settled - set0,
 		Unit.zone_arrivals - zone0 - (GameManager.squad_arrive_settled - set0), Unit.stall_arrivals - stall0,

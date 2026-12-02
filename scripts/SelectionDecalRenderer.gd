@@ -128,7 +128,14 @@ func _ensure(world_root: Node3D) -> void:
 		_rings = _make_layer(_Vis.ring_mesh(), world_root)
 	if _shadows == null:
 		_shadows = _make_layer(_Vis.shadow_mesh(), world_root)
-	GameManager.army.decal_config(_Vis.RING_Y, _Vis.SHADOW_Y, Unit.HP_BAR_HEIGHT)
+	# Раз на партию, а не на каждое кольцо (ТЗ 28.11.2026): ядро пересоздаётся
+	# с армией — сверяем по его номеру
+	var aid: int = GameManager.army.get_instance_id()
+	if _cfg_army != aid:
+		_cfg_army = aid
+		GameManager.army.decal_config(_Vis.RING_Y, _Vis.SHADOW_Y, Unit.HP_BAR_HEIGHT)
+
+var _cfg_army: int = 0
 
 func _grow() -> void:
 	var new_cap: int = _rings.capacity + GROW_STEP
@@ -154,17 +161,92 @@ func register(unit: Unit, world_root: Node3D) -> void:
 	_slot[unit] = idx
 	# ТОЧКА — НАРИСОВАННАЯ, А НЕ ЛОГИЧЕСКАЯ (см. Unit.draw_position): метка лежит
 	# под ногами спрайта, а спрайт сглаживается между физическими шагами
+	# Привязанному к ядру бойцу точку берёт само ядро (без чтения через границу)
+	if _Opt.decal_one_call and _Opt.vis_core_path and unit._rb_bound and unit._fling_left <= 0.0 and unit._soa >= 0:
+		var k0: float = unit.ring_scale()
+		var ov0: Vector2 = unit.ring_oval()
+		var sh0: float = unit.shadow_scale()
+		GameManager.army.decal_place_row(unit._soa, _rings.core_id, _shadows.core_id, idx,
+			k0 * ov0.x, k0 * ov0.y, k0 if sh0 < 0.0 else sh0)
+		return
 	var dp: Vector3 = unit.draw_position()
-	_write(idx, dp, unit.ring_scale(), unit.ring_oval(), unit.shadow_scale())
 	_last_pos[unit] = dp
-	# Привязка строки к слоту: дальше позицию ведёт ядро (этап E2). Боец без
+	# Оба трансформа и привязка строки — одним переходом в ядро (ТЗ 28.11.2026,
+	# ручка decal_one_call); дальше позицию ведёт ядро (этап E2). Боец без
 	# строки в ядре остаётся на GDScript-обходе update_all
+	if _Opt.decal_one_call:
+		var k: float = unit.ring_scale()
+		var ov: Vector2 = unit.ring_oval()
+		var sh: float = unit.shadow_scale()
+		GameManager.army.decal_place(unit._soa, _rings.core_id, _shadows.core_id, idx,
+			k * ov.x, k * ov.y, k if sh < 0.0 else sh, dp.x, dp.y, dp.z)
+		return
+	_write(idx, dp, unit.ring_scale(), unit.ring_oval(), unit.shadow_scale())
 	if unit._soa >= 0:
 		GameManager.army.decal_bind(unit._soa, _rings.core_id, _shadows.core_id, idx)
 
 ## Убрать метки. Идемпотентно
 func unregister(unit: Unit) -> void:
 	_drop_slot(unit)
+
+## ── ПАЧКОЙ (ТЗ 30.11.2026, ручка sel_decal_batch) ──────────────────────────
+## Выделение 40 отрядов (1200 бойцов) ставило и снимало кольца поштучно: каждое —
+## переход фасад → C# (~7 мкс), итого 13 + 16 мс на клик и вдвое на Tab. Здесь
+## привязанные к ядру бойцы уходят ОДНИМ переходом; прочие — прежним путём
+func register_many(units: Array, world_root: Node3D) -> void:
+	if units.is_empty():
+		return
+	if not (_Opt.decal_one_call and _Opt.vis_core_path):
+		for u in units:
+			register(u, world_root)
+		return
+	_ensure(world_root)
+	var rows := PackedInt32Array()
+	var ids := PackedInt32Array()
+	var ks := PackedFloat32Array()
+	for u0 in units:
+		var unit := u0 as Unit
+		if _slot.has(unit) or unit.garrisoned:
+			continue
+		if not (unit._rb_bound and unit._fling_left <= 0.0 and unit._soa >= 0):
+			register(unit, world_root)
+			continue
+		if _rings.free.is_empty():
+			_grow()
+		var idx: int = _rings.free.pop_back()
+		_slot[unit] = idx
+		var k0: float = unit.ring_scale()
+		var ov0: Vector2 = unit.ring_oval()
+		var sh0: float = unit.shadow_scale()
+		rows.append(unit._soa)
+		ids.append(idx)
+		ks.append(k0 * ov0.x)
+		ks.append(k0 * ov0.y)
+		ks.append(k0 if sh0 < 0.0 else sh0)
+	if not rows.is_empty():
+		GameManager.army.decal_place_rows(rows, _rings.core_id, _shadows.core_id, ids, ks)
+
+func unregister_many(units: Array) -> void:
+	if units.is_empty() or _rings == null:
+		return
+	if not _Opt.decal_one_call:
+		for u in units:
+			_drop_slot(u)
+		return
+	var rows := PackedInt32Array()
+	var ids := PackedInt32Array()
+	for u in units:
+		var v: Variant = _slot.get(u)
+		if v == null:
+			continue
+		var idx: int = v
+		_rings.free.append(idx)
+		rows.append((u as Unit)._soa if is_instance_valid(u) else -1)
+		ids.append(idx)
+		_slot.erase(u)
+		_last_pos.erase(u)
+	if not rows.is_empty():
+		GameManager.army.decal_drops(rows, _rings.core_id, _shadows.core_id, ids)
 
 ## ── СНЯТИЕ СЛОТА БЕЗ ОБРАЩЕНИЯ К ОБЪЕКТУ ────────────────────────────────────
 ## Принимает Variant, а не Unit, и это не небрежность: ключом словаря может
@@ -177,13 +259,17 @@ func _drop_slot(unit) -> void:
 	if not _slot.has(unit):
 		return
 	var idx: int = _slot[unit]
-	_rings.hide_slot(idx)
-	_shadows.hide_slot(idx)
 	_rings.free.append(idx)
 	# Живость — на сырой ссылке (правило 5): сюда приходят и из _exit_tree.
 	# Освобождённой строке отвязка не нужна: Release чистит привязку сам
-	if is_instance_valid(unit) and unit._soa >= 0:
-		GameManager.army.decal_unbind(unit._soa)
+	if _Opt.decal_one_call:
+		GameManager.army.decal_drop(unit._soa if is_instance_valid(unit) else -1,
+			_rings.core_id, _shadows.core_id, idx)
+	else:
+		_rings.hide_slot(idx)
+		_shadows.hide_slot(idx)
+		if is_instance_valid(unit) and unit._soa >= 0:
+			GameManager.army.decal_unbind(unit._soa)
 	_slot.erase(unit)
 	_last_pos.erase(unit)
 

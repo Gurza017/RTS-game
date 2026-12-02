@@ -9,7 +9,7 @@ extends Node
 ## Печатает по каждому отряду: когда встал, сколько в MOVING по секундам,
 ## сработал ли валидатор, и по каждому бегущему на 8-й секунде — расстояние
 ## до ячейки, ход, соседи. Аргументы: ladders=0 — лестницы застревания
-## (stall_arrive, run_in_place_cure, unstick) выключены; only=1234; size=N.
+## (stall_arrive, unstick) выключены; only=1234; size=N.
 const _Opt := preload("res://scripts/perf_config.gd")
 const SPEARMAN := preload("res://scenes/units/Spearman.tscn")
 var main: Node
@@ -126,8 +126,6 @@ func _watch(label: String, groups: Dictionary, flag: Vector3, secs: float) -> vo
 	var t0: int = Unit.game_ms()
 	var st0: int = Unit.stall_arrivals
 	var z0: int = Unit.zone_arrivals
-	var h0: int = Unit.rip_halts
-	var rp0: int = Unit.rip_repaths
 	var un0: int = Unit.unstuck_total
 	var set0: int = GameManager.squad_arrive_settled
 	var done: Dictionary = {}
@@ -161,7 +159,7 @@ func _watch(label: String, groups: Dictionary, flag: Vector3, secs: float) -> vo
 					print("      sid %d боец %d: до цели %.2f, до ячейки %.2f, ход %.2f/%.2f м/с, бег %s, told %s, arrived %s, jammed %s, маршрут %d/%d, streak %d, сосед %.2f м [%s]" % [
 						sid, u.get_instance_id() % 1000, dt, dp, u._mv_speed, u._effective_speed(), str(u.sprinting), str(u._zone_told), str(u._squad_arrived), str(u._arrive_jammed()), u._route_i, u._route.size(), u._stuck_streak, float(nb[0]), o_s])
 	print("  [%s] за %.0f с: stall %d, zone %d, settled(валид.) %d, cure-halt %d, cure-repath %d, unstick %d" % [label, secs,
-		Unit.stall_arrivals - st0, Unit.zone_arrivals - z0, GameManager.squad_arrive_settled - set0, Unit.rip_halts - h0, Unit.rip_repaths - rp0, Unit.unstuck_total - un0])
+		Unit.stall_arrivals - st0, Unit.zone_arrivals - z0, GameManager.squad_arrive_settled - set0, 0, 0, Unit.unstuck_total - un0])
 	var src_rows: Array = []
 	for r in _Opt.cmd_sid_report():
 		if groups.has(int(r[1])):
@@ -199,7 +197,6 @@ func _run() -> void:
 	_Opt.squad_probes = true
 	_Opt.cmd_meter = true
 	_Opt.stall_arrive = _ladders
-	_Opt.run_in_place_cure = _ladders
 	_Opt.unstick = _ladders
 	print("зонд новобранцев: size=%d, лестницы=%s, валидатор=%s, SPAWN spacing=%.2f, SQUAD_SPOT_SPACING=%.2f, want_r(size)=%.2f" % [
 		_size, str(_ladders), str(_Opt.squad_arrive_validate), Building.spawn_spacing(0.35), GameManager.SQUAD_SPOT_SPACING,

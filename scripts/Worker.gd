@@ -231,10 +231,16 @@ func _auto_find_resource(res_type: int) -> void:
 	if new_target == null:
 		new_target = GameManager.find_next_resource_nearby(
 			origin, res_type, _gather_cluster, WIDE_SEARCH_SCALE, skip)
+	# Жила у чужой крепости рабочему ИИ не годится (ТЗ 28.11.2026, п. 10)
+	var avoid: Array = []
+	if faction == Constants.FACTION_ENEMY and GameManager.main != null and GameManager.main.has_method("res_keepout_points"):
+		avoid = GameManager.main.res_keepout_points(faction)
+		if new_target != null and not avoid.is_empty() and GameManager.main.res_unsafe(avoid, new_target.global_position):
+			new_target = null
 	# 2. Рабочий ИИ не имеет права застревать — идёт на следующую кучу
 	if new_target == null and faction != Constants.FACTION_PLAYER:
 		new_target = GameManager.find_next_cluster_resource(
-			global_position, res_type, _gather_cluster)
+			global_position, res_type, _gather_cluster, avoid)
 	if new_target != null:
 		command_gather(new_target)
 		return
@@ -281,6 +287,27 @@ func command_attack(target: Node3D, forced: bool = true, charge: bool = false,
 		lock: bool = false) -> void:
 	if _panicked or target == null or not is_instance_valid(target):
 		return
+	# ── РАБОЧИЕ ИИ В БОЙ НЕ ХОДЯТ (ТЗ 25.11.2026, п. 10, ручка
+	# ai_workers_no_fight) ────────────────────────────────────────────────────
+	# Партия 24.11: поток рабочих красного шёл мимо копейщиков игрока к дальней
+	# жиле/стройке, первый же удар поднимал артель (workers_rally), ответ на
+	# удар и авто-агро добирали остальных — «красный послал рабочих в атаку».
+	# У стороны под ИИ работа не бросается ни по одному из этих путей; приказ
+	# с замком (игрок ведёт сторону в песочнице) проходит
+	if _PerfW.ai_workers_no_fight and faction != Constants.FACTION_PLAYER and not lock:
+		return
+	# ── ПОСЛЕ ОТБИТОЙ АТАКИ — ОБРАТНО К РАБОТЕ (ТЗ 24.11.2026, п. 3, ручка
+	# worker_resume_after_fight) ──────────────────────────────────────────────
+	# Артель и ответ на удар бросали работу насовсем: бой кончился — рабочий
+	# стоял без дела. Снимок дела берётся ДО того, как работа отпущена;
+	# приказ игрока (замок цели) снимок сбрасывает
+	if lock:
+		_fight_task = {}
+	elif _PerfW.worker_resume_after_fight and _fight_task.is_empty():
+		var snap: Dictionary = shelter_snapshot()
+		if String(snap.get("kind", "idle")) != "idle":
+			_fight_task = snap
+	_fight_idle_ms = 0
 	_drop_sheep_job()
 	_free_slot()
 	gather_target    = null
@@ -315,6 +342,7 @@ func _hunt_strike_anim() -> void:
 
 func command_move(target_pos: Vector3, slow_march: bool = false, face_dir: Vector3 = Vector3.ZERO,
 		keep_retreat: bool = false, player_order: bool = false, run: bool = false) -> void:
+	_fight_task = {}
 	# Любой приказ снимает поход в укрытие; приказ БЕЗ сохранения отхода —
 	# и режим отхода, в котором рабочий туда бежал (_shelter_off)
 	if keep_retreat:
@@ -338,6 +366,13 @@ func command_move(target_pos: Vector3, slow_march: bool = false, face_dir: Vecto
 var shelter_host: Node3D = null
 ## Чем рабочий был занят до тревоги — к этому он вернётся после выхода
 var shelter_task: Dictionary = {}
+## Дело, брошенное ради самообороны/артели (снимок shelter_snapshot), и когда
+## рабочий стал без дела после боя (игровые мс, 0 — не ждёт)
+var _fight_task: Dictionary = {}
+var _fight_idle_ms: int = 0
+static var fight_resumes: int = 0   # стендам
+const FIGHT_RESUME_MS := 1500
+const FIGHT_RESUME_FOE_R := 9.0
 
 ## ── ПОХОД В УКРЫТИЕ — РЕЖИМ ОТХОДА (ТЗ 22.10.2026, блок 2) ─────────────────
 ## Рабочий бежит к воротам в Unit.begin_retreat: без цели, без ответа на удар
@@ -425,6 +460,26 @@ func shelter_resume(snap: Dictionary) -> void:
 	if at != null:
 		command_move(at as Vector3)
 
+## Бой кончился (без дела, цели нет, врага рядом нет FIGHT_RESUME_MS) — к делу
+func _fight_resume_tick() -> void:
+	if is_dead() or retreating or _panicked or state != State.IDLE 			or (attack_target != null and is_instance_valid(attack_target)):
+		_fight_idle_ms = 0
+		return
+	var now: int = Unit.game_ms()
+	if _fight_idle_ms == 0:
+		_fight_idle_ms = now
+		return
+	if now - _fight_idle_ms < FIGHT_RESUME_MS:
+		return
+	if GameManager.unit_grid != null and GameManager.unit_grid.enemy_at(position, FIGHT_RESUME_FOE_R, faction) != null:
+		_fight_idle_ms = now
+		return
+	var snap: Dictionary = _fight_task
+	_fight_task = {}
+	_fight_idle_ms = 0
+	fight_resumes += 1
+	shelter_resume(snap)
+
 func _nearest_resource_of(res: int, around: Vector3) -> ResourceNode:
 	var best: ResourceNode = null
 	var best_d := INF
@@ -464,6 +519,7 @@ func build_queue_size() -> int:
 	return _build_queue.size()
 
 func command_build(site: Node3D, queue: bool = false) -> void:
+	_fight_task = {}
 	_shelter_off()
 	if site == null or not is_instance_valid(site):
 		return
@@ -495,6 +551,7 @@ func command_build(site: Node3D, queue: bool = false) -> void:
 	_wake_process()
 
 func command_gather(node: ResourceNode) -> void:
+	_fight_task = {}
 	_shelter_off()
 	if node == null or not is_instance_valid(node):
 		return
@@ -622,6 +679,7 @@ func farm_pen() -> Node3D:
 	return _farm_pen if _farm_pen != null and is_instance_valid(_farm_pen) else null
 
 func command_farm_pen(p: Node3D) -> void:
+	_fight_task = {}
 	_shelter_off()
 	if p == null or not is_instance_valid(p) or not p.has_method("pick_sheep_for"):
 		return
@@ -806,6 +864,7 @@ func _herd_continue() -> void:
 	_wake_process()
 
 func command_steal_sheep(s: Node3D) -> void:
+	_fight_task = {}
 	if s == null or not is_instance_valid(s) or not s.has_method("captured_by"):
 		return
 	# ── ЛЕЖАЩАЯ ТУША — ПРИСОЕДИНИТЬСЯ К РАЗДЕЛКЕ (спринт 19) ─────────────
@@ -1297,6 +1356,12 @@ func _process_sheep(delta: float) -> void:
 				return
 			carrying_type = Constants.RESOURCE_FOOD
 			carrying_amount = MEAT_PER_TRIP * meat_cut_mult(faction)
+			# ТЗ 30.11.2026, п. 1: склад выбирается заново НА КАЖДУЮ ходку (раз,
+			# от туши) — иначе фермер вечно носил в крепость, хотя рядом уже
+			# построили склад
+			if _sheep_dest_node != null and not (is_instance_valid(_sheep_dest_node)
+					and _sheep_dest_node.has_method("accept_sheep")):
+				_sheep_dest_node = null
 			_sheep_phase = SheepPhase.HAUL
 			state = State.RETURNING
 			_wake_process()
@@ -1305,7 +1370,9 @@ func _process_sheep(delta: float) -> void:
 			# у него нет вовсе; и убить овцу могли прямо в нём, за полкарты от
 			# замка. Цель ходки поэтому пересчитывается один раз, здесь
 			if _sheep_dest_node == null or not is_instance_valid(_sheep_dest_node) \
-					or _sheep_dest_node.has_method("accept_sheep"):
+					or _sheep_dest_node.has_method("accept_sheep") \
+					or _ret_epoch != GameManager.dropoff_epoch:
+				_ret_epoch = GameManager.dropoff_epoch
 				_sheep_dest_node = GameManager.get_nearest_dropoff(faction, global_position)
 			if _sheep_dest_node == null or not is_instance_valid(_sheep_dest_node):
 				# СКЛАДА НЕТ — ЖДЁМ С КУСКОМ В РУКАХ (ТЗ 24.09.2026, второе
@@ -1417,7 +1484,38 @@ func _advance_build_queue() -> bool:
 			repair_chain = true
 			return true
 	repair_chain = false
+	# ── ДОСТРОИЛ — ИДЁТ К СЛЕДУЮЩЕМУ НЕДОСТРОЮ (ТЗ 25.11.2026, вечер, п. 3,
+	# ручка build_all_sites) ── очередь Shift сбилась (любой другой приказ её
+	# чистит) — клик по одному фундаменту достраивал только его, остальные
+	# стояли на 1 %. Теперь рабочий игрока после стройки берёт ближайшую
+	# недостроенную площадку своей стороны, пока такие есть
+	if _PerfW.build_all_sites and (faction == Constants.FACTION_PLAYER or (_PerfW.red_recovery and faction == Constants.FACTION_ENEMY)) and not chain:
+		var ns: Node3D = _next_site()
+		if ns != null:
+			build_chain_hops += 1
+			command_build(ns, true)
+			return true
 	return false
+
+## Счётчик переходов «достроил — к следующему недострою» (стендам)
+var build_chain_hops: int = 0
+
+func _next_site() -> Node3D:
+	var best: Node3D = null
+	var bd: float = INF
+	var mp: Vector3 = global_position
+	for b in get_tree().get_nodes_in_group("construction_sites"):
+		if b == null or not is_instance_valid(b) or not (b is Node3D):
+			continue
+		if b.get("_done") == true or int(b.get("faction")) != faction:
+			continue
+		if b.has_method("is_dead") and bool(b.call("is_dead")):
+			continue
+		var d: float = ((b as Node3D).global_position - mp).length_squared()
+		if d < bd:
+			bd = d
+			best = b
+	return best
 
 ## ДОПУСК ПРИХОДА НА СТРОЙКУ, сверх стены здания. Щедрый по той же причине,
 ## что и SLOT_ARRIVE у жилы: в артели соседи всё время подталкивают друг друга,
@@ -1508,7 +1606,10 @@ func _process_build(delta: float) -> void:
 	# а стоять рабочий обязан у самой стены. Шаг крошечный и velocity не трогает,
 	# поэтому анимация остаётся «молоток», а не «бежит», и расталкиванию соседей
 	# это не мешает — поправка расталкивания больше этого шага
-	var stand: float = edge + BUILD_STAND_PAD
+	# Точка work_position уже лежит на отступе от стены (ТЗ 26.11.2026, п. 2,
+	# build_stand_close): второй BUILD_STAND_PAD держал рабочего ещё на 0.25 м
+	# дальше — добор идёт до самой точки
+	var stand: float = edge if _PerfW.build_stand_close else edge + BUILD_STAND_PAD
 	if dist > stand + SLOT_SETTLE:
 		_facing = dir / maxf(dist, 0.001)
 		_move_blocked(_facing * (SETTLE_SPEED * delta))
@@ -1631,6 +1732,8 @@ func _update_sprite_anim() -> void:
 ## через GameManager, метод больше не движковая нотификация)
 func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		bonus_ver: int = -1) -> void:
+	if not _fight_task.is_empty():
+		_fight_resume_tick()
 	# С грузом рабочий идёт медленнее (walk_speed_loaded из конфига)
 	# Ветка «груз и шаг» (bonus_walk_pct, ТЗ 24.09.2026): прежний bonus_speed
 	# сюда не доезжал вовсе — поле скорости рабочий переписывает каждый тик
@@ -2212,6 +2315,7 @@ func _process_gather(delta: float) -> void:
 			_ret_drop = drop_off
 			_ret_pt = move_target
 			_ret_t = RET_REFRESH_SEC
+			_ret_epoch = GameManager.dropoff_epoch
 			state       = State.RETURNING
 		else:
 			_gather_timer = _cycle_time()
@@ -2227,6 +2331,7 @@ const RET_REFRESH_SEC := 1.0
 var _ret_drop: Node3D = null
 var _ret_pt: Vector3 = Vector3.INF
 var _ret_t: float = 0.0
+var _ret_epoch: int = -1     # эпоха реестра складов, под которую выбран _ret_drop
 static var ret_lookups: int = 0
 
 func _ret_target(delta: float) -> Node3D:
@@ -2237,8 +2342,11 @@ func _ret_target(delta: float) -> Node3D:
 		return d0
 	_ret_t -= delta
 	var raw = _ret_drop
-	if _ret_t <= 0.0 or raw == null or not is_instance_valid(raw) \
+	# ТЗ 30.11.2026, п. 1: перевыбор склада — ПО СОБЫТИЮ (построили/снесли
+	# пункт сдачи — растёт GameManager.dropoff_epoch), а не опросом раз в секунду
+	if _ret_epoch != GameManager.dropoff_epoch or raw == null or not is_instance_valid(raw) \
 			or (raw is Building and (raw as Building).is_dead()):
+		_ret_epoch = GameManager.dropoff_epoch
 		_ret_t = RET_REFRESH_SEC
 		ret_lookups += 1
 		_ret_drop = GameManager.get_nearest_dropoff(faction, global_position)
@@ -2302,3 +2410,49 @@ func _process_return(delta: float) -> void:
 			_commit_step(velocity * delta)
 		else:
 			_move_blocked(velocity * delta)
+
+## ── «ЕСТЬ ЛИ ДЕЛО» — ИЗ ФАКТА, А НЕ ИЗ ОСТАТКОВ ПОЛЕЙ (ТЗ 23.11.2026, п. 3) ──
+## Плашка «рабочие без дела» (HUD._idle_workers) спрашивает только это. Прежнее
+## условие (IDLE, без груза, без стройки) выбрасывало СТОЯЩЕГО С ГРУЗОМ: рабочий
+## с грузом, которому игрок дал ход, доходит и стоит в IDLE до конца партии
+## (груз сам не сдаётся — ходка к складу идёт только из добычи), а склад
+## снесли — _process_return ставит IDLE с грузом в руках. Оба «при деле» по
+## остатку поля, по факту стоят. Теперь дело — то, что автомат рабочего
+## ПРОДОЛЖИТ сам: добыча на живой жиле, стройка живой площадки, ходка к
+## существующему складу, путь (приказ или подход к цели), ферма/стадо/овца,
+## бой. IDLE — без дела всегда, с грузом или без
+const IDLE_STILL_MS := 3000
+var _still_since_ms: int = -1
+func has_job() -> bool:
+	if is_dead() or not visible:
+		return true                  # павший / укрытый в замке — не бездельник
+	if state != State.MOVING:
+		_still_since_ms = -1
+	if _sheep_phase != SheepPhase.NONE or farm_pen() != null or _herding:
+		return true
+	match state:
+		State.IDLE:
+			return false
+		State.GATHERING:
+			return gather_target != null and is_instance_valid(gather_target) \
+				and gather_target.is_gatherable()
+		State.BUILDING:
+			return build_target != null and is_instance_valid(build_target)
+		State.RETURNING:
+			return carrying_amount > 0.0 \
+				and GameManager.get_nearest_dropoff(faction, global_position) != null
+		State.MOVING:
+			# Путь к жиле/стройке ведут свои повторы и отказ (APPROACH_GIVE_UP).
+			# Голый ход по точке, который УПЁРСЯ (тупик приказа игрока стоит и
+			# переспрашивает — _nav_dead_end) и не сдвинулся IDLE_STILL_MS, — стоит
+			if (gather_target != null and is_instance_valid(gather_target)) 					or (build_target != null and is_instance_valid(build_target)):
+				_still_since_ms = -1
+				return true
+			if moved_recently():
+				_still_since_ms = -1
+				return true
+			var now: int = Unit.game_ms()
+			if _still_since_ms < 0:
+				_still_since_ms = now
+			return now - _still_since_ms < IDLE_STILL_MS
+	return true                      # ATTACKING — дерётся

@@ -378,9 +378,11 @@ func _b_castle() -> void:
 	var a3: Array = _squad("archer", F, cp + Vector3(12, 0, 12), 10)
 	var sp: Array = _squad("spearman", F, cp + Vector3(-8, 0, 12), 10)
 	await pframes(40)
-	var ok1: bool = c.request_garrison(int(a1[0]))
-	var ok2: bool = c.request_garrison(int(a2[0]))
-	var ok3: bool = c.request_garrison(int(a3[0]))
+	# РАЗВОРОТ (ТЗ 23.11.2026, крепость 2 + 8): крыша крепости — только РУЧНОЙ
+	# ПКМ лучниками (manual = true); отход/«в замок» лучников — в «Лечение»
+	var ok1: bool = c.request_garrison(int(a1[0]), true, true)
+	var ok2: bool = c.request_garrison(int(a2[0]), true, true)
+	var ok3: bool = c.request_garrison(int(a3[0]), true, true)
 	var oks: bool = c.request_garrison(int(sp[0]))
 	# РАЗВОРОТ (ТЗ 29.09.2026, второе письмо, п. 5): третий стрелковый при
 	# полной крыше не получает отказ, а садится в ЛАЗАРЕТ — не на крышу

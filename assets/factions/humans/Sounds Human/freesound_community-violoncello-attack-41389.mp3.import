@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://c0w24n06vtseq"
+path="res://.godot/imported/freesound_community-violoncello-attack-41389.mp3-4f8e78e9f8419478f60fa61d833aa263.mp3str"
+
+[deps]
+
+source_file="res://assets/factions/humans/Sounds Human/freesound_community-violoncello-attack-41389.mp3"
+dest_files=["res://.godot/imported/freesound_community-violoncello-attack-41389.mp3-4f8e78e9f8419478f60fa61d833aa263.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

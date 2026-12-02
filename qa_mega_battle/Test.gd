@@ -154,6 +154,9 @@ func _run() -> void:
 	var n_knight: int = _arg("knights", 500)
 
 	main = load("res://scenes/Main.tscn").instantiate()
+	# Стенд бьёт хижины орды настоящим ПКМ: под перемирием это окно «Нарушение
+	# перемирия» с паузой (ТЗ 25.11.2026, вечер, п. 5) — война объявлена заранее
+	GameManager.set_deferred("goblin_war_declared", true)
 	get_tree().root.add_child(main)
 	await pf(10)
 	sm = main.selection_manager
@@ -667,6 +670,7 @@ func _b4_orders() -> void:
 			took += 1
 		else:
 			refused += 1
+			print("  [B4-2 отказ] отряд %d сост %d цель %s замок %s приказ %s отход %s до точки %.1f м" % [uu.squad_id, uu.state, str(is_instance_valid(uu.attack_target)), str(uu.target_lock), str(uu.player_order_active()), str(uu.retreating), (uu.move_target - uu.global_position).length()])
 	verdict("B4-2 приказ ПКМ принят с ПЕРВОГО клика всем составом",
 		refused == 0 and took > 0,
 		"приняли %d, отказались %d" % [took, refused])

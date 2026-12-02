@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bxhqbkj88od3x"
+path="res://.godot/imported/u_scysdwddsp-stone-effect-254998.mp3-0973fc2b63c3bef45ccfd4b19c55ed1a.mp3str"
+
+[deps]
+
+source_file="res://assets/factions/humans/Sounds Human/u_scysdwddsp-stone-effect-254998.mp3"
+dest_files=["res://.godot/imported/u_scysdwddsp-stone-effect-254998.mp3-0973fc2b63c3bef45ccfd4b19c55ed1a.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
