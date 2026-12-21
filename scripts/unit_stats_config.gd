@@ -626,7 +626,7 @@ const AI_STARTING_RESOURCES := {
 
 ## Стартовый запас фракции — всегда полный набор из четырёх ресурсов
 static func starting_resources(faction: int) -> Dictionary:
-	var src: Dictionary = AI_STARTING_RESOURCES if faction == Constants.FACTION_ENEMY \
+	var src: Dictionary = AI_STARTING_RESOURCES if Constants.is_ai_side(faction) \
 		else PLAYER_STARTING_RESOURCES
 	return {
 		Constants.RESOURCE_WOOD:  float(src.get(Constants.RESOURCE_WOOD,  0.0)),
@@ -1067,13 +1067,15 @@ static func houses_for_full_army(castles: int = 1) -> int:
 const TOWER_VISION           := 35.0  # обзор башни, м
 ## Укрепление башни — ступени списком (длина = число ступеней): hp_add — доля БАЗОВОГО max_hp,
 ## dmg_mult — множитель входящего урона (ступени не складываются, берётся текущая)
+## Цена ступеней растёт ×1 / ×1.6 / ×2.5 (ТЗ 18.12.2026: все три стоили
+## одинаково — «провал стоимости» на 2-й и 3-й при росте рисунка)
 const TOWER_FORT_LEVELS := [
 	{"name": "Каменная облицовка", "cost_wood": 220.0, "cost_stone": 320.0,
 		"time": 20.0, "hp_add": 1.0 / 3.0, "dmg_mult": 0.90},
-	{"name": "Крепостные зубцы",   "cost_wood": 220.0, "cost_stone": 320.0,
-		"time": 20.0, "hp_add": 1.0 / 3.0, "dmg_mult": 0.80},
-	{"name": "Окованные ворота",   "cost_wood": 220.0, "cost_stone": 320.0,
-		"time": 20.0, "hp_add": 1.0 / 3.0, "dmg_mult": 0.70},
+	{"name": "Крепостные зубцы",   "cost_wood": 352.0, "cost_stone": 512.0,
+		"time": 25.0, "hp_add": 1.0 / 3.0, "dmg_mult": 0.80},
+	{"name": "Окованные ворота",   "cost_wood": 550.0, "cost_stone": 800.0,
+		"time": 30.0, "hp_add": 1.0 / 3.0, "dmg_mult": 0.70},
 ]
 ## Оттенок рисунка башни по ступени укрепления (0 — без укрепления)
 const TOWER_FORT_TINT := [Color(1, 1, 1), Color(0.90, 0.90, 0.93), Color(0.82, 0.83, 0.88),
@@ -1754,8 +1756,22 @@ static func stat_str(unit_id: String, key: String, default: String = "") -> Stri
 const VET_XP_MULT := {"monk": 1.2}
 static var _vet_th_cache: Dictionary = {}
 
+## Туша орды (ручка perf_config.horde_wave_vet): первый интервал порогов; без ручки у туши ранга нет
+const BIG_GOBLIN_VET_FIRST := 40.0
+static var _big_goblin_vet: Dictionary = {}
+
+static func _vet_entry(unit_type: String) -> Dictionary:
+	var d: Variant = VET_CONFIG.get(unit_type)
+	if d != null:
+		return d
+	if unit_type == "big_goblin" and _PerfU.horde_wave_vet:
+		if _big_goblin_vet.is_empty():
+			_big_goblin_vet = {"thresholds": vet_curve(BIG_GOBLIN_VET_FIRST), "bonuses": _VET_BONUS_TEMPLATE.duplicate(true)}
+		return _big_goblin_vet
+	return {}
+
 static func _vet_thresholds(unit_type: String) -> Array:
-	var raw: Array = (VET_CONFIG.get(unit_type, {}) as Dictionary).get("thresholds", [])
+	var raw: Array = _vet_entry(unit_type).get("thresholds", [])
 	var k: Variant = VET_XP_MULT.get(unit_type)
 	if k == null:
 		return raw
@@ -1769,7 +1785,7 @@ static func _vet_thresholds(unit_type: String) -> Array:
 	return out
 
 static func _vet_bonuses(unit_type: String) -> Array:
-	return (VET_CONFIG.get(unit_type, {}) as Dictionary).get("bonuses", [])
+	return _vet_entry(unit_type).get("bonuses", [])
 
 ## Максимальный уровень ветеранства (= число порогов) у данного типа юнита
 static func max_veteran_level(unit_type: String) -> int:

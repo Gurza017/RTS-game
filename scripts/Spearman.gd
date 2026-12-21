@@ -376,7 +376,7 @@ func _process_can_sleep() -> bool:
 	# выставили 3 из 20», причём число плавало от прогона к прогону
 	# (qa_formation, D1: 3, 6, 8 при ожидаемых 10)
 	if (_stance_holds_ground() or _charging()) \
-			and _spear_down != (PHALANX_ALL_RANKS or _live_rank < PHALANX_FRONT_RANKS):
+			and _spear_down != _spear_rank_wants_down():
 		return false
 	# НАПРАВЛЕННУЮ ПОЗУ НЕ УСЫПЛЯЕМ. Ракурс листов defence_*/attack_* зависит от
 	# положения камеры (см. _screen_angle), поэтому стоящий боец в такой позе
@@ -491,6 +491,26 @@ func _charging() -> bool:
 	return squad_id > 0 and GameManager.squad_in_combat(squad_id)
 
 const PHALANX_ALL_RANKS := true
+## ТЗ 02.12.2026, п. 5 (ручка spear_rows3): в строю до SPEAR_DOWN_ROWS рядов
+## копья опускают все, глубже — только первые SPEAR_DOWN_ROWS ряда, задние
+## держат древки вверх, как в фаланге
+const SPEAR_DOWN_ROWS := 3
+
+## Должен ли МОЙ ряд держать копьё опущенным (без учёта задержки и гистерезиса)
+func _spear_rank_wants_down() -> bool:
+	if _Opt.spear_rows3:
+		return _spear_row() < SPEAR_DOWN_ROWS
+	return PHALANX_ALL_RANKS or _live_rank < PHALANX_FRONT_RANKS
+
+## Мой ряд для копья: по разметке отряда (GameManager.unit_form_row); строй
+## не глубже SPEAR_DOWN_ROWS — 0 (опускают все); разметки нет — живой ряд
+func _spear_row() -> int:
+	if squad_id <= 0:
+		return 0
+	if GameManager.squad_rank_depth(squad_id) <= SPEAR_DOWN_ROWS:
+		return 0
+	var r: int = GameManager.unit_form_row(self)
+	return r if r >= 0 else _live_rank
 
 func _spear_leveled() -> bool:
 	# Копьё горизонтально в двух случаях и ТОЛЬКО у первых двух шеренг:
@@ -508,12 +528,19 @@ func _spear_leveled() -> bool:
 	# у любого рода: копья стоят. С ней [S] опускает копья — это и есть
 	# фаланга со всеми её свойствами (spear_wall_active)
 	# Яростная атака «вольно» (ТЗ 02.11.2026): на рывке копья опущены сразу
-	if _rush_on and not sprinting:
+	# ТЗ 02.12.2026, п. 5: копья опускаются ТОЛЬКО после улучшения кузницы
+	# («Фаланга», spearman_1d) — без него древки вверх и в бою, и в рывке
+	var phalanx: bool = squad_id > 0 and GameManager.spear_wall_ready(squad_id)
+	if _Opt.spear_rows3 and not phalanx:
+		_was_holding = false
+		_spear_ready_ms = 0
+		_spear_down = false
+		return false
+	if _rush_on and not sprinting and not _Opt.spear_rows3:
 		_spear_down = true
 		_was_holding = true
 		_spear_ready_ms = 0
 		return true
-	var phalanx: bool = squad_id > 0 and GameManager.spear_wall_ready(squad_id)
 	var holds: bool = (not sprinting) and ((_stance_holds_ground() and phalanx) or _charging())
 	# ── «СТЕНА КОПИЙ» ДЕРЖИТ ПИКИ ВПЕРЁД ВСЕГДА (ТЗ 20.09.2026, п. 4.1) ────
 	# Заказ: «когда улучшение изучено, копейщики во время стояния И МАРША (все
@@ -533,9 +560,22 @@ func _spear_leveled() -> bool:
 		_was_holding = holds
 		# Вошли в стойку — заводим ЛИЧНЫЙ отсчёт до опускания копья
 		_spear_ready_ms = (now_ms + _own_drop_delay_ms()) if holds else 0
+	if _Opt.spear_rows3 and _rush_on and not sprinting:
+		holds = true
 	if not holds:
 		_spear_down = false
 		return false
+	# ── ТРИ ПЕРВЫХ РЯДА (ТЗ 02.12.2026, п. 5) ─────────────────────────────
+	# Строй до трёх рядов — копья у всех; глубже — у рядов 0-2, задние вверх.
+	# Ряд — по разметке отряда (GameManager.unit_form_row), не по _live_rank
+	if _Opt.spear_rows3:
+		# Ряд по разметке не дрожит (пост, а не живое окружение) — без гистерезиса
+		if _spear_row() < SPEAR_DOWN_ROWS:
+			if not _spear_down and now_ms >= _spear_ready_ms:
+				_spear_down = true
+		else:
+			_spear_down = false
+		return _spear_down
 	# ── ГИСТЕРЕЗИС ПО РЯДУ ───────────────────────────────────────────────────
 	# Ряд считается по живому окружению и на границе ПОСТОЯННО ДРОЖИТ: сосед
 	# качнулся на полшага — и боец то второй ряд, то третий. Пока решение
@@ -615,7 +655,7 @@ func _vis_extra_wake_ms() -> int:
 
 func _update_walk_anim(delta: float, seen: bool = true) -> void:
 	super._update_walk_anim(delta, seen)
-	if _spear_ready_ms > 0 and not _spear_down 			and _live_rank < PHALANX_FRONT_RANKS 			and now_ms >= _spear_ready_ms:
+	if _spear_ready_ms > 0 and not _spear_down 			and (_live_rank < PHALANX_FRONT_RANKS or (_Opt.spear_rows3 and _spear_rank_wants_down())) 			and now_ms >= _spear_ready_ms:
 		mark_pose_dirty()
 
 ## Лента хода, выбранная последним пересчётом позы (стендам, см. Unit.shows_walk)

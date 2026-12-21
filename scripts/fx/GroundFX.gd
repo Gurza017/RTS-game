@@ -573,6 +573,7 @@ func fire_points(b: Building) -> Array:
 func _fire_pass() -> void:
 	var cam := _camera()
 	var made := 0
+	_hearth_made = 0
 	for fac in range(Constants.FACTION_COUNT):
 		for n in get_tree().get_nodes_in_group(Constants.building_group(fac)):
 			if made >= FIRE_MAX_PER_TICK:
@@ -603,6 +604,11 @@ func _fire_pass() -> void:
 					fire_n = np
 			var frac: float = b.current_health / maxf(b.max_health, 1.0)
 			var heat: float = clampf((FIRE_FROM - frac) / FIRE_FROM, 0.0, 1.0)
+			# Пожар ступенями (bld_fire_stages): языки по жребию сняты, горят
+			# постоянные очаги по доле запаса; дым — прежними ступенями
+			if _OptSys.bld_fire_stages:
+				fire_n = 0
+				_hearth_made += _hearth_pass(b, a, HEARTH_MAX_PER_TICK - _hearth_made)
 			for k in range(np):
 				if made >= FIRE_MAX_PER_TICK:
 					return
@@ -613,6 +619,104 @@ func _fire_pass() -> void:
 				if k < fire_n and _rng.randf() < (FIRE_P_BIG if stage >= 4 else FIRE_P_SMALL):
 					_flame_at(b, a, pt, heat, stage >= 4)
 					made += 1
+
+## ── ПОЖАР СТУПЕНЯМИ (ТЗ 17.12.2026, ручка bld_fire_stages) ──────────────────
+## Языки по жребию (ступени 3-4, с 45 % запаса) читались как дым с искрой:
+## башня на 28 % стояла в одном дыму. Теперь очаги ПОСТОЯННЫЕ и считаются от
+## запаса: ≤ 70 % — один, < 50 % — два, < 20 % — три-четыре (крепость —
+## пять-шесть). Точки очагов — свои у постройки (от get_instance_id), язык в
+## очаге возобновляется до угасания прежнего; починка выше порога — очаг
+## больше не возобновляется и гаснет сам за жизнь языка (~1 с)
+const HEARTH_ONE := 0.70
+const HEARTH_TWO := 0.50
+const HEARTH_MANY := 0.20
+const HEARTH_MAX := 6
+## Свой потолок языков на такт: общий (FIRE_MAX_PER_TICK) делится с дымом, и
+## при семи горящих постройках очаги голодали
+const HEARTH_MAX_PER_TICK := 24
+var _hearth_made: int = 0
+const HEARTH_RENEW := 0.25      ## доля жизни языка до следующего в том же очаге
+
+static func hearth_count_at(frac: float, big: bool, id: int) -> int:
+	if frac > HEARTH_ONE:
+		return 0
+	if frac >= HEARTH_TWO:
+		return 1
+	if frac >= HEARTH_MANY:
+		return 2
+	return (5 if big else 3) + (absi(id) & 1)
+
+static func hearth_count(b: Building) -> int:
+	if b.max_health <= 0.0:
+		return 0
+	return hearth_count_at(b.current_health / b.max_health,
+		b.get_script() == Castle, b.get_instance_id())
+
+## Шесть точек очагов постройки: [доля полуширины (−1..1), доля высоты рисунка]
+var _hpts: Dictionary = {}
+## Срок следующего языка по очагам постройки (часы эффектов)
+var _hnext: Dictionary = {}
+## Стендам: сколько очагов горит у постройки прямо сейчас (по последнему такту)
+var hearths_lit: Dictionary = {}
+
+func hearth_points(b: Building) -> Array:
+	var id: int = b.get_instance_id()
+	var c: Variant = _hpts.get(id)
+	if c != null:
+		return c
+	if _hpts.size() > 256:
+		_hpts.clear()
+		_hnext.clear()
+		hearths_lit.clear()
+	var r := RandomNumberGenerator.new()
+	r.seed = id
+	var order: Array = range(HEARTH_MAX)
+	for k in range(HEARTH_MAX - 1, 0, -1):
+		var j: int = r.randi_range(0, k)
+		var t = order[k]
+		order[k] = order[j]
+		order[j] = t
+	var out: Array = []
+	for k in order:
+		# Шесть ячеек 3 × 2 по рисунку: очаги не слипаются в одну точку
+		var cx: float = (float(int(k) % 3) - 1.0) * 0.46
+		var cy: float = 0.30 if int(k) < 3 else 0.56
+		out.append(Vector2(cx + r.randf_range(-0.13, 0.13), cy + r.randf_range(-0.07, 0.07)))
+	_hpts[id] = out
+	return out
+
+## Поддержать очаги постройки; ответ — сколько языков создано (≤ budget)
+func _hearth_pass(b: Building, a: Vector3, budget: int) -> int:
+	var id: int = b.get_instance_id()
+	var n: int = hearth_count(b)
+	hearths_lit[id] = n
+	if n <= 0 or budget <= 0:
+		return 0
+	var pts: Array = hearth_points(b)
+	var nx: Variant = _hnext.get(id)
+	var arr := PackedFloat32Array()
+	if nx == null:
+		arr.resize(HEARTH_MAX)
+		arr.fill(-1.0)
+	else:
+		arr = nx
+	var now: float = _clock()
+	var made := 0
+	var hw: float = b._draw_half_w if b._draw_half_w > 0.0 else b.build_size.x * 0.5
+	for k in range(mini(n, pts.size())):
+		if made >= budget:
+			break
+		if now < arr[k]:
+			continue
+		var life: float = _rng.randf_range(1.0, 1.3)
+		var size: float = clampf(hw * (0.95 if n >= 3 else 0.8), 2.0, 4.2) * _rng.randf_range(0.9, 1.12)
+		puff(SHEET_FIRE1 + _rng.randi_range(0, 2), _roof_point(b, a, pts[k], 0.03), size, life,
+			Vector3(_rng.randf_range(-0.05, 0.05), 0.3, 0.0), 0.95, 1.1)
+		arr[k] = now + life * HEARTH_RENEW
+		fire_spawned += 1
+		made += 1
+	_hnext[id] = arr
+	return made
 
 ## Дымит или горит ли постройка: стоит, достроена, видна, запас ниже SMOKE_FROM
 static func burns(b: Building) -> bool:
@@ -635,6 +739,21 @@ func _roof_point(b: Building, a: Vector3, pt: Vector2, jit: float) -> Vector3:
 	return Vector3(a.x + (pt.x + _rng.randf_range(-jit, jit)) * hw,
 		gy + base + pt.y * (top - base),
 		a.z + 0.35)
+
+## Огненная стрела воткнулась в землю (GameManager._fire_ground_fx): язычок
+## пламени ~2 с у точки входа и миниатюрный дымок над ним; под туманом — нет
+var arrow_fires: int = 0
+func fire_arrow_ground(at: Vector3) -> void:
+	if _fog_hides(at.x, at.z, Constants.FACTION_ENEMY):
+		return
+	arrow_fires += 1
+	var sheet: int = SHEET_FIRE1 + _rng.randi_range(0, 2)
+	puff(sheet, at + Vector3(0.0, 0.05, 0.0), _rng.randf_range(0.45, 0.6), _rng.randf_range(1.8, 2.4),
+		Vector3(_rng.randf_range(-0.03, 0.03), 0.08, 0.0), 0.95, 1.05)
+	# Дымок — не у каждой: две из трёх
+	if (arrow_fires % 3) != 0:
+		puff(SHEET_SMOKE, at + Vector3(0.0, 0.35, 0.0), _rng.randf_range(0.6, 0.85), _rng.randf_range(2.2, 3.0),
+			Vector3(_rng.randf_range(-0.06, 0.06), 0.32, 0.0), 0.38, 1.9)
 
 func _smoke_at(b: Building, a: Vector3, pt: Vector2, stage: int) -> void:
 	var hw: float = b._draw_half_w if b._draw_half_w > 0.0 else b.build_size.x * 0.5

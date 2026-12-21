@@ -15,12 +15,18 @@ const _GSForge := preload("res://scripts/game_settings.gd")
 ## Вкладки, видимые в этой партии: без монаха (тумблер «Играть без монаха»,
 ## ТЗ 09.11.2026) его вкладки нет. UNIT_TABS — полный реестр (стенды, all_nodes)
 static func visible_tabs() -> Array:
-	if _GSForge.monk_enabled():
-		return UNIT_TABS
 	var out: Array = []
+	# «Башни» стоят сразу после лучников (ТЗ 19.12.2026, ручка forge_tab_order);
+	# прежде — последней вкладкой
+	var after_archer: bool = _Opt.forge_tower_tab and _Opt.forge_tab_order
 	for t in UNIT_TABS:
-		if String(t) != "monk":
+		if String(t) != "monk" or _GSForge.monk_enabled():
 			out.append(t)
+		if after_archer and String(t) == "archer":
+			out.append("tower")
+	# Вкладка «Башни» (ТЗ 04.12.2026) — только под ручкой
+	if _Opt.forge_tower_tab and not after_archer:
+		out.append("tower")
 	return out
 
 ## К каким юнитам применяются бонусы вкладки; нет записи — к своему роду войск
@@ -910,6 +916,49 @@ const UNITS := {
 		"cost_gold": 1440.0, "cost_wood": 1497.6, "cost_stone": 720.0, "research_time": 75.0,
 		"bonus_splash_radius": 0.8, "bonus_attack": 10.0},
 },
+## ── ВКЛАДКА «БАШНИ» (ТЗ 04.12.2026, ручка forge_tower_tab) ──────────────────
+## Узлы без bonus_*: действие читает scripts/defense/TowerTech.gd по факту изучения
+## (GameManager.is_researched). В UNIT_TABS вкладки нет — её добавляет visible_tabs()
+## под ручкой; пустые ячейки (ряды 4–5, колонка D) в древо не попадают (tree)
+"tower": {
+	"1a": {"icon": "icon_shield.png", "prereq": [], "link": [],
+		"name": "Каменная кладка", "desc": "Запас башен +15 %",
+		"cost_gold": 150.0, "cost_wood": 200.0, "cost_stone": 260.0, "research_time": 25.0},
+	"1b": {"icon": "icon_crossbow.png", "prereq": [], "link": [],
+		"name": "Тяжёлые болты", "desc": "Урон баллисты +1 ступень",
+		"cost_gold": 200.0, "cost_wood": 240.0, "cost_stone": 120.0, "research_time": 25.0},
+	"1c": {"icon": "icon_hammer.png", "prereq": [], "link": [],
+		"name": "Бойницы", "desc": "Урон стрелков на крышах башен и крепости +10 %",
+		"cost_gold": 180.0, "cost_wood": 220.0, "cost_stone": 140.0, "research_time": 25.0},
+	"2a": {"icon": "icon_heart.png", "prereq": ["1a"], "link": [],
+		"name": "Каменщики", "desc": "Постройки чинятся сами быстрее: башни 0.4 % в секунду, прочие 0.15 %",
+		"cost_gold": 300.0, "cost_wood": 300.0, "cost_stone": 380.0, "research_time": 40.0},
+	"2b": {"icon": "icon_trap.png", "prereq": ["1b"], "link": [],
+		"name": "Ворот с собачкой", "desc": "Перезарядка баллисты −15 %",
+		"cost_gold": 320.0, "cost_wood": 340.0, "cost_stone": 200.0, "research_time": 40.0},
+	"2c": {"icon": "icon_might.png", "prereq": ["1c"], "link": [],
+		"name": "Дозорные", "desc": "Дальность огня с крыш башен и крепости +10 %",
+		"cost_gold": 300.0, "cost_wood": 320.0, "cost_stone": 220.0, "research_time": 40.0},
+	"3a": {"icon": "icon_fireball.png", "prereq": ["2c"], "link": [],
+		"name": "Огненные стрелы", "desc": "Урон стрелков на крышах +25 %",
+		"cost_gold": 480.0, "cost_wood": 520.0, "cost_stone": 300.0, "research_time": 45.0},
+	"3b": {"icon": "icon_skull.png", "prereq": ["2b"], "link": [],
+		"name": "Двойной заряд", "desc": "Баллиста бьёт двумя болтами по двум целям",
+		"cost_gold": 500.0, "cost_wood": 520.0, "cost_stone": 320.0, "research_time": 45.0},
+	"3c": {"icon": "icon_shield.png", "prereq": ["2a"], "link": [],
+		"name": "Цитадель", "desc": "Запас башен ещё +15 %",
+		"cost_gold": 450.0, "cost_wood": 480.0, "cost_stone": 600.0, "research_time": 45.0},
+	# IV ступень (ТЗ 07.12.2026 вечер, п. 10): ремонт всех построек
+	"4a": {"icon": "icon_hammer.png", "prereq": ["3c"], "link": [],
+		"name": "Ремонтные артели", "desc": "Постройки чинятся сами вдвое быстрее: башни 0.6 % в секунду, прочие 0.3 %",
+		"cost_gold": 650.0, "cost_wood": 700.0, "cost_stone": 700.0, "research_time": 55.0},
+	"4b": {"icon": "icon_heart.png", "prereq": ["3c"], "link": [],
+		"name": "Строительные леса", "desc": "Починка начинается через 4 с после удара вместо 8",
+		"cost_gold": 600.0, "cost_wood": 800.0, "cost_stone": 500.0, "research_time": 55.0},
+	"4c": {"icon": "icon_might.png", "prereq": ["3a"], "link": [],
+		"name": "Смена караула", "desc": "Павшие лучники на крышах возвращаются вдвое быстрее",
+		"cost_gold": 600.0, "cost_wood": 600.0, "cost_stone": 400.0, "research_time": 55.0},
+},
 }
 
 ## ── СБОРКА ДЕРЕВА ──
@@ -969,6 +1018,9 @@ static func tree(unit_id: String) -> Array:
 	for c in cells():
 		var cell: String = String(c)
 		var data: Dictionary = per_unit.get(cell, {})
+		# Вкладка «Башни» заполнена не целиком — пустых ячеек в древе нет
+		if data.is_empty() and unit_id == "tower":
+			continue
 		var node: Dictionary = data.duplicate()
 		node["id"]       = node_id(unit_id, cell)
 		node["cell"]     = cell
@@ -1115,11 +1167,6 @@ static func toggle_ability_of(unit_id: String) -> Dictionary:
 	# (меняется только ручкой стока, и тогда _sync_cache сбрасывает и эту
 	# память). Узел — та же ссылка из _tree_cache, что и прежде; «нет
 	# режима» — по-прежнему новый пустой словарь, общий отдавать нельзя
-	if not _Opt.forge_toggle_memo:
-		for n0 in ability_nodes(unit_id):
-			if is_toggle_ability(n0):
-				return n0
-		return {}
 	_sync_cache()
 	var got: Variant = _toggle_cache.get(unit_id)
 	if got == null:

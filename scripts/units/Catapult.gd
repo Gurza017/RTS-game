@@ -35,6 +35,7 @@ extends Unit
 
 const _Art := preload("res://scripts/units/NewUnitArt.gd")
 const _StoneScript := preload("res://scripts/units/CatapultStone.gd")
+const _PerfC := preload("res://scripts/perf_config.gd")
 
 ## Кадр 256 px, орудие в нём 142 px; при 0.0150 — 2.1 м в высоту и ширину
 const PIXEL_SIZE := 0.0150
@@ -90,6 +91,67 @@ func _ready() -> void:
 	display_name = "Катапульта"
 	super._ready()
 	_Art.attach(self, "catapult", _Art.SETS["catapult"][0], _Art.SETS["catapult"][1], PIXEL_SIZE)
+	_guns.append(self)
+
+# ── ОРУДИЯ НЕ СТОЯТ ДРУГ В ДРУГЕ (ТЗ 19.12.2026, ручка siege_unstack) ───────
+# Катапульта заякорена (is_anchored): расталкивание ядра её не двигает — и
+# двух якорей, вставших в одну точку (два отряда на одну точку сбора, приказ
+# нескольким отрядам в одно место), не разводил НИКТО: на экране один спрайт.
+# Стоящее орудие само отходит от соседнего, пока между центрами не станет
+# UNSTACK_GAP: уступает младшее (по номеру узла), шагом — вода, скалы и
+# постройки его не пускают, тогда встаёт вплотную (тесно — можно, внахлёст — нет)
+const UNSTACK_GAP := 2.4
+const UNSTACK_SPEED := 1.8
+const UNSTACK_SCAN_SEC := 0.3
+static var _guns: Array = []
+var _unstack_t: float = 0.0
+var _unstack_dir: Vector3 = Vector3.ZERO
+var unstack_moved: float = 0.0      # стендам: пройдено, уступая место
+
+func tick_physics(delta: float, prof: bool = false, bm: bool = true,
+		bonus_ver: int = -1) -> void:
+	super.tick_physics(delta, prof, bm, bonus_ver)
+	if not _PerfC.siege_unstack or is_dead() or garrisoned or state == State.MOVING:
+		_unstack_dir = Vector3.ZERO
+		return
+	_unstack_t -= delta
+	if _unstack_t <= 0.0:
+		_unstack_t = UNSTACK_SCAN_SEC
+		_unstack_dir = Vector3.ZERO
+		var me: Vector3 = global_position
+		var my_id: int = get_instance_id()
+		var push := Vector3.ZERO
+		for i in range(_guns.size() - 1, -1, -1):
+			var g = _guns[i]
+			if g == null or not is_instance_valid(g):
+				_guns.remove_at(i)
+				continue
+			if g == self:
+				continue
+			var o := g as Unit
+			if o.is_dead() or o.garrisoned or o.faction != faction:
+				continue
+			var d: Vector3 = me - o.global_position
+			d.y = 0.0
+			var dist: float = d.length()
+			if dist >= UNSTACK_GAP:
+				continue
+			# Уступает младший; стоящий уступает и идущему старшему
+			if my_id < o.get_instance_id() and o.state != State.MOVING:
+				continue
+			if dist < 0.05:
+				var a: float = TAU * fposmod(float(my_id) * 0.61803398875, 1.0)
+				d = Vector3(cos(a), 0.0, sin(a))
+				dist = 1.0
+			push += d / dist * (UNSTACK_GAP - dist)
+		if push.length_squared() > 1e-4:
+			_unstack_dir = push.normalized()
+	if _unstack_dir != Vector3.ZERO:
+		var before: Vector3 = global_position
+		_move_blocked(_unstack_dir * (UNSTACK_SPEED * delta))
+		unstack_moved += before.distance_to(global_position)
+		if _post_valid:
+			post_pos = global_position
 
 ## Обзор пехотинца, а не орудия на 34 м (ТЗ 09.11.2026, согласовано): дальше
 ## катапульта бьёт только туда, что видят другие

@@ -21,6 +21,8 @@ const _Opt := preload("res://scripts/perf_config.gd")
 const _TowerS := preload("res://scripts/Tower.gd")
 const _UCfg := preload("res://scripts/unit_stats_config.gd")
 
+## Сторона ИИ (EnemyAI.set_side); красный по умолчанию
+var F: int = 1
 var ai = null                      # EnemyAI
 var hunt_sid: int = 0
 var _hunt_since: float = 0.0
@@ -42,7 +44,7 @@ func towers() -> Array:
 	var out: Array = []
 	if ai == null or _main() == null:
 		return out
-	for b in _main().get_tree().get_nodes_in_group("enemy_buildings"):
+	for b in _main().get_tree().get_nodes_in_group(Constants.building_group(F)):
 		if b == null or not is_instance_valid(b):
 			continue
 		# Именно башня: бараки с 14.09.2026 тоже Castle (крыша для лучников),
@@ -97,7 +99,7 @@ func ford_mine() -> Node3D:
 	var best: Node3D = null
 	var bd: float = 30.0 * 30.0
 	var fp: Vector3 = ford_point()
-	for grp in ["neutral_buildings", "player_buildings", "goblin_buildings", "enemy_buildings"]:
+	for grp in ["neutral_buildings", "player_buildings", "goblin_buildings", Constants.building_group(F)]:
 		for b in _main().get_tree().get_nodes_in_group(grp):
 			if b == null or not is_instance_valid(b) or not (b is Mine) or (b as Building).target_gone():
 				continue
@@ -120,7 +122,7 @@ func assign_ford_group(rest: Array) -> Array:
 	# Ударная группа — когда армия набрана (фаза 2 сценария)
 	if ai.squads.size() < _AICfg.FORD_MIN_SQUADS:
 		return rest
-	ford_owned = mine != null and (mine as Building).faction == Constants.FACTION_ENEMY
+	ford_owned = mine != null and (mine as Building).faction == F
 	var spears: Array = []
 	var bows: Array = []
 	for s in rest:
@@ -187,7 +189,7 @@ func ranks_for(sq: Dictionary, uid: String, members: Array) -> int:
 # ВЫЛАЗКИ НА ТРОЛЛЕЙ (ОПЫТ)
 # ═════════════════════════════════════════════════════════════════════════════
 func own_lair() -> Node3D:
-	var l = GameManager.lair_for(Constants.FACTION_ENEMY)
+	var l = GameManager.lair_for(F)
 	if l == null or not is_instance_valid(l):
 		return null
 	if l.has_method("is_dead") and bool(l.call("is_dead")):
@@ -314,7 +316,7 @@ func weakest_prey(base: Vector3) -> Node3D:
 	var best: Node3D = null
 	var bs := INF
 	var r2: float = _AICfg.RAID_HUNT_RADIUS * _AICfg.RAID_HUNT_RADIUS
-	for n in _main().get_tree().get_nodes_in_group("player_units"):
+	for n in _main().get_tree().get_nodes_in_group(Constants.unit_group(Constants.FACTION_GOBLIN if GameManager.red_allied_with_player() else Constants.FACTION_PLAYER)):
 		if n == null or not is_instance_valid(n):
 			continue
 		var u := n as Unit

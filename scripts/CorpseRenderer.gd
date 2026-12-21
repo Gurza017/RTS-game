@@ -673,6 +673,29 @@ func troll_modulate() -> Color:
 	var m: Color = g.lerp(c, 1.0 + 0.15 * v) * (1.0 + 0.03 * v)
 	return Color(maxf(m.r, 0.0), maxf(m.g, 0.0), maxf(m.b, 0.0), c.a)
 
+## ── МЁРТВЫЙ ТОН ТУШИ ТРОЛЛЯ (ТЗ 17.12.2026, ручка troll_corpse_tint) ────────
+## k — доля перехода 0..1 от подкраски гибели к мёртвому тону: множитель
+## обесцвечен на TROLL_DEAD_GRAY и притушен до TROLL_DEAD_DIM (серо-бурый, как
+## тела гоблинов в куче); в воде — подмес тона воды, как у тел (water_tone)
+const TROLL_DEAD_GRAY := 0.70
+const TROLL_DEAD_DIM := 0.80
+const TROLL_DEAD_DESAT := 0.45
+const TROLL_DEAD_WATER := 0.38
+const TROLL_WATER_TONE := Color(0.33, 0.66, 0.70)
+
+func troll_dead_modulate(k: float, wet: bool = false) -> Color:
+	var c: Color = troll_modulate()
+	k = clampf(k, 0.0, 1.0)
+	var l: float = c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+	var dead := Color(l, l, l).lerp(c, 1.0 - TROLL_DEAD_GRAY) * TROLL_DEAD_DIM
+	if wet:
+		dead = dead.lerp(TROLL_WATER_TONE, TROLL_DEAD_WATER)
+	var o: Color = c.lerp(dead, k)
+	return Color(o.r, o.g, o.b, c.a)
+
+func troll_dead_desat(k: float) -> float:
+	return TROLL_DEAD_DESAT * clampf(k, 0.0, 1.0)
+
 func _shadow_row() -> Array:
 	return CORPSE_SHADOWS[clampi(_Opt.corpse_shadow, 0, CORPSE_SHADOWS.size() - 1)]
 
@@ -690,7 +713,12 @@ func apply_palette() -> void:
 		for n in tree.get_nodes_in_group(TROLL_CORPSE_GROUP):
 			var mi := n as MeshInstance3D
 			if mi != null and mi.mesh != null and mi.mesh.surface_get_material(0) is ShaderMaterial:
-				(mi.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("modulate", tm)
+				# Потускневшая туша (troll_corpse_tint) держит свой тон и после F7
+				var tn: Node = mi.get_parent() if mi.has_meta("club") else mi
+				var mc: Color = tm
+				if tn != null and tn.has_meta("dull"):
+					mc = troll_dead_modulate(float(tn.get_meta("dull")), bool(tn.get_meta("wet", false)))
+				(mi.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("modulate", mc)
 	_apply_shadow_level()
 
 const TROLL_CORPSE_GROUP := "troll_corpse"
@@ -1144,7 +1172,7 @@ func spawn(unit: Unit, world_root: Node3D, ground_y: float, live: bool = false) 
 ## уходил −1, и новое тело ложилось в тот же последний слот. Они же
 ## считались живыми против потолка — гасли лишние
 func _evict_over_limit() -> void:
-	var over: int = (_list.size() - _fading.size() - _dead_slots) - MAX_CORPSES
+	var over: int = (_list.size() - _fading.size() - _dead_slots) - clampi(_Opt.corpse_cap, 100, MAX_CORPSES)
 	var k: int = 0
 	while over > 0 and k < _list.size():
 		var old: Corpse = _list[k]
@@ -1359,18 +1387,6 @@ func flush() -> void:
 		_shadows.flush()
 
 
-## ── СТРЕЛЫ, ОСТАВШИЕСЯ В ТЕЛЕ ──────────────────────────────────────────────
-## Зовёт сама стрела сразу после смертельного попадания (Arrow._stick_into_corpse).
-## Больше MAX_ARROWS_PER_CORPSE в одном теле не держим: добитый залпом иначе
-## превращался бы в ёжика, а каждая стрела — это отдельный вызов отрисовки
-func attach_arrow(c, arrow) -> bool:
-	var cc := c as Corpse
-	if cc == null or arrow == null:
-		return false
-	if cc.arrows.size() >= MAX_ARROWS_PER_CORPSE:
-		return false
-	cc.arrows.append(arrow)
-	return true
 
 ## ── СТРЕЛА В ТУЛОВИЩЕ ──────────────────────────────────────────────────────
 ## Ставит ЕДИНСТВЕННУЮ стрелу — ту, что бойца добила.

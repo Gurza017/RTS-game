@@ -1,0 +1,1 @@
+qa_red_tactics qa_red_castles qa_red_keep qa_ai qa_ai2 qa_minimap qa_bldattack qa_gold_mine

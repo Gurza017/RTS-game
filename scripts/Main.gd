@@ -42,10 +42,82 @@ const MAP_HALF_EQUIV := MAP_HALF_LEGACY * MAP_GROWTH   # 97.5 → квадрат
 # ресурсов, ни нагрузка на кадр от смены формы не поехали.
 # Обе полуоси считаются из одного числа: MAP_HALF_EQUIV × √(16/9) и ÷ √(16/9).
 const MAP_ASPECT := 16.0 / 9.0
-## Половина ШИРИНЫ поля (ось X, длинная сторона)
-const MAP_HALF_X := 225.0        # MAP_HALF_EQUIV * sqrt(MAP_ASPECT) = 168.75 × 1.3333
-## Половина ВЫСОТЫ поля (ось Z, короткая сторона)
-const MAP_HALF_Z := 126.5625     # MAP_HALF_EQUIV / sqrt(MAP_ASPECT) = 168.75 × 0.75
+## Половина ШИРИНЫ поля (ось X, длинная сторона) при масштабе 1.0
+const MAP_HALF_X_BASE := 225.0   # MAP_HALF_EQUIV * sqrt(MAP_ASPECT) = 168.75 × 1.3333
+## Половина ВЫСОТЫ поля (ось Z, короткая сторона) при масштабе 1.0
+const MAP_HALF_Z_BASE := 126.5625   # MAP_HALF_EQUIV / sqrt(MAP_ASPECT) = 168.75 × 0.75
+## ── МАСШТАБ КАРТЫ (ТЗ 03.12.2026, кооп, ручка perf_config.coop_map_scale) ──
+## Полуоси и всё, что из них выведено (зоны генерации, зажимы, якоря баз), —
+## статические поля, а не константы: их пересчитывает set_map_scale первой
+## строкой Main._ready, до посадки мира. При масштабе 1.0 числа те же, что были
+## константами. Русло, брод и пень стоят в абсолютных координатах центра —
+## растут края: базы уезжают в углы, поля между базой и рекой шире
+static var map_scale: float = 1.0
+static var MAP_HALF_X: float = MAP_HALF_X_BASE
+static var MAP_HALF_Z: float = MAP_HALF_Z_BASE
+const MAP_SCALE_MAX := 1.6
+
+static func set_map_scale(k: float) -> void:
+	map_scale = clampf(k, 1.0, MAP_SCALE_MAX)
+	_apply_map_half(MAP_HALF_X_BASE * map_scale, MAP_HALF_Z_BASE * map_scale)
+
+## Своя карта (редактор, ТЗ 08.12.2026): полуоси любые, не кратные базовым
+static func set_map_half(hx: float, hz: float) -> void:
+	map_scale = hx / MAP_HALF_X_BASE
+	_apply_map_half(hx, hz)
+
+static func _apply_map_half(hx: float, hz: float) -> void:
+	MAP_HALF_X = hx
+	MAP_HALF_Z = hz
+	GEN_HALF_X = MAP_HALF_X - 9.0
+	GEN_HALF_Z = MAP_HALF_Z - 9.0
+	RES_HALF_X = MAP_HALF_X - 13.0
+	RES_HALF_Z = MAP_HALF_Z - 13.0
+	MAP_CLAMP_X = MAP_HALF_X - 5.0
+	MAP_CLAMP_Z = MAP_HALF_Z - 5.0
+	PLAYER_BASE_ANCHOR = Vector3(
+		-MAP_HALF_X + BASE_CORNER_INSET + PLAYER_START_SHIFT, 0.0,
+		-MAP_HALF_Z + BASE_CORNER_INSET + PLAYER_START_SHIFT)
+	ENEMY_BASE_ANCHOR = Vector3(
+		-MAP_HALF_X + BASE_CORNER_INSET + PLAYER_START_SHIFT, 0.0,
+		 MAP_HALF_Z - BASE_CORNER_INSET - PLAYER_START_SHIFT)
+	SIDE3_BASE_ANCHOR = Vector3(
+		 MAP_HALF_X - BASE_CORNER_INSET - PLAYER_START_SHIFT, 0.0,
+		 MAP_HALF_Z - BASE_CORNER_INSET - PLAYER_START_SHIFT)
+	SIDE4_BASE_ANCHOR = Vector3(MAP_HALF_X * SIDE4_X_FRAC, 0.0,
+		-MAP_HALF_Z + BASE_CORNER_INSET + PLAYER_START_SHIFT)
+
+## ── БАЗЫ СТОРОН СЛОТОВ 3–4 (ТЗ 05.12.2026, лобби на 4 слота) ──────────────
+## Левый берег занят игроком (верх) и красным (низ), правый верхний угол —
+## деревня орды. Слот-сторона 4 (FACTION_SIDE3) — правый нижний угол, зеркало
+## красного через реку; сторона 5 (FACTION_SIDE4) — верхняя кромка правого
+## берега между рекой и деревней орды (доля полуоси X). На карте 1.0 база 5
+## в ~80 м от деревни — четыре стороны рассчитаны на карту ×1.3
+## (perf_config.lobby_map_scale), там до деревни ~100 м
+const SIDE4_X_FRAC := 0.35
+static var SIDE3_BASE_ANCHOR: Vector3 = Vector3(
+	 MAP_HALF_X_BASE - BASE_CORNER_INSET - PLAYER_START_SHIFT, 0.0,
+	 MAP_HALF_Z_BASE - BASE_CORNER_INSET - PLAYER_START_SHIFT)
+static var SIDE4_BASE_ANCHOR: Vector3 = Vector3(MAP_HALF_X_BASE * SIDE4_X_FRAC, 0.0,
+	-MAP_HALF_Z_BASE + BASE_CORNER_INSET + PLAYER_START_SHIFT)
+
+## Якорь базы стороны: игрок, красный, стороны слотов 3–4
+static func base_anchor_of(f: int) -> Vector3:
+	match f:
+		Constants.FACTION_PLAYER: return PLAYER_BASE_ANCHOR
+		Constants.FACTION_ENEMY: return ENEMY_BASE_ANCHOR
+		Constants.FACTION_SIDE3: return SIDE3_BASE_ANCHOR
+		Constants.FACTION_SIDE4: return SIDE4_BASE_ANCHOR
+	return Vector3.INF
+
+## Множитель плотности ресурсов и леса по площади (ручка map_density_scale):
+## при масштабе 1.0 — ровно 1, карта прежняя
+static func density_mult() -> float:
+	return map_scale * map_scale if _OptS.map_density_scale else 1.0
+const _OptS := preload("res://scripts/perf_config.gd")
+const _CMap := preload("res://scripts/map/CustomMap.gd")
+const _CWorld := preload("res://scripts/map/CustomWorld.gd")
+const _SpawnSpot := preload("res://scripts/map/SpawnSpot.gd")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # РЕКА, БРОД, ГОРА (заказ владельца, 09.09.2026)
@@ -58,6 +130,11 @@ const MAP_HALF_Z := 126.5625     # MAP_HALF_EQUIV / sqrt(MAP_ASPECT) = 168.75 ×
 # игрока; за ней, «ниже» по экрану, логово тролля (goblin_config.LAIR_OFFSET)
 # ─────────────────────────────────────────────────────────────────────────────
 const RIVER_ENABLED := true
+## Река-формула жива: выключатель и НЕ своя карта (ТЗ 08.12.2026, редактор
+## карт — там вода задана клетками, scripts/map/CustomMap.gd). Все потребители
+## русла спрашивают это, а не константу
+static func river_live() -> bool:
+	return RIVER_ENABLED and not _CMap.on
 const RIVER_HALF_W := 9.0          # полуширина русла, м
 ## ── РУСЛО ДУГОЙ, А НЕ «РЕМНЁМ» (ТЗ 13.11.2026, вечер, по референсам) ────────
 ## Было 10·sin(0.025 z): на поле ±126 м это почти прямая полоса. Теперь —
@@ -217,14 +294,14 @@ const MAP_EDGE_MARGIN := 1.5
 const CLIFFS_ENABLED := true
 const CLIFF_SLOPE := 0.45
 const CLIFF_CELL := 1.0
-const GEN_HALF_X := MAP_HALF_X - 9.0
-const GEN_HALF_Z := MAP_HALF_Z - 9.0
+static var GEN_HALF_X: float = MAP_HALF_X_BASE - 9.0
+static var GEN_HALF_Z: float = MAP_HALF_Z_BASE - 9.0
 ## Зона разброса куч ресурсов
-const RES_HALF_X := MAP_HALF_X - 13.0
-const RES_HALF_Z := MAP_HALF_Z - 13.0
+static var RES_HALF_X: float = MAP_HALF_X_BASE - 13.0
+static var RES_HALF_Z: float = MAP_HALF_Z_BASE - 13.0
 ## Куда вообще можно ткнуть мышью на земле
-const MAP_CLAMP_X := MAP_HALF_X - 5.0
-const MAP_CLAMP_Z := MAP_HALF_Z - 5.0
+static var MAP_CLAMP_X: float = MAP_HALF_X_BASE - 5.0
+static var MAP_CLAMP_Z: float = MAP_HALF_Z_BASE - 5.0
 ## Полуразмер площадки, внутри которой игрок ставит свой замок.
 ## Отсчитывается ОТ ЯКОРЯ ЕГО БАЗЫ — то есть от нижнего левого угла карты
 const PLAYER_PLACE_HALF := 30.0
@@ -264,6 +341,10 @@ var goblin_reserve: Node = null
 var cav_commander: Node = null
 ## Походы пней и оживление (ТЗ 31.10.2026; scripts/goblin/LairDirector.gd)
 var lair_director: Node = null
+## Распорядитель обороны: автопосадка на крыши, авторемонт башен (ТЗ 04.12.2026)
+var tower_director: Node = null
+## Значки идущих исследований/улучшений над постройками игрока (bld_work_icon)
+var work_badges: Node = null
 ## Мозг свинобосса (ТЗ 28.10.2026; scripts/entities/bosses/PigBossCommander.gd)
 var pig_boss_cmd: Node = null
 ## Штурм базы игрока по часам (scripts/goblin/GoblinFortressAssaultEvent.gd)
@@ -330,14 +411,14 @@ const BASE_CORNER_INSET := 24.0
 ## в черноту за краем. Прибавка идёт к отступу ОБЕИХ осей — «правее и ниже» в
 ## экранных терминах и есть +X и +Z в мировых
 const PLAYER_START_SHIFT := 20.0
-const PLAYER_BASE_ANCHOR := Vector3(
-	-MAP_HALF_X + BASE_CORNER_INSET + PLAYER_START_SHIFT, 0.0,
-	-MAP_HALF_Z + BASE_CORNER_INSET + PLAYER_START_SHIFT)
+static var PLAYER_BASE_ANCHOR: Vector3 = Vector3(
+	-MAP_HALF_X_BASE + BASE_CORNER_INSET + PLAYER_START_SHIFT, 0.0,
+	-MAP_HALF_Z_BASE + BASE_CORNER_INSET + PLAYER_START_SHIFT)
 ## ИИ — тот же сдвиг от угла, что у игрока: база ИИ стоит зеркально игроку
 ## по Z (равные стартовые условия)
-const ENEMY_BASE_ANCHOR  := Vector3(
-	-MAP_HALF_X + BASE_CORNER_INSET + PLAYER_START_SHIFT, 0.0,
-	 MAP_HALF_Z - BASE_CORNER_INSET - PLAYER_START_SHIFT)
+static var ENEMY_BASE_ANCHOR: Vector3 = Vector3(
+	-MAP_HALF_X_BASE + BASE_CORNER_INSET + PLAYER_START_SHIFT, 0.0,
+	 MAP_HALF_Z_BASE - BASE_CORNER_INSET - PLAYER_START_SHIFT)
 # Кольцо, на котором у базы стоят своя жила золота и своя каменоломня
 const BASE_RESOURCE_DIST := 15.0
 
@@ -401,6 +482,7 @@ func _advance_clocks() -> float:
 	return gdt
 
 func _ready() -> void:
+	_gz_cache.clear()
 	GameManager.goblin_war_declared = false
 	# ЗЕРНО БЕРЁТСЯ ИЗ СЛЕПКА, ЕСЛИ ПАРТИЮ ГРУЗЯТ. Читать его надо ЗДЕСЬ и
 	# больше нигде: лес, кусты и вода сажаются ниже по этой же функции, то есть
@@ -408,7 +490,45 @@ func _ready() -> void:
 	# сохранёнными постройками
 	var pending: Dictionary = GameManager.pending_load
 	var meta: Dictionary = pending.get("meta", {}) if not pending.is_empty() else {}
-	world_seed = int(meta.get("world_seed", 0))
+	# Зерно, заданное ДО входа в дерево (стенд: main.world_seed = N), слепок без
+	# загрузки не затирает: прежде `meta.get(…, 0)` обнулял его, и все стенды с
+	# «4242» шли на случайной карте (найдено 05.12.2026, qa_slots4 B3)
+	if not pending.is_empty() or world_seed == 0:
+		world_seed = int(meta.get("world_seed", 0))
+	# Состав лобби — ДО масштаба и посадки мира: от него число сторон в ядре и
+	# якоря баз слотов 3–4 под резерв леса (ТЗ 05.12.2026). Без ручки — классика
+	GameManager.configure_lobby_sides(meta)
+	# Масштаб карты — до посадки мира: из слепка (карта та же, что в сейве),
+	# иначе по ручке coop_map_scale (1.0 — прежняя карта); неклассический
+	# состав лобби (кооп, команды, слоты 3–4) — по ручке lobby_map_scale
+	var _k_map: float = _Opt.coop_map_scale
+	var _lbm = preload("res://scripts/lobby/LobbySetup.gd")
+	if _Opt.lobby_slots and float(_lbm.map_scale) > 0.0:
+		# размер карты, выбранный на странице «Мультиплеер»
+		_k_map = float(_lbm.map_scale)
+	elif _Opt.lobby_slots and not _lbm.is_classic():
+		_k_map = maxf(_k_map, _Opt.lobby_map_scale)
+	# ── СВОЯ КАРТА (ТЗ 08.12.2026, ручка map_editor) ─────────────────────────
+	# Из слепка (сейв, сетевое приветствие) — meta.custom_map; новая партия —
+	# выбранная в меню/лобби/редакторе. Пусто — генератор, как было
+	var _cm: Dictionary = {}
+	if _Opt.map_editor:
+		if pending.is_empty():
+			_cm = _CMap.selected
+			# Стендам и зондам: `-- map=<имя>` — партия на своей карте из файла
+			if _cm.is_empty():
+				for a0 in OS.get_cmdline_user_args():
+					if String(a0).begins_with("map="):
+						_cm = _CMap.load_file(String(a0).substr(4))
+		elif meta.get("custom_map") is Dictionary:
+			_cm = meta.get("custom_map")
+	if _CMap.activate(_cm):
+		set_map_half(float(_CMap.data["half_x"]), float(_CMap.data["half_z"]))
+		_cmap_anchors()
+		print("[КАРТА] своя: «%s» %d×%d м, объектов %d" % [String(_CMap.data.get("name", "")),
+			int(MAP_HALF_X * 2.0), int(MAP_HALF_Z * 2.0), (_CMap.data["objects"] as Array).size()])
+	else:
+		set_map_scale(float(meta.get("map_scale", 1.0)) if not pending.is_empty() else _k_map)
 	# Стендам и A/B зондов: `-- seed=N` — та же карта в обеих фазах
 	if world_seed == 0:
 		for a in OS.get_cmdline_user_args():
@@ -490,6 +610,12 @@ func _ready() -> void:
 	cav_commander = load("res://scripts/goblin/CavalryCommander.gd").new()
 	cav_commander.name = "CavalryCommander"
 	add_child(cav_commander)
+	tower_director = load("res://scripts/defense/TowerDirector.gd").new()
+	tower_director.name = "TowerDirector"
+	add_child(tower_director)
+	work_badges = load("res://scripts/fx/WorkBadges.gd").new()
+	work_badges.name = "WorkBadges"
+	add_child(work_badges)
 	# Походы пней к броду и оживление снесённых (ТЗ 31.10.2026)
 	lair_director = load("res://scripts/goblin/LairDirector.gd").new()
 	lair_director.name = "LairDirector"
@@ -513,6 +639,25 @@ func _ready() -> void:
 	_setup_pause_modes()
 	start_game()
 	_Loading.finish()
+
+## Якоря баз — из точек старта своей карты; слот без точки остаётся в углу
+## (формула генератора), но выносится на сухое
+func _cmap_anchors() -> void:
+	var anchors: Array = [PLAYER_BASE_ANCHOR, ENEMY_BASE_ANCHOR, SIDE3_BASE_ANCHOR, SIDE4_BASE_ANCHOR]
+	for slot in range(4):
+		var a: Vector3 = _CMap.start_of(_CMap.data, slot)
+		if not a.is_finite():
+			a = anchors[slot]
+		a.x = clampf(a.x, -MAP_HALF_X + 12.0, MAP_HALF_X - 12.0)
+		a.z = clampf(a.z, -MAP_HALF_Z + 12.0, MAP_HALF_Z - 12.0)
+		var q: Vector2 = _CMap.nearest_dry(a.x, a.z)
+		if q.is_finite():
+			a = Vector3(q.x, 0.0, q.y)
+		anchors[slot] = Vector3(a.x, 0.0, a.z)
+	PLAYER_BASE_ANCHOR = anchors[0]
+	ENEMY_BASE_ANCHOR = anchors[1]
+	SIDE3_BASE_ANCHOR = anchors[2]
+	SIDE4_BASE_ANCHOR = anchors[3]
 
 ## Идёт ли живая партия (не расстановка крепости, не победа и не поражение).
 ## Спрашивает автосохранение
@@ -582,6 +727,16 @@ var telemetry: Node = null
 
 func start_game() -> void:
 	_BlackBoxM.mark("start_game (%s)" % ("загрузка слепка" if not GameManager.pending_load.is_empty() else "новая партия"))
+	# Лобби (ручка lobby_slots): состав прочитан в _ready (configure_lobby_sides,
+	# до посадки мира); здесь — лог старта. Союзы команд применяются ниже
+	# (apply_lobby_alliances, ручка lobby_alliances), стороны слотов 3–4
+	# расставляются в _spawn_slot_sides
+	if _Opt.lobby_slots:
+		var _lb = preload("res://scripts/lobby/LobbySetup.gd")
+		print("[ЛОББИ] ", _lb.describe(), " · игрок↔красный союзники: ",
+			_lb.allied(Constants.FACTION_PLAYER, Constants.FACTION_ENEMY))
+	# Союзы сторон — сбрасываются и ставятся заново каждой партией (без ручек — сброс)
+	GameManager.apply_lobby_alliances()
 	# Реестр стволов переживает узлы (он не в дереве сцены), поэтому при новом
 	# бое его надо обнулить руками — иначе на карте останутся невидимые
 	# препятствия от прошлого леса
@@ -617,13 +772,21 @@ func start_game() -> void:
 	if sandbox:
 		GameManager.pop_limit_enabled = false
 	_Loading.stage("Закладка баз и ресурсов…", 0.80)
-	if not sandbox:
+	if _CMap.on:
+		# Своя карта: кучи руды — с карты, база красного — в его точке старта
+		_CWorld.spawn_resources(self)
+		if not sandbox and red_in_match():
+			_spawn_enemy_base()
+	elif not sandbox:
 		_spawn_resource_nodes()
 		# Своя жила и своя каменоломня рядом с каждой базой — на расчищенной
 		# площадке, вне коллизии замка и не пересекаясь друг с другом
 		_add_base_resource_clusters(PLAYER_BASE_ANCHOR)
 		_add_base_resource_clusters(ENEMY_BASE_ANCHOR)
-		_spawn_enemy_base()
+		# Красный — только если в составе лобби есть Компьютер на его месте
+		# (без лобби — всегда, как было)
+		if red_in_match():
+			_spawn_enemy_base()
 	# ── СТАРТ ВПЛОТНУЮ К ЗЕМЛЕ, В СВОЁМ УГЛУ ────────────────────────────────
 	# Матч открывается на ПРЕДЕЛЕ ПРИБЛИЖЕНИЯ (min_height), в углу игрока.
 	# Это разворот прежнего решения: раньше здесь стоял max_height («общий план
@@ -633,7 +796,7 @@ func start_game() -> void:
 	# заранее (см. _setup_fog), поэтому выбирать место есть где и вслепую
 	# игрок не остаётся. Дальше зум крутится колесом
 	if _camera != null:
-		_camera.jump_to(PLAYER_BASE_ANCHOR, _camera.min_height)
+		_camera.jump_to(own_view_anchor(), _camera.min_height)
 	_reveal_start_area()
 	_prewarm_art()
 	# Накопители телеметрии, навигации и потерь — с нуля: автозагрузка
@@ -664,6 +827,12 @@ func start_game() -> void:
 	# нет тумана (см. can_build_at). Механизм постановки замка фантомом оставлен
 	# и работает для второй и следующих крепостей
 	_Loading.stage("Размещение отрядов…", 0.88)
+	if _CMap.on and _Opt.map_flood:
+		# Поймы и шлюзы своей карты работают и в песочнице
+		_CWorld.start_flood(self)
+	if _CMap.on and _Opt.map_field_core:
+		# Дороги орды по карте считаются под экраном загрузки, а не в партии
+		_CWorld.key_point(self)
 	if sandbox:
 		dev_sandbox = load("res://scripts/sandbox/DevSandbox.gd").new()
 		dev_sandbox.name = "DevSandbox"
@@ -671,18 +840,32 @@ func start_game() -> void:
 		dev_sandbox.setup(self)
 		return
 	_spawn_starting_workers(PLAYER_BASE_ANCHOR)
-	if enemy_ai != null:
+	if enemy_ai != null and red_in_match() and not GameManager.net_puppet:
 		enemy_ai.setup(self)
+	_spawn_slot_sides()
+	# Пинги и передача ресурсов союзнику (G, Shift/Ctrl+G) — и без сети
+	if _Opt.net_play or (_Opt.lobby_slots and _Opt.lobby_alliances and Constants.alliances_on):
+		# Отложенно: при старте прямо в сцену партии (хост `net=host` из
+		# командной строки) корень ещё раскладывает детей, и add_child падал
+		call_deferred("_ensure_net_session")
 	_Loading.stage("Лагерь орды и логова…", 0.93)
-	_spawn_goblin_village()
-	_spawn_troll_lair()
-	_spawn_gold_mines()
-	_spawn_goblin_mine()
-	_reveal_gold_mines()
-	_spawn_lair_piles()
+	if _CMap.on:
+		# Лагерь орды, логова, рудники, постройки, отряды и шлюзы — с карты
+		_CWorld.spawn_objects(self)
+	else:
+		_spawn_goblin_village()
+		_spawn_troll_lair()
+		_spawn_gold_mines()
+		_spawn_goblin_mine()
+		_reveal_gold_mines()
+		_spawn_lair_piles()
 	# Листы, которые иначе читались бы с диска посреди боя (ТЗ 19.11.2026):
 	# новые рода обеих людских сторон, ядро катапульты, кадры туши тролля.
 	# В headless картинки нет — стендам прогрев не нужен
+	# Полоска здоровья постройки: первый удар по зданию собирал её текстуры и
+	# шейдер в кадре боя — 4 мс логики (зонд qa_tz1217/Hut; ручка ruin_prewarm)
+	if _Opt.ruin_prewarm:
+		load("res://scripts/UIAssets.gd").styled_bar_material(false, 4)
 	if _Opt.art_prewarm and DisplayServer.get_name() != "headless":
 		_Loading.stage("Подготовка войск…", 0.95)
 		var _pw0: int = Time.get_ticks_usec()  # замер загрузки по стене (лог), не срок
@@ -701,6 +884,11 @@ func start_game() -> void:
 		var _trs = load("res://scripts/goblin/Troll.gd")
 		_trs.corpse_cut(false)
 		_trs.corpse_cut(true)
+		if _Opt.troll_club_scatter and _Opt.troll_club_parts:
+			_trs.corpse_cut(false, true)
+			_trs.corpse_cut(true, true)
+			_trs.club_cut(0)
+			_trs.club_cut(1)
 		# Рывки 22.11.2026 (сторож .exe): 32 рисунка баллисты попиксельно —
 		# 104-112 мс в миг первого выстрела (bld_ballista); перекрашенные
 		# ленты Свинобосса — 90-97 мс в миг первой покупки (go_production)
@@ -741,12 +929,14 @@ func start_game() -> void:
 ## ТОЧКА СБОРА ИИ «В ПОЛЕ» — середина карты.
 ## Спрашивается из EnemyAI: тот не знает ни про озеро, ни про класс Main
 func ai_rally_point() -> Vector3:
+	if _CMap.on:
+		return ford_point()
 	if LAKE_ENABLED:
 		var away := Vector3(1.0, 0.0, 1.0).normalized()
 		var p := LAKE_CENTER + away * (LAKE_RADIUS + 6.0)
 		return Vector3(p.x, 0.0, p.z)
 	# Река с бродом — центр это сам брод (13.09.2026)
-	if RIVER_ENABLED:
+	if river_live():
 		return ford_point()
 	# Озера нет — центр карты это ровно середина между базами
 	var mid := (PLAYER_BASE_ANCHOR + ENEMY_BASE_ANCHOR) * 0.5
@@ -797,6 +987,8 @@ func _fits_in_map(x: float, z: float, margin: float = 2.0) -> bool:
 # ─────────────────────────────────────────────────────────────────────────────
 func _setup_reserved_zones() -> void:
 	_reserved.clear()
+	if _CMap.on:
+		return          # своя карта: лес и руда стоят там, где их поставил автор
 	_reserve(PLAYER_BASE_ANCHOR, BASE_CLEAR_RADIUS)
 	_reserve(ENEMY_BASE_ANCHOR,  BASE_CLEAR_RADIUS)
 	# ДЕРЕВНЯ ГОБЛИНОВ — ТОЖЕ БАЗА, и лесу в ней делать нечего: без резерва
@@ -827,6 +1019,12 @@ func _setup_reserved_zones() -> void:
 	# внутри кучи). Точки детерминированы, поэтому их можно занять заранее.
 	for anchor in [PLAYER_BASE_ANCHOR, ENEMY_BASE_ANCHOR]:
 		for spot in _base_resource_spots(anchor):
+			_reserve(spot, BASE_ORE_CLEAR)
+	# Базы сторон слотов 3–4 — та же площадка и свои кучи (ТЗ 05.12.2026)
+	for f in Constants.extra_sides:
+		var sa: Vector3 = base_anchor_of(int(f))
+		_reserve(sa, BASE_CLEAR_RADIUS)
+		for spot in _base_resource_spots(sa):
 			_reserve(spot, BASE_ORE_CLEAR)
 	for gm in gold_mine_spots():
 		_reserve(gm, GOLD_MINE_CLEAR)
@@ -956,6 +1154,21 @@ func _prewarm_art() -> void:
 				# сразу, и load() в такте лечения снова шёл с диска (1.7 мс).
 				# Держим ссылку до конца партии
 				_prewarm_hold.append(tex)
+
+func _ensure_net_session() -> void:
+	load("res://scripts/net/NetSession.gd").ensure(get_tree())
+
+## Угол «своей» базы для камеры: у сетевого клиента его сторона — 0 у себя, но
+## якоря географические (по номерам хоста), и PLAYER_BASE_ANCHOR — база ХОСТА
+## (живой запуск в двух окнах 05.12: клиент открывался на чужой базе)
+func own_view_anchor() -> Vector3:
+	if GameManager.net_puppet:
+		var ns: Node = get_tree().root.get_node_or_null("NetSession")
+		if ns != null and int(ns.get("my_fac")) > 0:
+			var a: Vector3 = base_anchor_of(int(ns.get("my_fac")))
+			if a.is_finite():
+				return a
+	return PLAYER_BASE_ANCHOR
 
 func _reveal_start_area() -> void:
 	if fog == null:
@@ -1305,6 +1518,11 @@ var _ghost_ok: bool = true
 ##
 ## Имя in_build_radius сохранено: его зовут фантом (перекраска) и клик
 ## постановки, а смысл у него всё тот же — «здесь ставить можно»
+## Сцена партии ушла — автозагрузка не держит ссылку на освобождённый узел
+func _exit_tree() -> void:
+	if GameManager.main == self:
+		GameManager.main = null
+
 func can_build_at(x: float, z: float) -> bool:
 	if fog == null or not fog.enabled:
 		return true
@@ -1535,6 +1753,13 @@ func _try_place_building(screen_pos: Vector2) -> void:
 		build_overlap_rejects += 1
 		hud.show_notice("Здесь мешает другая постройка")
 		return
+	if not build_ground_ok(world_pos.x, world_pos.z, _placing_size):
+		build_ground_rejects += 1
+		print("[СТРОЙКА] отказ %s в (%.1f, %.1f): %s" % [_placing_id, world_pos.x, world_pos.z, build_block_reason])
+		var why: String = "Здесь вода — строить нельзя" if build_block_reason == "water" \
+			else "Сюда рабочие не доберутся — строить нельзя"
+		hud.show_notice(why)
+		return
 	last_build_point = world_pos
 	if _ghost:
 		_ghost.queue_free(); _ghost = null
@@ -1702,6 +1927,168 @@ func build_spot_free(x: float, z: float, id: String, size: Vector3) -> bool:
 			return false
 	return true
 
+## ── ГРУНТ ПОД ФУНДАМЕНТОМ (ТЗ 09.12.2026, п. 8, ручка build_ground_check) ──
+## Скриншот владельца: недострой 1 % на каменном плато своей карты, рабочие
+## стоят внизу. Проверки грунта не было вовсе — ни воды, ни скалы. Теперь:
+## пять точек основания (центр и углы на 0.4 размера) — не вода и не скала, и
+## центр лежит в той же компоненте связности сетки навигации, что хотя бы один
+## свой рабочий или постройка (плато без спуска — другая компонента)
+var build_ground_rejects: int = 0
+var _bg_comps: Dictionary = {}
+var _bg_comps_ms: int = -100000
+## Те же компоненты для ИИ-сторон (ТЗ 10.12.2026, п. 3): фракция -> [мс, {comp: true}]
+var _bg_comps_f: Dictionary = {}
+
+## faction — чья стройка (ТЗ 10.12.2026, п. 3: красный закладывал фундамент на
+## плато своей карты, его рабочие стояли у подножия). Игроку — прежний путь
+func build_ground_ok(x: float, z: float, size: Vector3, faction: int = Constants.FACTION_PLAYER) -> bool:
+	if not _Opt.build_ground_check or not GameManager.world_bounds_enabled:
+		return true
+	var hx: float = size.x * 0.4
+	var hz: float = size.z * 0.4
+	# Вода — под любой точкой основания. Скала своей карты — под центром или под тремя из
+	# четырёх углов: крутой склон холма, задетый одним углом, — не «гора, куда
+	# не дойти» (маска крутизны есть и на обычной карте, qa_build_place A)
+	var cliff_corners: int = 0
+	var k: int = 0
+	for p in [Vector2(x, z), Vector2(x - hx, z - hz), Vector2(x + hx, z - hz),
+			Vector2(x - hx, z + hz), Vector2(x + hx, z + hz)]:
+		var v: Vector2 = p
+		if GameManager.is_water(v.x, v.y):
+			build_block_reason = "water"
+			return false
+		# ПОЙМА СВОЕЙ КАРТЫ (ТЗ 15.12.2026, п. 2): сейчас сухая, но паводок/шлюз
+		# её зальёт — ферма, загон или дом оказались бы в воде
+		if _CMap.on and _CMap.zone_at(v.x, v.y) != 0:
+			build_block_reason = "flood"
+			return false
+		# Скала — только на своей карте (клетки «гора»): на генерированной маска
+		# крутизны ловит откосы у реки, где строить всегда было можно
+		if _CMap.on and GameManager.is_cliff(v.x, v.y):
+			if k == 0:
+				build_block_reason = "cliff"
+				return false
+			cliff_corners += 1
+		k += 1
+	if cliff_corners >= 3:
+		build_block_reason = "cliff"
+		return false
+	if not GameManager.nav_on():
+		return true
+	var comp: int = GameManager.army.nav_comp_at(x, z, 3)
+	# 0 — рядом нет свободной клетки сетки: обычно ЛЕС (клетка леса непроходима
+	# для шага, но постройку в лесу ставить можно). Судить не о чем — пускаем;
+	# скалу и воду уже отсекли проверки выше
+	if comp == 0:
+		return true
+	var now: int = Time.get_ticks_msec()
+	if faction != Constants.FACTION_PLAYER:
+		var rec: Variant = _bg_comps_f.get(faction)
+		if rec == null or now - int((rec as Array)[0]) > 1000:
+			var cs: Dictionary = {}
+			for n in get_tree().get_nodes_in_group(Constants.unit_group(faction)):
+				var u2 := n as Node3D
+				if u2 == null or not (n is Worker):
+					continue
+				cs[GameManager.army.nav_comp_at(u2.position.x, u2.position.z, 3)] = true
+			for n in get_tree().get_nodes_in_group(Constants.building_group(faction)):
+				var b2 := n as Node3D
+				# Недострой не в счёт: сам он мог встать на недостижимое плато
+				if b2 != null and not n.is_in_group("construction_sites"):
+					cs[GameManager.army.nav_comp_at(b2.position.x, b2.position.z, 4)] = true
+			cs.erase(0)
+			rec = [now, cs]
+			_bg_comps_f[faction] = rec
+		var cf: Dictionary = (rec as Array)[1]
+		if cf.is_empty() or cf.has(comp):
+			return true
+		build_block_reason = "unreachable"
+		return false
+	if now - _bg_comps_ms > 1000:
+		_bg_comps_ms = now
+		_bg_comps.clear()
+		for n in get_tree().get_nodes_in_group(Constants.unit_group(Constants.FACTION_PLAYER)):
+			var u := n as Node3D
+			if u == null or not (n is Worker):
+				continue
+			_bg_comps[GameManager.army.nav_comp_at(u.position.x, u.position.z, 3)] = true
+		for n in get_tree().get_nodes_in_group(Constants.building_group(Constants.FACTION_PLAYER)):
+			var b := n as Node3D
+			if b != null:
+				_bg_comps[GameManager.army.nav_comp_at(b.position.x, b.position.z, 4)] = true
+		_bg_comps.erase(0)
+	if _bg_comps.is_empty() or _bg_comps.has(comp):
+		return true
+	build_block_reason = "unreachable"
+	return false
+
+## Знак запрета над фантомом: виден, пока ставить нельзя
+func _ghost_forbid(on: bool) -> void:
+	if _ghost == null:
+		return
+	var s := _ghost.get_node_or_null("GhostForbid") as Sprite3D
+	if s == null:
+		if not on:
+			return
+		s = Sprite3D.new()
+		s.name = "GhostForbid"
+		s.texture = HUD._forbid_texture()
+		s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		s.no_depth_test = true
+		s.render_priority = 10
+		s.pixel_size = maxf(_placing_size.x, 2.0) * 0.6 / 16.0
+		s.position.y = maxf(_placing_size.y, 2.0) + 1.0
+		# Гладкий, меньший и опущенный на сам рисунок (ТЗ 17.12.2026,
+		# forbid_sign_smooth): знак 16 px, растянутый на полздания, шёл
+		# лесенкой и висел над фантомом
+		if _Opt.forbid_sign_smooth:
+			s.texture = forbid_sign_texture()
+			s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			s.pixel_size = maxf(_placing_size.x, 2.0) * 0.6 * FORBID_SIGN_SCALE / float(FORBID_SIGN_PX)
+			s.position.y = maxf(_placing_size.y, 2.0) * FORBID_SIGN_Y
+		_ghost.add_child(s)
+	s.visible = on
+
+## Гладкий запрещающий знак: кольцо с косой чертой, сглаженные кромки
+## (покрытие считается по расстоянию до кромки), тёмная обводка
+const FORBID_SIGN_PX := 128
+const FORBID_SIGN_SCALE := 0.6
+const FORBID_SIGN_Y := 0.95
+static var _forbid_sign_tex: ImageTexture = null
+
+static func forbid_sign_texture() -> Texture2D:
+	if _forbid_sign_tex != null:
+		return _forbid_sign_tex
+	var n: int = FORBID_SIGN_PX
+	var img := Image.create_empty(n, n, false, Image.FORMAT_RGBA8)
+	var red := Color(0.90, 0.14, 0.12)
+	var dark := Color(0.20, 0.03, 0.03)
+	var c: float = float(n) * 0.5 - 0.5
+	var r_out: float = float(n) * 0.44
+	var r_in: float = float(n) * 0.33
+	var bar: float = float(n) * 0.055
+	var edge: float = float(n) * 0.022
+	for y in range(n):
+		for x in range(n):
+			var dx: float = float(x) - c
+			var dy: float = float(y) - c
+			var r: float = sqrt(dx * dx + dy * dy)
+			# Знаковое расстояние до красной фигуры (< 0 — внутри): кольцо ∪ черта
+			var ring: float = maxf(r - r_out, r_in - r)
+			var diag: float = maxf(absf(dx - dy) * 0.70710678 - bar, r - r_out)
+			var sd: float = minf(ring, diag)
+			var a_red: float = clampf(0.5 - sd, 0.0, 1.0)
+			var a_all: float = clampf(0.5 - (sd - edge), 0.0, 1.0)
+			if a_all <= 0.0:
+				continue
+			var col: Color = dark.lerp(red, a_red)
+			col.a = a_all
+			img.set_pixel(x, y, col)
+	img.generate_mipmaps()
+	_forbid_sign_tex = ImageTexture.create_from_image(img)
+	return _forbid_sign_tex
+
 ## [основание (x, z) Rect2, рисунок на экране (x, v = y − z) Rect2]
 static func _bld_boxes(x: float, z: float, y: float, size: Vector3, m: PackedFloat32Array) -> Array:
 	var hx: float = size.x * 0.5
@@ -1738,6 +2125,10 @@ func _try_place_castle(screen_pos: Vector2) -> void:
 	# В ТУМАН СТАВИТЬ НЕЛЬЗЯ — то же правило, что у остальных построек
 	if not can_build_at(world_pos.x, world_pos.z):
 		hud.show_notice("Здесь туман войны — место не разведано!")
+		return
+	if not build_ground_ok(world_pos.x, world_pos.z, _placing_size):
+		build_ground_rejects += 1
+		hud.show_notice("Здесь строить нельзя — вода или недоступная гора")
 		return
 
 	if _ghost:
@@ -1907,7 +2298,12 @@ func _spawn_starting_workers(origin: Vector3, site: Node3D = null) -> void:
 		var w      := Worker.new()
 		w.faction  = Constants.FACTION_PLAYER
 		_world.add_child(w)
-		w.global_position = origin + offset
+		# Высота — по земле с первого кадра (ТЗ 16.12.2026, п. 1): якорь базы
+		# несёт y = 0, а старт своей карты бывает на подъёме — бригада стояла
+		# «по шею в земле», пока первый приказ не пересчитывал высоту шагом
+		var wp: Vector3 = origin + offset
+		wp.y = get_terrain_height(wp.x, wp.z)
+		w.global_position = wp
 		# ОДИН РАБОЧИЙ = ОДИН ОТРЯД. Правило «игра оперирует только отрядами»
 		# распространяется и на рабочих: иначе их нельзя было бы ни выделить,
 		# ни посчитать в панели типов
@@ -2055,6 +2451,9 @@ func _update_hover_cursor(delta: float) -> void:
 			Constants.RESOURCE_STONE, Constants.RESOURCE_GOLD: kind = _CursorArt.PICKAXE
 			Constants.RESOURCE_FOOD: kind = _CursorArt.CLEAVER if _Opt.cleaver_cursor else _CursorArt.KNIFE
 			_: kind = _CursorArt.HAND
+		# Дороги к жиле нет ни у одного выделенного рабочего — запрет (ТЗ 17.12.2026)
+		if selection_manager.gather_unreachable_for_selection(hovered):
+			kind = _CursorArt.FORBID
 	else:
 		kind = selection_manager.hover_cursor_kind(mouse)
 		if kind == _CursorArt.NONE and aiming:
@@ -2157,7 +2556,7 @@ func _update_enemy_hover(mouse: Vector2, on_resource: bool) -> bool:
 	# ── ВЫДАЧА ЗНАМЕНИ ВЗВЕДЕНА (письмо 12.11.2026, вечер, п. 4): в свалке
 	# ПКМ «выдавал не туда» — обводим ВЕСЬ свой отряд, который получит знамя
 	# этим кликом (тот же разбор, что у ПКМ в SelectionManager._unhandled_input)
-	if _Opt.relic_hover and GameManager.relic_mgr().armed:
+	if GameManager.relic_mgr().armed:
 		var rt = selection_manager._pick_at(mouse, Constants.LAYER_UNITS)["target"]
 		var mates: Array = []
 		if _Opt.relic_hover_wide:
@@ -2182,6 +2581,16 @@ func _update_enemy_hover(mouse: Vector2, on_resource: bool) -> bool:
 		GameManager.sel_decals.clear_hover()
 		return false
 	var foes: Array = selection_manager.enemy_squad_under_cursor(mouse)
+	# Ничейный рудник рабочими — не цель, а «занять» (ТЗ 09.12.2026, п. 3)
+	if not foes.is_empty() and _Opt.mine_worker_claim 			and selection_manager._neutral_mine_for_workers(foes[0]):
+		foes = []
+	# Только укрепления, враг за радиусом огня — клик поставит точку сбора
+	# (ТЗ 18.12.2026, fort_fire_in_range): прицел не обещаем
+	if not foes.is_empty() and _Opt.fort_fire_in_range \
+			and not selection_manager._selection_can_attack():
+		var f0: Node3D = foes[0] as Node3D
+		if f0 != null and not selection_manager.selection_reaches(f0, f0.global_position):
+			foes = []
 	if foes.is_empty():
 		GameManager.sel_decals.clear_hover()
 		_hover_aim = null
@@ -2384,7 +2793,8 @@ func _process_timed(delta: float) -> void:
 			_remnant_tick(gdt)
 		if (_phase == Phase.PLAYING or _phase == Phase.VICTORY) 				and _victory_timer >= VICTORY_CHECK_INTERVAL:
 			_victory_timer = 0.0
-			_check_victory()
+			if not GameManager.net_puppet:
+				_check_victory()
 
 func _update_ghost(_delta: float) -> void:
 	if _ghost == null or _camera == null:
@@ -2402,7 +2812,12 @@ func _update_ghost(_delta: float) -> void:
 		var ok: bool = can_build_at(gp.x, gp.z)
 		if ok and _phase == Phase.PLACING_BUILDING:
 			ok = build_spot_free(gp.x, gp.z, _placing_id, _placing_size)
+		var ground_bad: bool = false
+		if ok:
+			ok = build_ground_ok(gp.x, gp.z, _placing_size)
+			ground_bad = not ok
 		_tint_ghost(ok)
+		_ghost_forbid(ground_bad)
 	elif abs(dir.y) > 0.001:
 		var t := -from.y / dir.y
 		var wp := from + dir * t
@@ -2516,6 +2931,18 @@ func _toggle_fullscreen() -> void:
 ## ЖИВЫЕ СЧИТАЮТСЯ ПРОВЕРКОЙ is_dead(), а не размером группы: павший уходит из
 ## неё лишь в конце кадра (queue_free отложен), и «группа пуста» на кадр
 ## запаздывает
+## Сеть, этап 3 (ручка net_end): у клиента исход объявляет хост
+## (NetSession._outcome_for) — 1 победа, 2 поражение; сам клиент не считает
+func net_outcome(k: int) -> void:
+	if k == 1 and not _victory_won:
+		_victory_won = true
+		_phase = Phase.VICTORY
+		hud.show_victory()
+	elif k == 2 and _phase != Phase.DEFEAT:
+		hud.hide_victory()
+		_phase = Phase.DEFEAT
+		hud.show_defeat()
+
 func _check_victory() -> void:
 	# Песочница: ни победы, ни поражения — карта для опытов
 	if sandbox:
@@ -2540,6 +2967,11 @@ func _check_victory() -> void:
 			if not ce.is_dead() and ce.is_stronghold():
 				_ai_castle_placed = true
 				break
+	_purge_off_map()
+	# Лобби с командами/слотами 3–4 — победа и поражение по командам
+	if teams_rules():
+		_check_victory_teams()
+		return
 	# Победа объявляется ОДИН раз; дальше проверяется только поражение
 	# (недобитая орда ещё может снести базу игрока)
 	if _Opt.remnant_autoburn and _ai_castle_placed:
@@ -2549,11 +2981,163 @@ func _check_victory() -> void:
 		_phase = Phase.VICTORY
 		hud.close_red_defeated()
 		hud.show_victory()
-	elif _Opt.red_defeat_modal and not _victory_won and not red_defeat_shown and _red_beaten():
+	elif _Opt.red_defeat_modal and not _victory_won and not red_defeat_shown \
+			and not GameManager.red_allied_with_player() and _red_beaten():
 		# Красный разбит, орда жива — партия идёт дальше (ТЗ 30.10.2026)
 		red_defeat_shown = true
 		hud.show_red_defeated()
 	elif _castle_placed and _player_defeated():
+		hud.hide_victory()
+		_phase = Phase.DEFEAT
+		hud.show_defeat()
+
+## ═════ СТОРОНЫ СЛОТОВ 3–4 И ПОБЕДА КОМАНДОЙ (ТЗ 05.12.2026) ═════════════════
+const _LobbyM := preload("res://scripts/lobby/LobbySetup.gd")
+## ИИ сторон слотов 3–4: фракция → EnemyAI
+var extra_ai: Dictionary = {}
+
+## Красный в партии: без лобби — всегда; с лобби — если есть Компьютер на его месте
+func red_in_match() -> bool:
+	return not _Opt.lobby_slots or _LobbyM.has_red()
+
+## Правила победы командой: лобби не в классическом составе
+func teams_rules() -> bool:
+	return _Opt.lobby_slots and not _LobbyM.is_classic()
+
+## База стороны слота 3–4: крепость и рабочие у якоря, кучи у базы; Компьютеру —
+## свой EnemyAI (тот же код, что у красного, со своей фракцией). Сетевой Игрок
+## получает ту же стартовую базу (крепость сразу: его найм и стройка — по сети)
+func _spawn_slot_sides() -> void:
+	extra_ai.clear()
+	if not GameManager.pending_load.is_empty():
+		pass
+	for f0 in Constants.extra_sides:
+		var f: int = int(f0)
+		var anchor: Vector3 = base_anchor_of(f)
+		if GameManager.pending_load.is_empty():
+			if not _CMap.on:
+				_add_base_resource_clusters(anchor)
+			_spawn_side_castle(f, anchor)
+		if Constants.is_ai_side(f) and not GameManager.net_puppet:
+			var ai: Node = _EnemyAI.new()
+			ai.name = "EnemyAI_%d" % f
+			ai.set_side(f, anchor)
+			add_child(ai)
+			ai.process_mode = Node.PROCESS_MODE_PAUSABLE
+			ai.setup(self)
+			extra_ai[f] = ai
+		print("[ЛОББИ] сторона %d (%s): база %s" % [f, "Компьютер" if Constants.is_ai_side(f) else "сетевой Игрок",
+			str(Vector2(anchor.x, anchor.z).round())])
+
+func _spawn_side_castle(f: int, anchor: Vector3) -> void:
+	var castle := Castle.new()
+	castle.faction = f
+	_world.add_child(castle)
+	castle.global_position = Vector3(anchor.x, get_terrain_height(anchor.x, anchor.z), anchor.z)
+	var res_types := [Constants.RESOURCE_WOOD, Constants.RESOURCE_WOOD, Constants.RESOURCE_GOLD, Constants.RESOURCE_STONE]
+	var n: int = _AICfg.start_workers()
+	# Ряды рабочих — от замка к центру карты (база может стоять в любом углу)
+	var zs: float = -1.0 if anchor.z > 0.0 else 1.0
+	for i in range(n):
+		var w := Worker.new()
+		w.faction = f
+		_world.add_child(w)
+		var wx: float = anchor.x - 6.0 + float(i % 5) * 3.0
+		var wz: float = anchor.z + zs * (5.0 + float(i / 5) * 2.0)
+		w.global_position = Vector3(wx, get_terrain_height(wx, wz), wz)
+		GameManager.add_to_squad(GameManager.new_squad(f, "worker"), w)
+		var target := find_nearest_resource(w.global_position, res_types[i % res_types.size()])
+		if target == null:
+			target = find_nearest_resource(w.global_position, Constants.RESOURCE_WOOD)
+		if target:
+			w.command_gather(target)
+
+## Сторона разбита — те же два правила, что у игрока (_player_defeated), для
+## любой людской фракции: ни построек, ни бойцов — сразу; крепости нет и
+## отстроить нельзя (нет цены замка или живого рабочего)
+func side_defeated(f: int) -> bool:
+	var units := 0
+	var workers := 0
+	for n in get_tree().get_nodes_in_group(Constants.unit_group(f)):
+		if is_instance_valid(n) and n is Unit and not (n as Unit).is_dead():
+			units += 1
+			if n is Worker:
+				workers += 1
+	var buildings := 0
+	var has_castle := false
+	var castle_site := false
+	for b in get_tree().get_nodes_in_group(Constants.building_group(f)):
+		if not is_instance_valid(b) or not (b is Building) or (b as Building).is_dead():
+			continue
+		buildings += 1
+		if b is Castle and (b as Castle).is_stronghold():
+			has_castle = true
+	for s in get_tree().get_nodes_in_group("construction_sites"):
+		if is_instance_valid(s) and int(s.get("faction")) == f and String(s.get("target_id")) == "castle":
+			castle_site = true
+	if units == 0 and buildings == 0:
+		return true
+	if has_castle or castle_site:
+		return false
+	var cost: Dictionary = _UCfg.building_cost("castle")
+	return not (ResourceManager.can_afford(f, cost) and workers > 0)
+
+## Стороны партии по лобби (людские, занятые слоты)
+func match_sides() -> Array:
+	var out: Array = []
+	for f in Constants.human_sides():
+		if int(f) == Constants.FACTION_ENEMY and not red_in_match():
+			continue
+		if _LobbyM.slot_of_faction(int(f)) >= 0:
+			out.append(int(f))
+	return out
+
+## Выбывшие стороны (зонды и стенды): фракция → true
+var sides_out: Dictionary = {}
+## Сторона уже держала крепость (до этого первые секунды без замка — не разгром)
+var _side_had_castle: Dictionary = {}
+
+## Победа командой: все людские стороны ДРУГИХ команд разбиты; если их не было
+## вовсе (кооп: все в одной команде) — снесены постройки орды. Поражение — когда
+## разбиты ВСЕ стороны команды игрока этого ПК (выбывший союзник не роняет партию)
+func _check_victory_teams() -> void:
+	for f in match_sides():
+		if not _side_had_castle.get(f, false):
+			for b in get_tree().get_nodes_in_group(Constants.building_group(f)):
+				if is_instance_valid(b) and b is Castle and (b as Castle).is_stronghold() and not (b as Castle).is_dead():
+					_side_had_castle[f] = true
+					break
+		if _side_had_castle.get(f, false) and not sides_out.has(f) and side_defeated(f):
+			sides_out[f] = true
+			print("[ЛОББИ] сторона %d выбыла (%.0f с партии)" % [f, _match_clock])
+	var my_team: Array = _LobbyM.team_factions(Constants.FACTION_PLAYER)
+	var foes_left: int = 0
+	var foes_total: int = 0
+	var mine_left: int = 0
+	for f in match_sides():
+		var ours: bool = my_team.has(f) or Constants.allied(Constants.FACTION_PLAYER, f)
+		if ours:
+			if not sides_out.has(f):
+				mine_left += 1
+		else:
+			foes_total += 1
+			if not sides_out.has(f):
+				foes_left += 1
+	if not _victory_won:
+		var won: bool = false
+		if foes_total > 0:
+			won = foes_left == 0
+		else:
+			var gob: int = _victory_buildings(Constants.building_group(Constants.FACTION_GOBLIN))
+			if gob > 0:
+				_gob_had_buildings = true
+			won = gob == 0 and _gob_had_buildings
+		if won:
+			_victory_won = true
+			_phase = Phase.VICTORY
+			hud.show_victory()
+			return
+	if mine_left == 0 and _phase != Phase.DEFEAT:
 		hud.hide_victory()
 		_phase = Phase.DEFEAT
 		hud.show_defeat()
@@ -2614,7 +3198,35 @@ static func counts_for_victory(b: Node) -> bool:
 	var bb := b as Building
 	if bb.is_dead() or bb is Mine:
 		return false
+	# Постройка за кромкой карты недостижима и партию не держит (ТЗ 17.12.2026)
+	# Только ИИ и орда: игроку стройку за кромкой не даёт проверка размещения,
+	# а стенды ставят свои постройки за полотном (qa_tz0918, qa_economy_late)
+	if _OptS.map_bounds_strict and int(bb.faction) != Constants.FACTION_PLAYER:
+		var p: Vector3 = bb.position
+		if not GameManager.inside_map(p.x, p.z):
+			return false
 	return String(bb.building_id) != "troll_lair"
+
+## «Вне карты — не существует»: постройки любой стороны, чей центр за кромкой
+## полотна, сносятся штатной смертью (снимают препятствие, группу, гарнизон).
+## Партия 17.12: кузница орды встала в 5 м за левым краем своей карты
+var off_map_purged: int = 0
+func _purge_off_map() -> void:
+	if not _OptS.map_bounds_strict:
+		return
+	for b in get_tree().get_nodes_in_group("all_buildings"):
+		if not is_instance_valid(b) or not (b is Building):
+			continue
+		var bb := b as Building
+		if bb.is_dead() or bb is Mine or int(bb.faction) == Constants.FACTION_PLAYER:
+			continue
+		var p: Vector3 = bb.position
+		if GameManager.inside_map(p.x, p.z):
+			continue
+		off_map_purged += 1
+		print("[КАРТА] постройка за кромкой снесена: %s стороны %d у (%.1f, %.1f)" % [
+			String(bb.building_id), int(bb.faction), p.x, p.z])
+		bb.take_damage(1.0e12)
 
 func _victory_buildings(group: String) -> int:
 	var n := 0
@@ -2695,6 +3307,13 @@ func _red_beaten() -> bool:
 func _ai_beaten() -> bool:
 	var red: int = _victory_buildings(Constants.building_group(Constants.FACTION_ENEMY))
 	var gob: int = _victory_buildings(Constants.building_group(Constants.FACTION_GOBLIN))
+	# Кооп (лобби: красный в команде игрока): враг — только орда. Победа, когда
+	# у орды были постройки и не осталось ни одной; союзник в счёт не идёт
+	if GameManager.red_allied_with_player():
+		if gob > 0:
+			_gob_had_buildings = true
+			return false
+		return _gob_had_buildings
 	if red > 0:
 		_red_had_buildings = true
 	if gob > 0:
@@ -2762,6 +3381,10 @@ func _faction_beaten(units_group: String, buildings_group: String) -> bool:
 
 ## ЗАНОВО: тот же матч с нуля. Зерно мира пересевается сценой заново
 func restart_game() -> void:
+	# Сетевая партия (ручка net_live): «Заново» в одиночку разошлось бы с
+	# миром второго игрока — сессия закрывается, оба идут в меню
+	if _net_close("Хост начал заново — сетевая партия закрыта"):
+		return
 	_BlackBoxM.mark("restart (Заново)")
 	get_tree().paused = false
 	# Слепок сохранённой партии не должен подхватиться перезапуском: «заново»
@@ -2770,11 +3393,28 @@ func restart_game() -> void:
 	_Loading.begin(get_tree(), "Перезапуск партии…").set_target(0.30)
 	get_tree().reload_current_scene()
 
+## Закрыть сетевую сессию (net_live). true — сессия была; to_menu — и уйти в меню
+func _net_close(reason: String, to_menu: bool = true) -> bool:
+	if not _Opt.net_live:
+		return false
+	var ns: Node = get_tree().root.get_node_or_null("NetSession")
+	if ns == null or int(ns.get("role")) == 0:
+		return false
+	ns.call("shutdown", reason)
+	if to_menu:
+		quit_to_menu()
+	return true
+
 ## В ГЛАВНОЕ МЕНЮ. Та же сцена, из которой партия и открывается
 func quit_to_menu() -> void:
+	_net_close("Хост вышел в меню — сетевая партия закрыта", false)
 	_BlackBoxM.mark("quit_to_menu")
 	get_tree().paused = false
 	GameManager.pending_load = {}
+	if _CMap.test_from_editor and _Opt.map_editor:
+		# Партию запускал «Тест» редактора карт — возвращаемся в него
+		get_tree().change_scene_to_file("res://scenes/MapEditor.tscn")
+		return
 	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 
 ## ЗАКРЫТЬ ИГРУ. Пауза снимается и здесь: под паузой движок не обрабатывает
@@ -2797,17 +3437,79 @@ func quit_game() -> void:
 const AI_RES_KEEPOUT_M := 65.0
 func res_keepout_points(fac: int) -> Array:
 	var pts: Array = []
-	if not _Opt.ai_res_keepout or fac != Constants.FACTION_ENEMY:
+	if not Constants.is_ai_side(fac):
 		return pts
-	for b in get_tree().get_nodes_in_group("player_buildings"):
-		if b == null or not is_instance_valid(b) or not (b is Castle):
-			continue
-		if (b as Castle).is_stronghold():
-			pts.append((b as Node3D).global_position)
+	if _Opt.ai_res_keepout:
+		for b in get_tree().get_nodes_in_group("player_buildings"):
+			if b == null or not is_instance_valid(b) or not (b is Castle):
+				continue
+			if (b as Castle).is_stronghold():
+				pts.append((b as Node3D).global_position)
+	# ── БЕЗОПАСНАЯ ЗОНА ДОБЫЧИ (ТЗ 08.12.2026 ночь, ручка ai_gather_safe) ──────
+	# Живой прогон кооп-карты: рабочие союзника шли за камнем за ручей на
+	# 155-300 м, под удар орды. Жила годится рабочему ИИ, только если она не
+	# дальше ai_gather_max_m от ближайшей своей крепости И прямая от этой
+	# крепости до жилы не пересекает реку/ручей (броды — тоже переправа).
+	# Зона едет в том же списке запретов последним элементом-словарём
+	if _Opt.ai_gather_safe:
+		var homes: Array = []
+		for b2 in get_tree().get_nodes_in_group(Constants.building_group(fac)):
+			if b2 != null and is_instance_valid(b2) and b2 is Castle and (b2 as Castle).is_stronghold() 					and not (b2 as Building).is_dead():
+				homes.append((b2 as Node3D).global_position)
+		if not homes.is_empty():
+			pts.append({"fac": fac, "homes": homes})
 	return pts
+
+## Кэш зоны добычи: сторона → {подпись, клетка 4 м → небезопасно}
+static var _gz_cache: Dictionary = {}
+static var gz_checks: int = 0          # стендам: полных проверок (мимо кэша)
+
+static func _gather_unsafe(zone: Dictionary, p: Vector3) -> bool:
+	var homes: Array = zone["homes"]
+	var fac: int = int(zone["fac"])
+	var h0: Vector3 = homes[0]
+	var sig: int = homes.size() * 1000003 + int(h0.x * 7.0) + int(h0.z * 13.0) + (1 if _CMap.on else 0)
+	var fc: Variant = _gz_cache.get(fac)
+	if fc == null or int((fc as Dictionary)["sig"]) != sig:
+		fc = {"sig": sig, "cells": {}}
+		_gz_cache[fac] = fc
+	var cells: Dictionary = (fc as Dictionary)["cells"]
+	var key := Vector2i(int(floor(p.x * 0.25)), int(floor(p.z * 0.25)))
+	var hit: Variant = cells.get(key)
+	if hit != null:
+		return bool(hit)
+	gz_checks += 1
+	var best: Vector3 = h0
+	var bd: float = INF
+	for h in homes:
+		var d: float = Vector2((h as Vector3).x - p.x, (h as Vector3).z - p.z).length()
+		if d < bd:
+			bd = d
+			best = h
+	var bad: bool = bd > _Opt.ai_gather_max_m
+	if not bad:
+		var n: int = int(ceil(bd / 2.5))
+		for i in range(1, n):
+			var t: float = float(i) / float(n)
+			var x: float = lerpf(best.x, p.x, t)
+			var z: float = lerpf(best.z, p.z, t)
+			if _CMap.on:
+				var ci: int = _CMap.cell_of(x, z)
+				if ci >= 0 and _CMap.water[ci] != 0:
+					bad = true
+					break
+			elif GameManager.in_riverbed(x, z):
+				bad = true
+				break
+	cells[key] = bad
+	return bad
 
 static func res_unsafe(pts: Array, p: Vector3) -> bool:
 	for q in pts:
+		if q is Dictionary:
+			if _gather_unsafe(q, p):
+				return true
+			continue
 		var c: Vector3 = q
 		var dx: float = c.x - p.x
 		var dz: float = c.z - p.z
@@ -2823,11 +3525,13 @@ func find_nearest_resource(from_pos: Vector3, res_type: int, avoid: Array = []) 
 			continue
 		if n.resource_type != res_type or n.remaining <= 0.0:
 			continue
+		var d := from_pos.distance_to(n.global_position)
+		if d >= best_dist:
+			continue
+		# Запрет — после дальности: проверка зоны (ai_gather_safe) дороже сравнения
 		if not avoid.is_empty() and res_unsafe(avoid, n.global_position):
 			continue
-		var d := from_pos.distance_to(n.global_position)
-		if d < best_dist:
-			best_dist = d; nearest = n
+		best_dist = d; nearest = n
 	return nearest
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -2862,7 +3566,14 @@ const CLUSTER_NEXT_PAD := 4.0
 ## skip — эту жилу не предлагать: до неё как раз и не дошли
 func find_next_resource_nearby(from_pos: Vector3, res_type: int,
 		cluster_id: int = 0, radius_scale: float = 1.0,
-		skip: ResourceNode = null) -> ResourceNode:
+		skip: ResourceNode = null, toward: Vector3 = Vector3.INF) -> ResourceNode:
+	# ── ЛЕС ИИ — КРАЕМ К СКЛАДУ (ТЗ 03.12.2026, п. 2, ручка ai_store_reach) ──
+	# «Ближайший ствол к прошлому» уводил лесорубов в глубь чащи, прочь от
+	# склада: делянка уползала, ходка росла цепочкой. С точкой toward (склад)
+	# из стволов в радиусе делянки берётся ближний к складу (с поправкой на
+	# расстояние от прошлого ствола, чтобы не прыгать через всю делянку)
+	if cluster_id == 0 and toward.x != INF:
+		return _wood_toward(from_pos, res_type, WOOD_NEXT_RADIUS * radius_scale, skip, toward)
 	# ── РУДА: СНАЧАЛА СВОЯ КУЧА ─────────────────────────────────────────────
 	if cluster_id > 0 and res_clusters.has(cluster_id):
 		var info: Dictionary = res_clusters[cluster_id]
@@ -2877,6 +3588,32 @@ func find_next_resource_nearby(from_pos: Vector3, res_type: int,
 	# ── ЛЕС: БЛИЖАЙШИЙ ЖИВОЙ СТВОЛ В ПРЕДЕЛАХ ДЕЛЯНКИ ───────────────────────
 	return _nearest_gatherable(from_pos, res_type,
 		WOOD_NEXT_RADIUS * radius_scale, 0, skip)
+
+## Ствол в радиусе max_dist от from_pos с наименьшим «до склада + полпути от
+## прошлого ствола» (ручка ai_store_reach); null — в радиусе пусто
+const WOOD_TOWARD_SELF_W := 0.5
+func _wood_toward(from_pos: Vector3, res_type: int, max_dist: float,
+		skip: ResourceNode, toward: Vector3) -> ResourceNode:
+	var best: ResourceNode = null
+	var best_s := INF
+	var lim2: float = max_dist * max_dist
+	for n in get_tree().get_nodes_in_group("resource_nodes"):
+		var rn := n as ResourceNode
+		if rn == null or not is_instance_valid(rn):
+			continue
+		if rn.resource_type != res_type or rn.remaining <= 0.0 or rn == skip:
+			continue
+		var p: Vector3 = rn.global_position
+		var dx: float = p.x - from_pos.x
+		var dz: float = p.z - from_pos.z
+		var d2: float = dx * dx + dz * dz
+		if d2 >= lim2:
+			continue
+		var s: float = Vector2(p.x - toward.x, p.z - toward.z).length() + WOOD_TOWARD_SELF_W * sqrt(d2)
+		if s < best_s:
+			best_s = s
+			best = rn
+	return best
 
 ## Ближайший добываемый узел нужного типа в радиусе. cluster_id > 0 — ещё и
 ## строго из этой кучи; skip — узел, который не предлагать
@@ -2939,10 +3676,10 @@ const GOLD_CLUSTERS  := 5
 const STONE_CLUSTERS := 7
 
 func _spawn_gold_nodes() -> void:
-	_scatter_clusters(Constants.RESOURCE_GOLD, GOLD_CLUSTERS)
+	_scatter_clusters(Constants.RESOURCE_GOLD, int(round(float(GOLD_CLUSTERS) * density_mult())))
 
 func _spawn_stone_nodes() -> void:
-	_scatter_clusters(Constants.RESOURCE_STONE, STONE_CLUSTERS)
+	_scatter_clusters(Constants.RESOURCE_STONE, int(round(float(STONE_CLUSTERS) * density_mult())))
 	_add_corner_resource_clusters()
 
 # Разбрасывает count куч по карте, обходя озеро, базу ИИ и уже занятые места
@@ -2982,12 +3719,14 @@ func _scatter_clusters(res_type: int, count: int) -> void:
 # Центры отсчитываются ОТ УГЛОВ ПОЛЯ по каждой оси: карта прямоугольная,
 # и общий множитель здесь дал бы кучи посреди поля по короткой оси
 const CORNER_RES_INSET := 22.0
-const CORNER_RES_CENTERS := [
-	Vector3(-MAP_HALF_X + CORNER_RES_INSET, 0.0, -MAP_HALF_Z + CORNER_RES_INSET),
-	Vector3( MAP_HALF_X - CORNER_RES_INSET, 0.0, -MAP_HALF_Z + CORNER_RES_INSET),
-	Vector3(-MAP_HALF_X + CORNER_RES_INSET, 0.0,  MAP_HALF_Z - CORNER_RES_INSET),
-	Vector3( MAP_HALF_X - CORNER_RES_INSET, 0.0,  MAP_HALF_Z - CORNER_RES_INSET),
-]
+## Функция, а не константа: полуоси карты — статические поля (масштаб карты)
+static func corner_res_centers() -> Array:
+	return [
+		Vector3(-MAP_HALF_X + CORNER_RES_INSET, 0.0, -MAP_HALF_Z + CORNER_RES_INSET),
+		Vector3( MAP_HALF_X - CORNER_RES_INSET, 0.0, -MAP_HALF_Z + CORNER_RES_INSET),
+		Vector3(-MAP_HALF_X + CORNER_RES_INSET, 0.0,  MAP_HALF_Z - CORNER_RES_INSET),
+		Vector3( MAP_HALF_X - CORNER_RES_INSET, 0.0,  MAP_HALF_Z - CORNER_RES_INSET),
+	]
 # ── СОСТАВ КУЧИ: СЛУЧАЙНЫЙ ПРЕСЕТ ───────────────────────────────────────────
 # Куча — не решётка и не цепочка, а СНОП: крупные куски в середине, мелочь
 # осыпью вокруг, всё с плотным перекрытием. Три разных набора дают кучам
@@ -3356,7 +4095,7 @@ func _add_base_forest_pocket(anchor: Vector3) -> void:
 		tree.global_position = Vector3(px, get_terrain_height(px, pz), pz)
 
 func _add_corner_resource_clusters() -> void:
-	for c in CORNER_RES_CENTERS:
+	for c in corner_res_centers():
 		var center: Vector3 = c
 		# Углы стартовых зон — фиксированный паттерн 2 + 2 (ТЗ 11.10.2026)
 		if _in_base_zone(center.x, center.z):
@@ -3539,6 +4278,8 @@ func _spawn_resource_cluster(center: Vector3, res_type: int, ignore_reserved: bo
 ## нельзя — тысяча бойцов, рождённая одним кадром на тридцатой минуте, дала бы
 ## фриз ровно в тот момент, когда начинается бой.
 func goblin_village_center() -> Vector3:
+	if _CMap.on:
+		return _CWorld.camp_point(self)
 	var a: Vector2 = _GobCfg.VILLAGE_ANCHOR
 	var x: float = GEN_HALF_X * a.x
 	var z: float = GEN_HALF_Z * a.y
@@ -3547,6 +4288,9 @@ func goblin_village_center() -> Vector3:
 func _spawn_goblin_village() -> void:
 	# Массовые стенды деревню выключают — см. perf_config.goblin_village
 	if not _Opt.goblin_village:
+		return
+	# Своя карта без лагеря орды — партия без орды
+	if _CMap.on and not _CWorld.has_camp():
 		return
 	var center := goblin_village_center()
 	# ── ЛАГЕРЬ ОРДЫ (ТЗ 11.10.2026, часть 2) ────────────────────────────────
@@ -3565,6 +4309,11 @@ func _spawn_goblin_village() -> void:
 		var t: float = (float(i) / float(maxi(n - 1, 1)) - 0.5) * deg_to_rad(_Spawn.CAMP_ARC_DEG)
 		var px: float = center.x + sin(t) * _Spawn.CAMP_ARC_R
 		var pz: float = center.z - cos(t) * _Spawn.CAMP_ARC_R
+		# Хижина серпа целиком в полотне карты (ТЗ 17.12.2026, map_bounds_strict):
+		# лагерь у кромки своей карты ставил крайние хижины за край
+		if _Opt.map_bounds_strict and _CMap.on:
+			px = clampf(px, -MAP_HALF_X + _CWorld.HUT_EDGE_PAD, MAP_HALF_X - _CWorld.HUT_EDGE_PAD)
+			pz = clampf(pz, -MAP_HALF_Z + _CWorld.HUT_EDGE_PAD, MAP_HALF_Z - _CWorld.HUT_EDGE_PAD)
 		var hut = _GoblinHut.new()
 		hut.faction = Constants.FACTION_GOBLIN
 		_world.add_child(hut)
@@ -3617,6 +4366,13 @@ func _camp_tex_list(paths: Array) -> Array:
 func _camp_spot_ok(x: float, z: float, center: Vector3, huts: Array) -> bool:
 	if not _fits_in_map(x, z) or veg_river_blocked(x, z):
 		return false
+	# Пойма своей карты (ТЗ 15.12.2026, п. 2): «заливной луг» сух при посадке,
+	# а паводок по часам заливает его — тыквенное поле плавало в воде. Пойма
+	# с полосой 1.5 м — тыква у самой кромки тоже выглядела «в воде»
+	if _CMap.on and (_CMap.zone_at(x, z) != 0 or _CMap.zone_at(x + 1.5, z) != 0
+			or _CMap.zone_at(x - 1.5, z) != 0 or _CMap.zone_at(x, z + 1.5) != 0
+			or _CMap.zone_at(x, z - 1.5) != 0 or _CMap.wet_at(x, z)):
+		return false
 	if GameManager.trunk_near(x, z, 1.4):
 		return false
 	for h in huts:
@@ -3635,11 +4391,37 @@ func _camp_spot_ok(x: float, z: float, center: Vector3, huts: Array) -> bool:
 			return false
 	return true
 
+## Центр большого поля — на сухой земле вне поймы (ТЗ 15.12.2026, п. 2): поле
+## у рудника орды ложилось на «заливной луг» своей карты. Ищем ближайшую точку
+## по кольцам, где круг поля (8 проб по краю) сух и вне пойм; нет — прежняя
+func _pumpkin_field_dry(fc: Vector2, center: Vector3) -> Vector2:
+	if not _CMap.on:
+		return fc
+	var r: float = CAMP_PUMPKIN_ONE_SPREAD * 0.8
+	for ring in range(0, 9):
+		var rad: float = float(ring) * 6.0
+		var steps: int = 1 if ring == 0 else 12
+		for k in range(steps):
+			var a: float = TAU * float(k) / float(steps)
+			var c := fc + Vector2(cos(a), sin(a)) * rad
+			if Vector2(c.x - center.x, c.y - center.z).length() < 14.0:
+				continue
+			var ok: bool = _fits_in_map(c.x, c.y)
+			for j in range(9):
+				if not ok:
+					break
+				var q: Vector2 = c if j == 8 else c + Vector2(cos(TAU * float(j) / 8.0), sin(TAU * float(j) / 8.0)) * r
+				if _CMap.zone_at(q.x, q.y) != 0 or GameManager.is_water(q.x, q.y):
+					ok = false
+			if ok:
+				return c
+	return fc
+
 func _camp_plant(rng: RandomNumberGenerator, tex: Texture2D, x: float, z: float, h: float,
 		mirror: bool = false) -> void:
 	if tex == null:
 		return
-	GameManager.veg.plant(tex, Vector3(x, 0.0, z), h, _world, rng.randf(), rng.randf(), mirror)
+	GameManager.veg.plant(tex, Vector3(x, veg_ground_y(x, z), z), h, _world, rng.randf(), rng.randf(), mirror)
 	camp_deco_placed += 1
 
 func _camp_bush_h(rng: RandomNumberGenerator, tex: Texture2D, lo: float, hi: float) -> float:
@@ -3785,12 +4567,13 @@ func _decorate_goblin_camp(center: Vector3) -> void:
 					var tex: Texture2D = bushes[rng.randi() % bushes.size()]
 					_camp_plant(rng, tex, bx, bz, _camp_bush_h(rng, tex, 2.0, 3.2))
 	# ── 2. ТЫКВЕННЫЕ ПОЛЯ: «дикое поле» куртинами (ТЗ 14.11) или грядами ──
-	if not pumpkins.is_empty() and _Opt.pumpkin_wild_field:
+	if not pumpkins.is_empty():
 		camp_field_plants.clear()
 		var fields: Array = CAMP_PUMPKIN_FIELDS_WIDE if _Opt.pumpkin_fields_wide else CAMP_PUMPKIN_FIELDS
 		if _Opt.pumpkin_field_one:
 			var ms: Vector3 = goblin_mine_spot()
 			var one := Vector2(ms.x, ms.z) + CAMP_PUMPKIN_ONE_FROM_MINE
+			one = _pumpkin_field_dry(one, center)
 			var n0: int = camp_deco_placed
 			_camp_pumpkin_wild(rng, one, center, huts, pumpkins, leaves, bushes, true)
 			camp_field_plants.append([one, camp_deco_placed - n0])
@@ -3923,7 +4706,23 @@ func _horde_budget_left() -> int:
 func horde_spawn_pending() -> int:
 	var n := 0
 	for e in _horde_q:
-		n += int(e["n"]) - int(e["k"])
+		n += int(e.get("end", e["n"])) - int(e["k"])
+	return n
+
+## Добор отряда орды очередью (ТЗ 17.12.2026, ручка wave_spawn_ms): HordeMend
+## рожал до 6 бойцов на отряд прямо в такте вожака — десять отрядов на лечении
+## давали +64 узла и 36-40 мс в одном кадре раз в 2 с (лог партии 17.12,
+## «go_waves 36»). Теперь бойцы k..k+cnt-1 из штата full встают в общую очередь
+## рождения (бюджет horde_spawn_ms на физкадр)
+func horde_enqueue_refill(sid: int, uid: String, k: int, cnt: int, full: int, at: Vector3) -> void:
+	_horde_q.append({"sid": sid, "uid": uid, "k": k, "n": full, "end": k + cnt, "base": at})
+
+## Сколько бойцов отряда ещё ждёт в очереди рождения
+func horde_pending_of(sid: int) -> int:
+	var n := 0
+	for e in _horde_q:
+		if int(e["sid"]) == sid:
+			n += int(e.get("end", e["n"])) - int(e["k"])
 	return n
 
 func _physics_process(_delta: float) -> void:
@@ -3947,7 +4746,7 @@ func _physics_process(_delta: float) -> void:
 		var sid: int = int(e["sid"])
 		var raw: Variant = GameManager.squads.get(sid)
 		var scene: PackedScene = Building.PRELOAD_SCENES.get(String(e["uid"]))
-		if raw == null or scene == null or int(e["k"]) >= int(e["n"]):
+		if raw == null or scene == null or int(e["k"]) >= int(e.get("end", e["n"])):
 			_horde_q.pop_front()        # отряд выбит до конца рождения — хвост не нужен
 			continue
 		var ref: Unit = null
@@ -3977,6 +4776,10 @@ var _entering: Array = []            # отряды орды на входе (si
 var horde_entered: int = 0           # сколько бойцов вошло из-за кромки (стендам)
 
 func horde_entry_point(goal: Vector3, n: int) -> Vector3:
+	if _CMap.on and _Opt.horde_map_adapt:
+		var ep: Vector3 = _CWorld.horde_entry(self, goal)
+		if ep.is_finite():
+			return ep
 	var pad: float = _GobCfg.horde_radius(n) + _Spawn.HORDE_ENTRY_PAD
 	var lx: float = GameManager.map_lim_x - pad
 	var lz: float = GameManager.map_lim_z - pad
@@ -4013,6 +4816,9 @@ func _entry_ok(p: Vector2, side: int, strict: bool) -> bool:
 		if s != 0 and s != side:
 			return false
 	if GameManager.is_water(p.x, p.y) or not GameManager.is_passable(p.x, p.y):
+		return false
+	# Своя карта: вход — только в области, откуда есть дорога к лагерю орды
+	if _CMap.on and _Opt.horde_map_adapt and not _CWorld.reachable(self, v):
 		return false
 	if GameManager.unit_grid != null \
 			and GameManager.unit_grid.enemy_count(v, _Spawn.HORDE_ENTRY_CLEAR_R, Constants.FACTION_GOBLIN) > 0:
@@ -4119,6 +4925,10 @@ func _horde_order_centre(sid: int, ref: Unit) -> Vector3:
 
 func _horde_late_join(u: Unit, sid: int, ref: Unit, base: Vector3) -> void:
 	GameManager.apply_squad_bonuses_to(sid, u)
+	# Стая пня, рождённая очередью (ТЗ 17.12.2026): опоздавший узнаёт свой пень
+	var ln: Variant = (GameManager.squads[sid] as Dictionary).get("lair_node")
+	if ln != null and is_instance_valid(ln):
+		(ln as Node).call("adopt_gnoll", u)
 	# Входящий из-за кромки уже идёт к своей точке; спит, если спит отряд
 	if u.horde_entering:
 		# Отряд уже дошёл и уснул — опоздавший доходит и засыпает тоже
@@ -4177,10 +4987,13 @@ func spawn_goblin_squad(uid: String, n: int, base: Vector3, staggered: bool = fa
 	if staggered and _Opt.horde_spawn_stagger:
 		# Хотя бы четверо — сразу: отряд обязан существовать для набега
 		now_n = clampi(_horde_budget_left(), mini(4, n), n)
+		# Сразу — horde_spawn_now_n бойцов (было 4): каждый первый боец заказывает
+		# дорогу от входа через карту, четверо в кадр — 9 мс в такте вожака
+		var first_n: int = clampi(_Opt.horde_spawn_now_n, 1, 4)
 		if _Opt.horde_spawn_ms > 0.0:
-			now_n = mini(4, n)   # остальное — очередью по времени (см. _physics_process)
+			now_n = mini(first_n, n)   # остальное — очередью по времени (см. _physics_process)
 		if not _horde_q.is_empty():
-			now_n = mini(n, 4)   # очередь уже есть — встать в её конец
+			now_n = mini(n, first_n)   # очередь уже есть — встать в её конец
 	for k in range(now_n):
 		_horde_one(scene, sid, k, n, base, entry)
 	if now_n < n:
@@ -4246,7 +5059,10 @@ func refill_boss_retinue(sid: int, at: Vector3) -> int:
 	if n <= 0:
 		return 0
 	for k in range(n):
-		_horde_one(rider_scene, sid, alive + k, full, at)
+		var nu: Unit = _horde_one(rider_scene, sid, alive + k, full, at)
+		# Новая свита — с прибавками ранга отряда (ручка horde_wave_vet)
+		if _Opt.horde_wave_vet and nu != null:
+			GameManager.apply_squad_bonuses_to(sid, nu)
 	GameManager.refresh_squad_banner(sid)
 	return n
 
@@ -4280,6 +5096,10 @@ func _horde_one(scene: PackedScene, sid: int, k: int, n: int, base: Vector3,
 					lim = np
 			u.global_position = Vector3(lim.x, get_terrain_height(lim.x, lim.y), lim.y)
 		else:
+			# Место в толпе легло на скалу/плато/за кромку (ТЗ 17.12.2026,
+			# lair_spawn_passable) — боец рождается в точке отряда, она проверена
+			if _Opt.lair_spawn_passable and _CMap.on and not _SpawnSpot.ok(ux, uz) and _SpawnSpot.ok(base.x, base.z):
+				goal = Vector3(base.x, get_terrain_height(base.x, base.z), base.z)
 			u.global_position = goal
 		u.sync_row()
 		# Кузница гоблинов (ТЗ 28.10.2026): запас жизни из «Орочьего допинга» — при рождении
@@ -4348,6 +5168,9 @@ const FORD_MINE_OFFSET_Z := 12.0
 
 ## Середина брода — точка на суше посреди переправы
 func ford_point() -> Vector3:
+	if _CMap.on:
+		# Своя карта: переправа на дороге лагерь орды → база игрока
+		return _CWorld.key_point(self)
 	return Vector3(river_x(FORD_Z), 0.0, FORD_Z)
 
 func ford_mine_spot() -> Vector3:
@@ -4369,6 +5192,8 @@ func territory_mine_spots() -> Array:
 	return [Vector3(float(s0[0]), 0.0, -float(s0[1])), Vector3(float(s0[0]), 0.0, float(s0[1]))]
 
 func gold_mine_spots() -> Array:
+	if _CMap.on:
+		return _CWorld.mine_spots()
 	if TERRITORY_MINES:
 		return territory_mine_spots()
 	var out: Array = []
@@ -4388,7 +5213,7 @@ func gold_mine_spots() -> Array:
 		p.x = clampf(p.x, -GEN_HALF_X, GEN_HALF_X)
 		p.z = clampf(p.z, -GEN_HALF_Z, GEN_HALF_Z)
 		out.append(Vector3(p.x, 0.0, p.z))
-	if FORD_MINE_ENABLED and RIVER_ENABLED:
+	if FORD_MINE_ENABLED and river_live():
 		out.append(ford_mine_spot())
 	return out
 
@@ -4612,7 +5437,7 @@ func _spawn_troll_lair() -> void:
 ## Функции «на каком берегу» в проекте не было; знак — тот же приём, что у
 ## брода (ford_route: signf(p.x − river_x(p.z)))
 func river_side(p: Vector3) -> int:
-	if not RIVER_ENABLED or not river_in_field(p.z):
+	if not river_live() or not river_in_field(p.z):
 		return 0
 	return 1 if p.x >= river_x(p.z) else -1
 
@@ -4620,7 +5445,7 @@ func river_side(p: Vector3) -> int:
 ## перешёл брод (см. TrollLair.frozen). Загруженная партия — по тому же
 ## правилу: бойцы игрока на том берегу разморозят его первым же тактом
 func lair_frozen_at(c: Vector3) -> bool:
-	if not _GobCfg.LAIR_FREEZE_ENABLED or not RIVER_ENABLED:
+	if not _GobCfg.LAIR_FREEZE_ENABLED or not river_live():
 		return false
 	var home: int = river_side(PLAYER_BASE_ANCHOR)
 	var here: int = river_side(c)
@@ -4712,6 +5537,9 @@ func _dress_lair_glade(c: Vector3) -> void:
 			var pz: float = cc.z + cand.y
 			if not _fits_in_map(px, pz) or veg_river_blocked(px, pz):
 				continue
+			# Рощица пня — не на отвесной стене своей карты (ТЗ 17.12.2026)
+			if _Opt.editor_no_cliff_objects and _CMap.on and _CMap.steep_at(_CMap.data, px, pz):
+				continue
 			var tree := ResourceNode.new()
 			tree.resource_type = Constants.RESOURCE_WOOD
 			tree.remaining     = rng.randf_range(480.0, 720.0) * TREE_WOOD_MULT
@@ -4795,10 +5623,24 @@ func grant_squad_veterancy(sid: int, level: int, picks: int, prefer: Array) -> v
 			break
 	GameManager.refresh_squad_banner(sid)
 
+## Стендам: красному-союзнику не выдана стартовая охрана
+var ally_head_start_skipped: bool = false
+
+## Красный-союзник начинает как игрок: без крепости (ТЗ 16.12.2026, п. 2)
+func ally_equal_start() -> bool:
+	return _Opt.ally_equal_start and _Opt.ally_no_head_start \
+		and GameManager.red_allied_with_player() and GameManager.pending_load.is_empty()
+
+var ally_equal_start_used: bool = false
+
 func _spawn_enemy_base() -> void:
-	var castle := Castle.new()
-	castle.faction = Constants.FACTION_ENEMY
-	_world.add_child(castle)
+	var bare: bool = ally_equal_start()
+	ally_equal_start_used = bare
+	var castle: Castle = null
+	if not bare:
+		castle = Castle.new()
+		castle.faction = Constants.FACTION_ENEMY
+		_world.add_child(castle)
 	# ЗАМОК СТАВИТСЯ РОВНО В СВОЙ ЯКОРЬ. Здесь стояли литералы (55, 55) — они
 	# остались от карты 75 м и НЕ разъехались вместе с ENEMY_BASE_ANCHOR
 	# (55 × MAP_GROWTH = 71.5). В итоге расчищенная зона базы, своя жила золота
@@ -4807,7 +5649,8 @@ func _spawn_enemy_base() -> void:
 	# посреди леса и камней, которые генератор спокойно сажал в незарезервированной
 	# точке (55, 55)
 	var anchor: Vector3 = ENEMY_BASE_ANCHOR
-	castle.global_position = Vector3(anchor.x, get_terrain_height(anchor.x, anchor.z), anchor.z)
+	if castle != null:
+		castle.global_position = Vector3(anchor.x, get_terrain_height(anchor.x, anchor.z), anchor.z)
 
 	# Стартовые рабочие — СТОЛЬКО ЖЕ, сколько у игрока (AICfg.START_WORKERS).
 	# Типы ресурсов чередуются по кругу, чтобы никто не дублировал соседа
@@ -4838,8 +5681,12 @@ func _spawn_enemy_base() -> void:
 		var target := find_nearest_resource(w.global_position, res_type)
 		if target == null:  # запасной вариант — дерево
 			target = find_nearest_resource(w.global_position, Constants.RESOURCE_WOOD)
-		if target:
+		# Без крепости нести некуда: бригада ждёт закладки (её делает EnemyAI
+		# тем же путём, каким отстраивает потерянную крепость)
+		if target and not bare:
 			w.command_gather(target)
+	if bare:
+		return
 
 	# ── СТАРТОВЫЕ ОТРЯДЫ ИИ ─────────────────────────────────────────────────
 	# ПО УМОЛЧАНИЮ ИХ НЕТ: замок и рабочие, ровно как у игрока, а армия растёт
@@ -4847,8 +5694,11 @@ func _spawn_enemy_base() -> void:
 	# Таблица ai_start_army_limit.START_SQUADS пуста, и цикл ниже не делает ни
 	# одного оборота — она существует ради сценариев и пресета сложности Hard,
 	# который подставляет в неё свой список, не трогая кода
-	_spawn_start_squads(Constants.FACTION_ENEMY, _Diff.ai_start_squads(),
-		anchor + ENEMY_START_SQUAD_OFFSET, _AICfg.START_VETERAN_PREFERENCE)
+	# ── ФОРА — ТОЛЬКО ПРОТИВ ИГРОКА (ТЗ 09.12.2026, п. 4, ручка ally_no_head_start):
+	# союзник игрока стартует как игрок — крепость и рабочие, без отрядов
+	if not (_Opt.ally_no_head_start and GameManager.red_allied_with_player()):
+		_spawn_start_squads(Constants.FACTION_ENEMY, _Diff.ai_start_squads(),
+			anchor + ENEMY_START_SQUAD_OFFSET, _AICfg.START_VETERAN_PREFERENCE)
 	# ── СТАРТОВАЯ ОБОРОНА КРЕПОСТИ (15.09.2026) ─────────────────────────────
 	# Три башни с лучниками на кольце, лучники на крыше замка и спящая охрана
 	# за ним. В загруженной партии не заводится: башни и охрана едут в слепке
@@ -5060,7 +5910,13 @@ func _spawn_home_defense(castle: Castle) -> void:
 				tower.garrison_now(sid)
 	# 2) ЛУЧНИКИ НА КРЫШЕ КРЕПОСТИ (roof_accepts: стрелки садятся на крышу,
 	#    а не в лазарет — см. RoofGarrison, LAYOUT_KEEP)
-	for _k in range(_AICfg.HOME_CASTLE_ARCHERS):
+	# Свои стрелки крыши (roof_upgrade): стартовая крепость красного получает
+	# ступень обороны вместо отдельного отряда — лучники встают на крышу сами
+	var roof_free: int = _AICfg.HOME_CASTLE_ARCHERS
+	if castle.roof_owned() and roof_free > 0:
+		castle.def_apply(mini(roof_free, 2))
+		roof_free = 0
+	for _k in range(roof_free):
 		var sid_c: int = _spawn_squad_block("archer", ef, cpos + front * 6.0, front, side,
 			n_ar, START_SQUAD_COLS, START_SQUAD_SPACING)
 		if sid_c > 0:
@@ -5075,6 +5931,10 @@ func _spawn_home_defense(castle: Castle) -> void:
 	add_child(enemy_guard)
 	enemy_guard.setup(self, castle)
 	var guard_rows: Array = _AICfg.home_guard_squads()
+	# Союзнику игрока охраны-форы нет (ТЗ 09.12.2026, п. 4): армию он нанимает сам
+	if _Opt.ally_no_head_start and GameManager.red_allied_with_player():
+		guard_rows = []
+		ally_head_start_skipped = true
 	var k_ring: int = 0
 	for row in guard_rows:
 		var d: Dictionary = row
@@ -5265,6 +6125,15 @@ func _setup_terrain() -> void:
 	shape.size = Vector3(MAP_HALF_X * 2.0, 0.2, MAP_HALF_Z * 2.0)
 	col.shape = shape; col.position.y = -0.1
 	ground_body.add_child(col); _world.add_child(ground_body)
+	if _CMap.on:
+		# Своя карта: земля одним мешем по сетке карты, вода, лес и мелочь —
+		# из её слоёв и объектов; генератор ниже не зовётся
+		_CWorld.build_terrain(self)
+		_build_world_edge()
+		_setup_reserved_zones()
+		_Loading.stage("Своя карта: вода, лес, мелочь…", 0.52)
+		_CWorld.build_world(self)
+		return
 	_build_flat_terrain()
 	_build_world_edge()
 	_Loading.stage("Посадка лесов…", 0.46)
@@ -5347,6 +6216,13 @@ func _deco_spot_ok(x: float, z: float, margin: float = 0.0) -> bool:
 		return false
 	return true
 
+## ── ДЕКОР СТОИТ НА ГРУНТЕ (ТЗ 19.12.2026, ручка deco_on_ground) ──────────────
+## Кусты и мелочь (грибы, тыквы, камушки) сажались на y = 0, а земля — волнами
+## ±0.7 м: на бугре мелочь высотой 0.65-1.05 м уходила под грунт по шляпку
+## («зона утопления», низ рисунка срезан ровной линией), в ложбине висела
+func veg_ground_y(x: float, z: float) -> float:
+	return get_terrain_height(x, z) if _Opt.deco_on_ground else 0.0
+
 ## Посадить одну декорацию высотой h метров (ширина считается по пропорции)
 func _deco_plant(tex: Texture2D, x: float, z: float, h: float) -> bool:
 	if tex == null or GameManager.veg == null:
@@ -5355,7 +6231,7 @@ func _deco_plant(tex: Texture2D, x: float, z: float, h: float) -> bool:
 	if fa <= 0.01:
 		fa = 1.0
 	# plant() принимает ВЫСОТУ квада: ширина выходит из пропорции сама
-	GameManager.veg.plant(tex, Vector3(x, 0.0, z), h, _world)
+	GameManager.veg.plant(tex, Vector3(x, veg_ground_y(x, z), z), h, _world)
 	return true
 
 func _scatter_deco() -> void:
@@ -5374,7 +6250,7 @@ func _scatter_deco_small() -> void:
 			texs.append(t)
 	if texs.is_empty():
 		return
-	var want: int = int(float(DECO_SMALL_PER_UNIT) * MAP_GROWTH * MAP_GROWTH)
+	var want: int = int(float(DECO_SMALL_PER_UNIT) * MAP_GROWTH * MAP_GROWTH * map_scale * map_scale)
 	var placed := 0
 	var tries := 0
 	while placed < want and tries < want * 6:
@@ -5466,7 +6342,7 @@ func _add_forest_clusters() -> void:
 	# росли только вокруг замков и в углах, а середина карты оставалась
 	# редколесьем — «густые кластеры, как у замка» и просили распространить
 	# на всё поле. Рощ стало в полтора раза больше, каждая — заметно плотнее
-	var target_clusters := int(DECOR_GROVES_PER_UNIT * MAP_GROWTH * MAP_GROWTH)
+	var target_clusters := int(DECOR_GROVES_PER_UNIT * MAP_GROWTH * MAP_GROWTH * map_scale * map_scale)
 	var placed   := 0
 	var attempts := 0
 	while placed < target_clusters and attempts < 1400:
@@ -5505,6 +6381,14 @@ func _add_forest_clusters() -> void:
 	# ничего из неё не отменяя
 	_add_base_forest_pocket(PLAYER_BASE_ANCHOR)
 	_add_base_forest_pocket(ENEMY_BASE_ANCHOR)
+	for f in Constants.extra_sides:
+		_add_base_forest_pocket(base_anchor_of(int(f)))
+	# ── ПЛОТНОСТЬ ЛЕСА ПО ПЛОЩАДИ (ТЗ 05.12.2026, ручка map_density_scale) ──
+	# Основные массивы (стена, углы, подковы) заданы числом, и на карте ×1.3
+	# стволов было всего на 3-7 % больше при площади +69 %. Добор — рощи-стены
+	# в новой полосе у кромки (за прежней границей карты) и лишние пятна
+	# угловых массивов (см. _add_corner_forests)
+	_add_band_forests()
 
 # ── ГУСТЫЕ ЛЕСНЫЕ МАССИВЫ В 4 УГЛАХ КАРТЫ ────────────────────────────────────
 # Относительно обычной рощи: ПЛОЩАДЬ ×3 (радиус ×√3) и ПЛОТНОСТЬ ×2,
@@ -5514,12 +6398,14 @@ const CORNER_AREA_MULT    := 3.0
 const CORNER_DENSITY_MULT := 2.0
 # Центры массивов: чуть внутрь от границы карты (±80)
 const CORNER_FOREST_INSET := 17.0
-const CORNER_CENTERS := [
-	Vector3(-MAP_HALF_X + CORNER_FOREST_INSET, 0.0, -MAP_HALF_Z + CORNER_FOREST_INSET),
-	Vector3( MAP_HALF_X - CORNER_FOREST_INSET, 0.0, -MAP_HALF_Z + CORNER_FOREST_INSET),
-	Vector3(-MAP_HALF_X + CORNER_FOREST_INSET, 0.0,  MAP_HALF_Z - CORNER_FOREST_INSET),
-	Vector3( MAP_HALF_X - CORNER_FOREST_INSET, 0.0,  MAP_HALF_Z - CORNER_FOREST_INSET),
-]
+## Функция, а не константа: полуоси карты — статические поля (масштаб карты)
+static func corner_centers() -> Array:
+	return [
+		Vector3(-MAP_HALF_X + CORNER_FOREST_INSET, 0.0, -MAP_HALF_Z + CORNER_FOREST_INSET),
+		Vector3( MAP_HALF_X - CORNER_FOREST_INSET, 0.0, -MAP_HALF_Z + CORNER_FOREST_INSET),
+		Vector3(-MAP_HALF_X + CORNER_FOREST_INSET, 0.0,  MAP_HALF_Z - CORNER_FOREST_INSET),
+		Vector3( MAP_HALF_X - CORNER_FOREST_INSET, 0.0,  MAP_HALF_Z - CORNER_FOREST_INSET),
+	]
 
 # ═════════════════════════════════════════════════════════════════════════════
 # ЛЕС-СТЕНА ВОКРУГ ЗОНЫ ИГРОКА (ТЗ 24.09.2026, п. 13)
@@ -5652,6 +6538,8 @@ func _add_base_walls() -> void:
 ## смотреть ВНУТРЬ базы (inward) и вдоль прохода (along). Пусто — стен нет
 func ai_base_exits() -> Array:
 	var out: Array = []
+	if _CMap.on:
+		return out      # лесной стены генератора на своей карте нет
 	var specs: Array = _wall_specs()
 	if specs.is_empty():
 		return out
@@ -5719,10 +6607,48 @@ func _plant_tree(p: Vector2, kind: int, scale: float) -> void:
 	_world.add_child(tree)
 	tree.global_position = Vector3(p.x, get_terrain_height(p.x, p.y), p.y)
 
+## ── РОЩИ В НОВОЙ ПОЛОСЕ У КРОМКИ (ТЗ 05.12.2026, ручка map_density_scale) ──
+## Только на карте больше 1.0: центры — за прежней границей карты (полоса,
+## которой на 1.0 нет), число — по приросту площади (на ×1.3 ≈ 22 рощи по
+## 28-48 стволов). Левый берег — лес-стена (как угловые массивы людей),
+## правый — редкий проходимый декор (зона орды, как у угловых массивов там)
+var band_trees_placed: int = 0
+func _add_band_forests() -> void:
+	band_trees_placed = 0
+	var extra: float = density_mult() - 1.0
+	if extra <= 0.01:
+		return
+	var want: int = int(round(32.0 * extra))
+	var bx: float = MAP_HALF_X_BASE - 9.0
+	var bz: float = MAP_HALF_Z_BASE - 9.0
+	var placed: int = 0
+	var attempts: int = 0
+	while placed < want and attempts < want * 40:
+		attempts += 1
+		var cx: float = randf_range(-GEN_HALF_X, GEN_HALF_X)
+		var cz: float = randf_range(-GEN_HALF_Z, GEN_HALF_Z)
+		if absf(cx) < bx and absf(cz) < bz:
+			continue
+		if _is_reserved(cx, cz, 12.0) or near_river(cx, cz, 10.0):
+			continue
+		if FOREST_WALL_ENABLED and _in_wall_zone(cx, cz, 8.0):
+			continue
+		var east: bool = cx > 0.0 and river_live()
+		var n: int = randi_range(28, 48)
+		if east:
+			_spawn_tree_cluster(Vector3(cx, 0.0, cz), maxi(int(float(n) * 0.4), 4), randf_range(7.0, 10.0),
+				2.4, ResourceNode.FOREST_DECOR)
+		else:
+			_spawn_tree_cluster(Vector3(cx, 0.0, cz), n, randf_range(7.0, 10.0), 1.6,
+				ResourceNode.FOREST_WALL if FOREST_WALL_ENABLED else ResourceNode.FOREST_NORMAL)
+		placed += 1
+	band_trees_placed = placed
+	print("[КАРТА] масштаб %.2f: рощ в новой полосе %d (попыток %d)" % [map_scale, placed, attempts])
+
 func _add_corner_forests() -> void:
 	var radius_mult: float = sqrt(CORNER_AREA_MULT)          # площадь ×3
 	var count_mult:  float = CORNER_AREA_MULT * CORNER_DENSITY_MULT   # ×6 деревьев
-	for c in CORNER_CENTERS:
+	for c in corner_centers():
 		var center: Vector3 = c
 		# Угол вражеской базы (+X,+Z): массив сдвинут наружу, чтобы не зарасти
 		# по замку и плацу, откуда выходят отряды
@@ -5730,12 +6656,13 @@ func _add_corner_forests() -> void:
 			center += Vector3(8.0, 0.0, 8.0)
 		# Три перекрывающихся пятна вместо одного круга — край леса рваный,
 		# без «циркульной» границы
-		for i in range(3):
-			var jitter := Vector3(randf_range(-7.0, 7.0), 0.0, randf_range(-7.0, 7.0))
+		for i in range(int(round(3.0 * density_mult()))):
+			var jspread: float = 7.0 * map_scale
+			var jitter := Vector3(randf_range(-jspread, jspread), 0.0, randf_range(-jspread, jspread))
 			var radius: float = randf_range(5.0, 8.0) * radius_mult
 			var count:  int   = int(randf_range(7.0, 11.0) * count_mult)
 			# Правый берег — зона орды: редкая проходимая роща вместо стены
-			if c.x > 0.0 and RIVER_ENABLED:
+			if c.x > 0.0 and river_live():
 				_spawn_tree_cluster(center + jitter, maxi(int(float(count) * EAST_CORNER_DENSITY), 3),
 					radius, 2.6, ResourceNode.FOREST_DECOR)
 				continue
@@ -5877,7 +6804,8 @@ func get_terrain_height(x: float, z: float) -> float:
 		  0.55 * sin(x * 0.031 + z * 0.017)
 		+ 0.30 * sin(x * 0.013 - z * 0.041 + 1.7)
 		+ 0.15 * sin(x * 0.077 + z * 0.059 + 3.1)) \
-		+ hill_height(x, z) + plateau_height(x, z) - river_depth(x, z)
+		+ hill_height(x, z) + plateau_height(x, z) - river_depth(x, z) \
+		+ (_CMap.elev_at(x, z) if _CMap.on else 0.0)
 
 ## ── ПЛАТО ──────────────────────────────────────────────────────────────────
 ## [cx, cz, r_flat, h, ramp_dir] на каждое; первые — под ничейными рудниками,
@@ -6012,7 +6940,7 @@ const ROCK_GREY_LIGHT := Color(0.62, 0.62, 0.63)
 
 ## Вес биома орды в точке: 0 — левый берег, 1 — правый (шов под руслом)
 func orc_biome(x: float, z: float) -> float:
-	if not ORC_BIOME or not RIVER_ENABLED:
+	if not ORC_BIOME or not river_live():
 		return 0.0
 	return smoothstep(-4.0, 4.0, x - river_x(z))
 
@@ -6050,7 +6978,9 @@ func river_in_field(z: float) -> bool:
 	return absf(z) <= MAP_HALF_Z
 
 func river_depth(x: float, z: float) -> float:
-	if not RIVER_ENABLED or not river_in_field(z):
+	if _CMap.on:
+		return _CMap.depth_at(x, z)
+	if not river_live() or not river_in_field(z):
 		return 0.0
 	var d: float = absf(x - river_x(z))
 	var edge: float = RIVER_HALF_W + RIVER_BANK
@@ -6075,7 +7005,7 @@ func river_depth(x: float, z: float) -> float:
 ##
 ## Возвращает [вход, выход] или пустой массив, если река на пути не лежит.
 func ford_route(from_p: Vector3, to_p: Vector3, lane_dz: float) -> Array:
-	if not RIVER_ENABLED:
+	if not river_live():
 		return []
 	# Река существует только в поле карты; за его краем дороги нет
 	if not river_in_field(from_p.z) and not river_in_field(to_p.z):
@@ -6112,7 +7042,7 @@ const FORD_BANK_CLEAR := 7.0
 func veg_river_blocked(x: float, z: float) -> bool:
 	if is_water(x, z):
 		return true
-	if not RIVER_ENABLED or not river_in_field(z):
+	if not river_live() or not river_in_field(z):
 		return false
 	if near_river(x, z, RIVER_BANK + 0.8):
 		return true
@@ -6136,11 +7066,13 @@ func _ground_drowned(x0: float, z0: float, x1: float, z1: float) -> bool:
 
 ## Точка под зеркалом воды (там, где его рисует _spawn_river)
 func in_water_mesh(x: float, z: float) -> bool:
-	return RIVER_ENABLED and river_in_field(z) and near_river(x, z, RIVER_BANK)
+	return river_live() and river_in_field(z) and near_river(x, z, RIVER_BANK)
 
 ## Песчаная коса у брода: неровная кромка (шум по Z), чтобы берег не был линейкой
 func ford_sand(x: float, z: float) -> bool:
-	if not RIVER_ENABLED or absf(z - FORD_Z) > FORD_HALF + 3.0:
+	if _CMap.on:
+		return _CMap.ford_at(x, z) or _CMap.ground_at(x, z) == _CMap.G_SAND
+	if not river_live() or absf(z - FORD_Z) > FORD_HALF + 3.0:
 		return false
 	var wob: float = 1.6 * sin(z * 0.37) + 1.1 * sin(z * 0.91 + 1.3)
 	var edge_fade: float = clampf((FORD_HALF + 3.0 - absf(z - FORD_Z)) / 5.0, 0.0, 1.0)
@@ -6156,7 +7088,7 @@ func _ford_sand_cell(cx: float, cz: float) -> bool:
 	return near_river(cx, cz, RIVER_BANK + 3.0 + FORD_BANK_CLEAR * 0.6 + 2.7 + pad)
 
 func near_river(x: float, z: float, margin: float = 0.0) -> bool:
-	if not RIVER_ENABLED or not river_in_field(z):
+	if not river_live() or not river_in_field(z):
 		return false
 	return absf(x - river_x(z)) < RIVER_HALF_W + margin
 
@@ -6257,7 +7189,7 @@ func _build_flat_terrain() -> void:
 			# Вода — своим мешем (см. _spawn_river): дно здесь не рисуем.
 			# Только клетку, ЦЕЛИКОМ ушедшую под зеркало (ТЗ 13.11.2026): вырез
 			# по центру клетки давал урез лесенкой в 2.5 м — см. _ground_drowned
-			if RIVER_ENABLED and _ground_drowned(x0, z0, x1, z1):
+			if river_live() and _ground_drowned(x0, z0, x1, z1):
 				continue
 			var a := Vector3(x0, get_terrain_height(x0, z0), z0)
 			var b := Vector3(x1, get_terrain_height(x1, z0), z0)
@@ -6272,8 +7204,8 @@ func _build_flat_terrain() -> void:
 			var nrm: Vector3 = terrain_normal(cx, cz)
 			var slope: float = sqrt(nrm.x * nrm.x + nrm.z * nrm.z)
 			var ph: float = plateau_height(cx, cz)
-			var ford_here: bool = RIVER_ENABLED and in_ford(cz)
-			var bank_here: bool = RIVER_ENABLED and not ford_here and river_depth(cx, cz) > 0.001
+			var ford_here: bool = river_live() and in_ford(cz)
+			var bank_here: bool = river_live() and not ford_here and river_depth(cx, cz) > 0.001
 			if elev_tex != null and hill_h >= HILL_HEIGHT * HILL_TOP_FRAC:
 				# Гора — камень (Tilemap_Elevation): площадка или стена по крутизне
 				target = st_hill
@@ -6361,7 +7293,7 @@ func _build_flat_terrain() -> void:
 			# трава под косой есть всегда, а песок ложится отдельным мешем на
 			# SAND_LIFT выше, клетками с запасом; кромку режет ford_sand.gdshader
 			# по формуле ford_sand() — гладко
-			if RIVER_ENABLED and _ford_sand_cell(cx, cz):
+			if river_live() and _ford_sand_cell(cx, cz):
 				var su0: float = (float(TILE_SAND.x) + 0.5 / float(TILE_PX)) / float(FLAT_COLS)
 				var su1: float = (float(TILE_SAND.x) + 1.0 - 0.5 / float(TILE_PX)) / float(FLAT_COLS)
 				var sv0: float = (float(TILE_SAND.y) + 0.5 / float(TILE_PX)) / float(FLAT_ROWS)
@@ -6408,7 +7340,7 @@ func _build_flat_terrain() -> void:
 		var cmi := MeshInstance3D.new()
 		cmi.name = "TerrainColor%d" % int(k)
 		cmi.mesh = cmesh
-		if ORC_BIOME and RIVER_ENABLED:
+		if ORC_BIOME and river_live():
 			# Правый берег — палитра выжженной земли (shaders/ground_biome)
 			var bmat := ShaderMaterial.new()
 			bmat.shader = load("res://shaders/ground_biome.gdshader") as Shader
@@ -6461,6 +7393,9 @@ func _build_flat_terrain() -> void:
 ## Зелёный бортик за краем поля. Выключен заказом владельца (10.09.2026)
 const WORLD_BEVEL_SHOWN := false
 
+## Запас черноты под низшей точкой рельефа своей карты, м
+const VOID_UNDER := 1.0
+
 func _build_world_edge() -> void:
 	# 1. ЧЕРНОТА. Заведомо больше поля, чтобы её край не попал в кадр даже на
 	# максимальном отдалении камеры.
@@ -6480,6 +7415,13 @@ func _build_world_edge() -> void:
 	void_pl.material  = vmat
 	void_mi.mesh      = void_pl
 	void_mi.position.y = -MAP_BEVEL_DROP
+	# ── ЧЁРНОЕ ПЯТНО У СКАЛ (ТЗ 17.12.2026, ручка cliff_black_fix) ──────────
+	# Чернота лежит на −2.5 м, а кисть рельефа своей карты опускает землю
+	# ниже (партия 17.12: низина у подножия скал, −2.8 м): плоскость
+	# перекрывала землю гранёным чёрным многоугольником. Чернота уходит под
+	# самую низкую точку рельефа своей карты
+	if _Opt.cliff_black_fix and _CMap.on and _CWorld.terrain_min_y < -MAP_BEVEL_DROP + VOID_UNDER:
+		void_mi.position.y = _CWorld.terrain_min_y - VOID_UNDER
 	add_child(void_mi)
 
 	# 2. БОРТИК — СНЯТ ЗАКАЗОМ ВЛАДЕЛЬЦА (10.09.2026): «за пределами карты
@@ -6598,11 +7540,13 @@ func _lake_point(angle: float) -> Vector2:
 # нулевые (см. README — включённые маски давали дрожание на грунте), а форма
 # берега и так задана функцией, поэтому проверка точная и без узлов физики.
 func is_water(x: float, z: float) -> bool:
+	if _CMap.on:
+		return _CMap.wet_at(x, z)
 	# ── РЕКА: ВОДА — ЭТО ГДЕ ГРУНТ НИЖЕ ЗЕРКАЛА, А НЕ ПОЛОСА ВОКРУГ ОСИ ─────
 	# Прежняя мера (RIVER_HALF_W + LAKE_MARGIN) оставляла проходимой всю верхнюю
 	# часть откоса, уже залитую водой, — разбор и числа у SHORE_DRY. Брод
 	# по-прежнему суша целиком: он для того и нарисован
-	if RIVER_ENABLED and river_in_field(z) and not in_ford_walk(z):
+	if river_live() and river_in_field(z) and not in_ford_walk(z):
 		if in_ford(z):
 			# Кромка брода: вода по откосу русла, а не по мели
 			var dk: float = absf(x - river_x(z))
@@ -6635,6 +7579,8 @@ func is_water(x: float, z: float) -> bool:
 # строго вдоль X (step.z == 0) обе покомпонентные попытки отбраковывались
 # и юнит намертво упирался в берег вместо обхода.
 func slide_around_water(from: Vector3, step: Vector3) -> Vector3:
+	if _CMap.on:
+		return _CWorld.slide(from, step)
 	# ЮНИТ УЖЕ СТОИТ В ВОДЕ — ВЫВОДИМ ЕГО НА БЕРЕГ.
 	# Ходьбой в озеро не попасть: каждый шаг проверяется. Но юнита можно
 	# ПОСТАВИТЬ туда напрямую — выходом отряда из гарнизона (Castle.release_unit
@@ -6665,7 +7611,7 @@ func slide_around_water(from: Vector3, step: Vector3) -> Vector3:
 	# радиусу от LAKE_CENTER, то есть куда угодно, только не к броду
 	# (поймал qa_map B7). Сюда попадает шаг, уже признанный водой выше, и
 	# единственное, что осталось спросить, — река ли это
-	if RIVER_ENABLED and river_in_field(to.z):
+	if river_live() and river_in_field(to.z):
 		var len_r: float = step.length()
 		var toward: float = 1.0 if FORD_Z >= from.z else -1.0
 		var away_x: float = 1.0 if from.x >= river_x(from.z) else -1.0
@@ -6719,10 +7665,13 @@ const SHORE_STEP := 0.5      # шаг поиска берега, м
 const SHORE_TRIES := 60      # максимум шагов (30 м — заведомо больше озера)
 
 func nearest_land(x: float, z: float) -> Vector2:
+	if _CMap.on:
+		var qd: Vector2 = _CMap.nearest_dry(x, z)
+		return qd if qd.is_finite() else Vector2(x, z)
 	if not is_water(x, z):
 		return Vector2(x, z)
 	# ── РЕКА: ближний берег поперёк русла, ±X ───────────────────────────────
-	if RIVER_ENABLED and near_river(x, z, LAKE_MARGIN + 0.5):
+	if river_live() and near_river(x, z, LAKE_MARGIN + 0.5):
 		var side: float = 1.0 if x >= river_x(z) else -1.0
 		for i in range(1, SHORE_TRIES + 1):
 			var px: float = x + side * float(i) * SHORE_STEP
@@ -6750,7 +7699,7 @@ func nearest_land(x: float, z: float) -> Vector2:
 ## камни в броде — анимированные листы Rocks_0N (8 кадров), стоят в воде и
 ## показывают, где переходить
 func _spawn_river() -> void:
-	if not RIVER_ENABLED:
+	if not river_live():
 		return
 	var water_tex: Texture2D = load(TILE_WATER_PATH) as Texture2D \
 		if ResourceLoader.exists(TILE_WATER_PATH) else null
@@ -6879,6 +7828,7 @@ func _water_common_params(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("ford_z", FORD_Z)
 	m.set_shader_parameter("ford_half", FORD_HALF)
 	m.set_shader_parameter("flow_on", 1.0 if _Opt.river_flow_fx else 0.0)
+	m.set_shader_parameter("ripple", float(clampi(_Opt.water_ripple, 0, 2)))
 
 ## ── ПЕНА И КАМЕННАЯ СТЕНА У УРЕЗА (ТЗ 13.11.2026, второй заход по реке) ───
 ## Пена была лоскутами первого кадра Water Foam плашмя через 6 м. Середина того
@@ -7481,7 +8431,7 @@ func _scatter_cluster_bushes(mid: Vector2, half: Vector2) -> void:
 		var tex: Texture2D = texs[randi() % texs.size()]
 		var sc: float = randf_range(CLUSTER_BUSH_SCALE.x, CLUSTER_BUSH_SCALE.y)
 		var fa: float = _BBUtil.frame_aspect(tex)
-		GameManager.veg.plant(tex, Vector3(bx, 0.0, bz), sc / maxf(fa, 0.01), _world)
+		GameManager.veg.plant(tex, Vector3(bx, veg_ground_y(bx, bz), bz), sc / maxf(fa, 0.01), _world)
 
 func _spawn_bushes() -> void:
 	var bush_textures := _bush_textures()
@@ -7490,7 +8440,7 @@ func _spawn_bushes() -> void:
 
 	# Кусты растут ОКРУГЛЫМИ/овальными группами (как рощи), а не поодиночке
 	# ТЗ 24.09.2026, п. 13: кустов больше (было 12 групп на единицу площади)
-	var target_clusters := int(20.0 * MAP_GROWTH * MAP_GROWTH)
+	var target_clusters := int(20.0 * MAP_GROWTH * MAP_GROWTH * map_scale * map_scale)
 	var placed   := 0
 	var attempts := 0
 	while placed < target_clusters and attempts < 700:
@@ -7566,7 +8516,7 @@ func _spawn_bush_cluster(textures: Array, center: Vector3, count: int) -> void:
 		# самой посадки, и правкой отрисовки её менять нельзя — вид обязан
 		# остаться прежним до кадра
 		GameManager.veg.plant(tex,
-			Vector3(center.x + pt.x, 0.0, center.z + pt.y),
+			Vector3(center.x + pt.x, veg_ground_y(center.x + pt.x, center.z + pt.y), center.z + pt.y),
 			sc / maxf(b_fa, 0.01), _world)
 
 ## ОБЛАКА ОТКЛЮЧЕНЫ ВМЕСТЕ С ПЕРЕХОДОМ НА ОРТОГРАФИЮ.
@@ -7588,7 +8538,7 @@ func _spawn_clouds() -> void:
 	if cloud_paths.is_empty():
 		return
 
-	var count := int(20.0 * MAP_GROWTH * MAP_GROWTH)
+	var count := int(20.0 * MAP_GROWTH * MAP_GROWTH * map_scale * map_scale)
 	for i in range(count):
 		var p: String = cloud_paths[i % cloud_paths.size()]
 		var tex := load(p) as Texture2D

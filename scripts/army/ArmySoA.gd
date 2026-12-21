@@ -192,6 +192,23 @@ func set_dormant(i: int, on: bool) -> void:
 func grid_factions() -> int:
 	return _c.GridFactions()
 
+## Союз двух сторон (каркас лобби, ручка lobby_alliances): союзник выпадает из
+## поиска целей, счёта чужих и блока тел ядра
+func set_allied(a: int, b: int, allied: bool) -> void:
+	_c.SetAllied(a, b, allied)
+
+## Число списков сетки по фракциям (лобби на 4 слота: 6, классика: 4).
+## Сбрасывает союзы в ядре — звать ДО apply_lobby_alliances
+func set_faction_count(n: int) -> void:
+	_c.SetFactionCount(n)
+
+## Общий туман команды: маска фракций-источников обзора (0 — только своя)
+func set_fog_team(mask: int) -> void:
+	_c.SetFogTeam(mask)
+
+func hostile(a: int, b: int) -> bool:
+	return _c.Hostile(a, b)
+
 
 func set_faction(i: int, f: int) -> void:
 	_c.SetFaction(i, f)
@@ -240,6 +257,10 @@ func set_cliff_enabled(on: bool) -> void:
 
 func is_cliff(x: float, z: float) -> bool:
 	return bool(_c.IsCliffAt(x, z))
+
+## Компонента связности сетки навигации у точки (0 — нет свободной клетки рядом)
+func nav_comp_at(x: float, z: float, rad: int = 2) -> int:
+	return int(_c.NavCompAt(x, z, rad))
 
 ## ── НАВИГАЦИЯ (спринт 19, письмо 11): сетка проходимости и A* ядра ───────
 ## Строится ПОСЛЕ маски скал и реки (из них и складывается); зовётся из
@@ -333,6 +354,26 @@ func set_river(on: bool, half_w: float, meander: float, k: float, ford_z: float,
 	_c.SetRiver(on, half_w, meander, k, ford_z, ford_half, depth, ford_depth, bank,
 		margin, half_z, wet_depth)
 
+## Своя карта (редактор карт, ТЗ 08.12.2026): сетка клеток в ядро — глубина,
+## подъём, скалы, вода. Массивы уходят копией (маршалинг Packed → C#)
+func set_custom_map(on: bool, ox: float, oz: float, cell: float, cols: int, rows: int,
+		bed_ford: PackedFloat32Array, bed_sunk: PackedFloat32Array, elev: PackedFloat32Array,
+		block: PackedByteArray, wet: PackedByteArray, soft: PackedFloat32Array = PackedFloat32Array()) -> void:
+	_c.SetCustomMap(on, ox, oz, cell, cols, rows, bed_ford, bed_sunk, elev, block, wet)
+	# Мягкий вес воды (ТЗ 15.12.2026, п. 3): пусто — прежняя глубина клетками
+	_c.SetCustomSoft(soft)
+
+## Затопление/осушение поймы: новый признак воды клеток
+func set_custom_wet(wet: PackedByteArray) -> void:
+	_c.SetCustomWet(wet)
+
+## Поле достижимости своей карты: шаги от клетки src по свободным клеткам (−1 — нет дороги)
+func cm_solid(wet: PackedByteArray, block: PackedByteArray, elev: PackedFloat32Array, cols: int, rows: int, dh: float) -> PackedByteArray:
+	return _c.CmSolid(wet, block, elev, cols, rows, dh)
+
+func cm_field(solid: PackedByteArray, cols: int, rows: int, src: int) -> PackedInt32Array:
+	return _c.CmField(solid, cols, rows, src)
+
 ## Проходимая полуширина брода (кромки — вода, ТЗ 22.11.2026, Б1)
 func set_ford_walk(walk_half: float) -> void:
 	_c.SetFordWalk(walk_half)
@@ -343,6 +384,19 @@ func set_river_shape2(meander2: float, k2: float) -> void:
 
 func set_sep_radius(i: int, r: float) -> void:
 	_c.SetSepRadius(i, r)
+
+## Тяжёлая строка: опушка леса для неё — лес (ТЗ 18.12.2026)
+func set_forest_heavy(i: int, on: bool) -> void:
+	_c.SetForestHeavy(i, on)
+
+func set_forest_edge_open(on: bool) -> void:
+	_c.SetForestEdgeOpen(on)
+
+func forest_edge_cells() -> int:
+	return int(_c.ForestEdgeCells)
+
+func forest_edge_at(x: float, z: float) -> bool:
+	return bool(_c.ForestEdgeAt(x, z))
 
 ## Дистанция «туша к туше» (ТЗ 20.11.2026, п. 6): 0 — нет
 func set_giant_gap(i: int, r: float) -> void:
@@ -425,6 +479,10 @@ func batch_combat(delta: float, attacking_state: int, pull_up_speed: float,
 ## Строка цели атаки (пишется по событию из Unit.set_attack_target)
 func set_target(i: int, t: int) -> void:
 	_c.SetTarget(i, t)
+func set_target_has(i: int, t: int, has: bool) -> void:
+	_c.SetTargetHas(i, t, has)
+func squad_any_target(sid: int) -> int:
+	return _c.SquadAnyTarget(sid)
 
 ## ── ДРЁМА ПЕРЕЗАРЯДКИ В ЯДРЕ (этап C, сент. 2026) ──────────────────────────
 ## Пока строка под F_ATK_SNOOZE, таймер удара и стражу цели ведёт TickSnooze по
@@ -519,6 +577,13 @@ func fog_refresh_rows(faction: int, vis_mult: float, vis_min: float,
 func fog_refresh_rows_packed(faction: int, vis_mult: float, vis_min: float,
 		src_cell: float, pad: float, extra: PackedFloat32Array) -> int:
 	return _c.FogRefreshRowsPacked(faction, vis_mult, vis_min, src_cell, pad, extra)
+## Спящие по картинке чужие строки на освещённом месте (см. ArmyCore.FogSleepLitRows)
+func fog_sleep_lit_rows(player_fac: int) -> PackedInt32Array:
+	return _c.FogSleepLitRows(player_fac)
+func sleep_mark(i: int, hidden: bool) -> void:
+	_c.SleepMark(i, hidden)
+func sleep_wake_rows(vx: float, vz: float, vr2: float, player_fac: int, fog_on: bool, near_cap: int) -> PackedInt32Array:
+	return _c.SleepWakeRows(vx, vz, vr2, player_fac, fog_on, near_cap)
 func fog_lit() -> PackedByteArray:
 	return _c.FogLit()
 func fog_seen() -> PackedByteArray:
@@ -552,6 +617,13 @@ func forest_pockets() -> int:
 
 func rear_press_arm(i: int, tx: float, tz: float, speed: float, stop: float) -> void:
 	_c.RearPressArm(i, tx, tz, speed, stop)
+
+func rear_press_arm_batch(rows: PackedInt32Array, data: PackedFloat32Array) -> void:
+	_c.RearPressArmBatch(rows, data)
+
+## Модель в отряде-цели: строка или -1 (crowd > 0 — со штрафом за атакующих)
+func squad_pick(sid: int, x: float, z: float, crowd: float) -> int:
+	return _c.SquadPick(sid, x, z, crowd)
 
 func rear_press_clear(i: int) -> void:
 	_c.RearPressClear(i)
@@ -799,6 +871,10 @@ func tick_listed() -> int:
 	return int(_c.TickListed)
 
 ## Полутакт решений боя (этап 4): признак строки и счётчик пропущенных
+## Род со своими часами молчит до конца дрёмы перезарядки (ArmyCore.TickRows)
+func own_quiet_set(i: int, on: bool) -> void:
+	_c.OwnQuietSet(i, on)
+
 func atk_half_set(i: int, on: bool) -> void:
 	_c.AtkHalfSet(i, on)
 

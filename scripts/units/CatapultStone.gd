@@ -197,9 +197,11 @@ func _land() -> void:
 			victims += 1
 	# ── ПО ПОСТРОЙКАМ: назначенная цель или любая чужая, задетая ударом ─────
 	var bld_hits: int = 0
+	var hit_b: Building = null
 	var tb = target_bld
 	if tb != null and is_instance_valid(tb) and tb is Building and not (tb as Building).is_dead() \
 			and _touches(tb as Building, impact):
+		hit_b = tb as Building
 		(tb as Building).take_damage(dmg * bld_mult, atk)
 		bld_hits += 1
 	elif is_inside_tree():
@@ -212,6 +214,7 @@ func _land() -> void:
 						or int(b.faction) == Constants.FACTION_NEUTRAL:
 					continue
 				if _touches(b, impact):
+					hit_b = b
 					b.take_damage(dmg * bld_mult, atk)
 					bld_hits += 1
 					break
@@ -235,8 +238,8 @@ func _land() -> void:
 			fx.puff(DUST_SHEET, p, DUST_SIZE * (1.0 if i == 0 else 0.7), DUST_LIFE,
 				Vector3(off.x * 0.3, 0.6, off.z * 0.3), 0.9)
 	var par: Node = get_parent()
-	if par != null and _OptStone.catapult_stone_fx:
-		_spawn_impact_fx(par, impact)
+	if par != null:
+		_spawn_impact_fx(par, impact, hit_b)
 	if par != null:
 		par.remove_child(self)
 	queue_free()
@@ -292,7 +295,70 @@ static func _impact_lift() -> float:
 static var impacts_shown: int = 0
 static var stuck_total: int = 0
 
-func _spawn_impact_fx(par: Node, impact: Vector3) -> void:
+## ── КАМЕНЬ, ПОПАВШИЙ В ПОСТРОЙКУ, В НЕЙ НЕ ОСТАЁТСЯ (ТЗ 19.12.2026, ручка
+## stone_hit_clean) ── Ядро, легшее в основание башни, оставляло «камень в
+## земле» прямо под её рисунком: десяток залпов — и куча камней висит поверх
+## вышки с чужой глубиной. Теперь попадание в постройку даёт только раскол;
+## часть камней (REBOUND_CHANCE) отлетает и ложится ВОКРУГ основания — за
+## кромкой рисунка, не в воде и не в другом доме; легшие ЗА постройкой
+## (дальше от зрителя) мельче — до REBOUND_FAR_SCALE
+const REBOUND_CHANCE := 0.45
+const REBOUND_MIN := 0.5
+const REBOUND_MAX := 2.0
+const REBOUND_FAR_SCALE := 0.7
+const REBOUND_FAR_M := 3.0
+static var _fx_rng: RandomNumberGenerator = null
+## Стендам: камней погашено попаданием, отлетело к основанию, последний масштаб
+static var hits_cleaned: int = 0
+static var rebounds_total: int = 0
+static var last_stuck_scale: float = 1.0
+static var last_stuck_pos: Vector3 = Vector3.INF
+
+## Куда ложится камень после удара: [точка, масштаб]; точка INF — камня нет
+func _stuck_place(impact: Vector3, hit_b: Building) -> Array:
+	if not _OptStone.stone_hit_clean:
+		return [impact, 1.0]
+	var inside: bool = GameManager.in_building(impact.x, impact.z)
+	if hit_b != null and is_instance_valid(hit_b):
+		var c: Vector3 = hit_b.ring_center()
+		var rr: float = hit_b.ring_radius()
+		var dc: float = Vector2(impact.x - c.x, impact.z - c.z).length()
+		if dc < rr + REBOUND_MIN or hit_b.arrow_hits(impact):
+			inside = true
+	if not inside:
+		return [impact, _depth_scale(impact, hit_b)]
+	hits_cleaned += 1
+	if hit_b == null or not is_instance_valid(hit_b):
+		return [Vector3.INF, 1.0]
+	if _fx_rng == null:
+		_fx_rng = RandomNumberGenerator.new()
+		_fx_rng.seed = 190126
+	if _fx_rng.randf() > REBOUND_CHANCE:
+		return [Vector3.INF, 1.0]
+	var c2: Vector3 = hit_b.ring_center()
+	for _try in range(4):
+		var a: float = _fx_rng.randf() * TAU
+		var r: float = hit_b.ring_radius() + _fx_rng.randf_range(REBOUND_MIN, REBOUND_MAX)
+		var p := Vector3(c2.x + cos(a) * r, 0.0, c2.z + sin(a) * r)
+		if GameManager.is_water(p.x, p.z) or GameManager.in_building(p.x, p.z):
+			continue
+		rebounds_total += 1
+		return [p, _depth_scale(p, hit_b)]
+	return [Vector3.INF, 1.0]
+
+## Камень за постройкой (дальше от зрителя) мельче: «перспектива» кучи
+func _depth_scale(p: Vector3, hit_b: Building) -> float:
+	if hit_b == null or not is_instance_valid(hit_b) or not GameManager.camera_axes_valid():
+		return 1.0
+	var f: Vector3 = GameManager.camera_forward()
+	f.y = 0.0
+	if f.length_squared() < 1e-6:
+		return 1.0
+	var c: Vector3 = hit_b.ring_center()
+	var d: float = (p - c).dot(f.normalized())
+	return lerpf(1.0, REBOUND_FAR_SCALE, clampf(d / REBOUND_FAR_M, 0.0, 1.0))
+
+func _spawn_impact_fx(par: Node, impact: Vector3, hit_b: Building = null) -> void:
 	if _impact_tex == null and ResourceLoader.exists(_GSStone.CATAPULT_IMPACT_SHEET):
 		_impact_tex = load(_GSStone.CATAPULT_IMPACT_SHEET) as Texture2D
 	if _idle_tex == null and ResourceLoader.exists(_GSStone.CATAPULT_STONE_IDLE):
@@ -330,7 +396,9 @@ func _spawn_impact_fx(par: Node, impact: Vector3) -> void:
 			tw.tween_property(fx, "frame", IMPACT_FRAMES - 1, IMPACT_SEC)
 		tw.tween_callback(fx.queue_free)
 		impacts_shown += 1
-	if _idle_tex != null:
+	var place: Array = _stuck_place(impact, hit_b)
+	var sp: Vector3 = place[0]
+	if _idle_tex != null and sp.is_finite():
 		var st := Sprite3D.new()
 		st.texture = _idle_tex
 		var h: float = float(_idle_tex.get_height())
@@ -352,7 +420,10 @@ func _spawn_impact_fx(par: Node, impact: Vector3) -> void:
 		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		st.add_to_group("catapult_debris")
 		par.add_child(st)
-		st.global_position = Vector3(impact.x, gy, impact.z)
+		st.global_position = Vector3(sp.x, GameManager.get_terrain_height(sp.x, sp.z), sp.z)
+		st.scale = Vector3.ONE * float(place[1])
+		last_stuck_scale = float(place[1])
+		last_stuck_pos = sp
 		st.visible = false
 		var tw2 := st.create_tween()
 		# Появляется, когда раскол отыграл первые кадры

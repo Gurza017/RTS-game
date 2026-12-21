@@ -230,14 +230,6 @@ func lit_fraction() -> float:
 			n += 1
 	return float(n) / float(_lit.size())
 
-func seen_fraction() -> float:
-	if _seen.is_empty():
-		return 0.0
-	var n := 0
-	for i in range(_seen.size()):
-		if _seen[i] != 0:
-			n += 1
-	return float(n) / float(_seen.size())
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ПЕРЕСЧЁТ
@@ -369,7 +361,15 @@ func _apply_enemy_building_visibility() -> void:
 	# «разведано» вокруг них, Main.GOLD_MINE_REVEAL_ENABLED). Правило то же,
 	# что у чужих построек: не разведано — невидим, разведано — силуэт под
 	# дымкой; свой (захваченный) рудник уезжает в player_buildings и виден
-	for group in ["enemy_buildings", "goblin_buildings", "neutral_buildings", "construction_sites"]:
+	# Общий туман команды (ТЗ 05.12.2026): прячутся постройки всех сторон, кроме
+	# своей и союзных; без сторон слотов список прежний
+	var groups: Array = ["enemy_buildings", "goblin_buildings", "neutral_buildings", "construction_sites"]
+	if Unit.fog_mask != 1 or not Constants.extra_sides.is_empty():
+		groups = ["neutral_buildings", "construction_sites"]
+		for f in Constants.battle_factions():
+			if not GameManager.fog_ours(int(f)):
+				groups.append(Constants.building_group(int(f)))
+	for group in groups:
 		for b in GameManager.nodes_in_group_cached(String(group)):
 			# Живость — на СЫРОЙ ссылке, до приведения (правило 5): снесённое
 			# здание в кэше группы уже освобождено, и `as Node3D` бросал
@@ -381,10 +381,23 @@ func _apply_enemy_building_visibility() -> void:
 				continue
 			# Свои стройплощадки прятать не от кого: группа construction_sites
 			# общая на обе стороны
-			if int(bl.get("faction")) == Constants.FACTION_PLAYER:
+			if GameManager.fog_ours(int(bl.get("faction"))):
+				bl.set_fog_hidden(false)
 				continue
 			var gp := bl.global_position
 			bl.set_fog_hidden(not is_seen(gp.x, gp.z))
+	# СОЮЗНЫЕ ПОСТРОЙКИ ВИДНЫ ВСЕГДА (ТЗ 15.12.2026, п. 1): спрятанная при
+	# рождении (союз объявлен позже, загрузка сейва) возвращается на карту —
+	# иначе в общий обход её группа не попадает вовсе
+	for f in Constants.battle_factions():
+		var fi: int = int(f)
+		if fi == Constants.FACTION_PLAYER or not GameManager.fog_ours(fi):
+			continue
+		for b in GameManager.nodes_in_group_cached(Constants.building_group(fi)):
+			if b == null or not is_instance_valid(b):
+				continue
+			if bool(b.get("_fog_hidden")):
+				b.call("set_fog_hidden", false)
 
 ## СХЛОПЫВАНИЕ ИСТОЧНИКОВ ПО ГРУБОЙ СЕТКЕ. Ключ — ячейка SRC_CELL, значение —
 ## [x, z, r] с НАИБОЛЬШИМ радиусом из попавших в неё. К радиусу добавляется
@@ -396,7 +409,7 @@ func _collect_unit_sources(out: Dictionary) -> void:
 		var un := u as Unit
 		if un == null or not is_instance_valid(un) or un.is_dead():
 			continue
-		if un.faction != Constants.FACTION_PLAYER:
+		if not GameManager.fog_ours(un.faction):
 			continue
 		var gp := un.global_position
 		var r: float = un.vision_range()
@@ -404,7 +417,14 @@ func _collect_unit_sources(out: Dictionary) -> void:
 
 func _collect_building_sources(out: Dictionary) -> void:
 	var pad: float = SRC_CELL * 0.71
-	for b in GameManager.nodes_in_group_cached("player_buildings"):
+	# Постройки союзников по команде — тоже глаза (общий туман, ТЗ 05.12.2026)
+	var bgroups: Array = ["player_buildings"]
+	if Unit.fog_mask != 1:
+		bgroups = []
+		for f in Constants.battle_factions():
+			if GameManager.fog_ours(int(f)):
+				bgroups.append(Constants.building_group(int(f)))
+	for b in _cat_groups(bgroups):
 		# Живость — на СЫРОЙ ссылке, до приведения (правило 5): снесённая
 		# постройка в кэше группы уже освобождена (qa_sel2 D, руины)
 		if b == null or not is_instance_valid(b):
@@ -434,14 +454,25 @@ func _collect_building_sources(out: Dictionary) -> void:
 	# юнит раскрывает / отошёл — потемнело», а не «чужая стройка не раскрывает».
 	# Проверка добавлена (qa_fog G1)
 	for s in GameManager.nodes_in_group_cached("construction_sites"):
-		var st := s as Node3D
-		if st == null or not is_instance_valid(st):
+		if not is_instance_valid(s):
 			continue
-		if int(st.get("faction")) != Constants.FACTION_PLAYER:
+		var st := s as Node3D
+		if st == null:
+			continue
+		if not GameManager.fog_ours(int(st.get("faction"))):
 			continue
 		var gp2 := st.global_position
 		var vr2: float = _UCfg.STOREHOUSE_VISION if String(st.get("target_id")) == "storehouse" 			else _UCfg.BUILDING_VISION
 		_add_source(out, gp2.x, gp2.z, vr2 + pad)
+
+## Узлы нескольких групп подряд (кэш групп — только читать)
+func _cat_groups(groups: Array) -> Array:
+	if groups.size() == 1:
+		return GameManager.nodes_in_group_cached(String(groups[0]))
+	var out: Array = []
+	for g in groups:
+		out.append_array(GameManager.nodes_in_group_cached(String(g)))
+	return out
 
 func _add_source(out: Dictionary, x: float, z: float, r: float) -> void:
 	var kx: int = int(floor(x / SRC_CELL))

@@ -2,6 +2,7 @@ extends Building
 class_name Smithy
 
 const _UCfg := preload("res://scripts/unit_stats_config.gd")
+const _UpNotify := preload("res://scripts/fx/UpgradeNotify.gd")
 
 ## Слоты улучшений живут в unit_stats_config.gd (UPGRADE_SLOTS) — добавляйте
 ## новые там. Здесь оставлен алиас: HUD и старый код обращаются к Smithy.UPGRADES.
@@ -66,6 +67,10 @@ func _build_visual() -> void:
 ## (GameManager.can_research отсекает и купленное, и уже стоящее в очереди —
 ## пометку «в работе» ставит start_research в момент постановки).
 func research(upgrade_id: String) -> bool:
+	# Сетевой клиент: кузницу ведёт хост (perf_config.net_cmds)
+	if GameManager.net_cmd("research", {"b": self, "id": upgrade_id}):
+		_click_sfx()
+		return true
 	if not research_id.is_empty() and research_queue.size() >= QUEUE_MAX:
 		return false
 	var t: float = GameManager.start_research(faction, upgrade_id)
@@ -95,6 +100,8 @@ func _click_sfx() -> void:
 ## сразу уступает место следующему из очереди.
 ## false — такого заказа в кузнице нет.
 func cancel_research(upgrade_id: String) -> bool:
+	if GameManager.net_cmd("unresearch", {"b": self, "id": upgrade_id}):
+		return true
 	if upgrade_id == research_id:
 		if not GameManager.cancel_research(faction, upgrade_id):
 			return false
@@ -192,4 +199,6 @@ func _process(delta: float) -> void:
 	research_timer = 0.0
 	research_time  = 0.0
 	GameManager.finish_research(faction, done_id)
+	# Оповещение «исследование готово» (ТЗ 07.12.2026, ручка upg_done_snd)
+	_UpNotify.done(faction, "smithy")
 	_start_next()

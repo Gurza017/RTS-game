@@ -32,6 +32,8 @@ extends RefCounted
 const _UCfgR := preload("res://scripts/unit_stats_config.gd")
 const _BBUtilR := preload("res://scripts/BillboardUtil.gd")
 const _OptR := preload("res://scripts/perf_config.gd")
+const _TTechR := preload("res://scripts/defense/TowerTech.gd")
+const _GSR := preload("res://scripts/game_settings.gd")
 
 enum { LAYOUT_RING = 0, LAYOUT_GRID = 1, LAYOUT_KEEP = 2 }
 
@@ -239,8 +241,382 @@ func _ring_spot(idx: int, total: int) -> Vector3:
 	var a: float = TAU * (float(idx - 1) + 0.5) / float(on_ring)
 	return Vector3(cos(a) * r, sin(a) * r * RING_SQUASH, -sin(a) * r * RING_DEPTH_FRAC)
 
+# ── НАСТИЛ НОВОГО РИСУНКА (ТЗ 18.12.2026: «всё стоит криво») ────────────────
+# Прежняя раскладка знала одно число — высоту ног переднего ряда — и уводила
+# ряды назад: на новых рисунках задние ряды вставали на зубцы и выше них, а у
+# 1-й ступени высота настила не была задана вовсе (бралась от старого рисунка).
+# Теперь у каждой ступени рисунка свой настил (game_settings.EVO_DECK, зоны в
+# px кадра), и места раскладываются ВНУТРИ него: ряды между ближней и дальней
+# кромкой, колонки по хорде овала. Раскладка пересчитывается по подписи
+# (рисунок, размер квада, cap) — смена ступени старых смещений не оставляет
+## Отступ ног от кромок настила, px кадра: ближней, дальней, боковой
+const DECK_FRONT_PAD := 5.0
+const DECK_BACK_PAD := 3.0
+const DECK_SIDE_PAD := 8.0
+## Шаг рядов по настилу, м (колонок — GRID_DX); тесно — оба шага сжимаются
+const DECK_ROW_M := 0.42
+const DECK_OVAL_FRONT := 0.55
+var _deck_sig: String = ""
+var _deck_feet: PackedVector3Array = PackedVector3Array()
+var _deck_depth: PackedFloat32Array = PackedFloat32Array()
+var _deck_mid: Vector3 = Vector3.ZERO
+var _deck_half: float = 0.0
+
+func _quad_size() -> Vector2:
+	var spr := host.get_node_or_null("BuildingSprite") as MeshInstance3D
+	if spr != null and spr.mesh is QuadMesh:
+		return (spr.mesh as QuadMesh).size
+	return Vector2.ZERO
+
+## Есть ли у показанного рисунка настил из таблицы (раскладка по нему)
+func has_deck() -> bool:
+	return not _deck().is_empty()
+
+## Середина главной зоны настила (локальная точка ног) и её полуширина, м
+func deck_mid_local() -> Vector3:
+	_deck()
+	return _deck_mid
+
+func deck_half_w() -> float:
+	_deck()
+	return _deck_half
+
+## Глубина места от ближней кромки своей зоны, м (≤ 0; для порядка отрисовки)
+func slot_depth(idx: int) -> float:
+	var dk: PackedVector3Array = _deck()
+	if idx >= 0 and idx < dk.size():
+		return _deck_depth[idx]
+	return spot(idx, cap).z
+
+func _deck() -> PackedVector3Array:
+	if host == null or not _OptR.roof_deck_fit or not host.has_method("evo_art_key"):
+		return PackedVector3Array()
+	var shown: String = String(host.get("_evo_shown"))
+	if shown.is_empty():
+		return PackedVector3Array()
+	var q: Vector2 = _quad_size()
+	var sig: String = "%s|%.3f|%.3f|%d|%.3f|%d" % [shown, q.x, q.y, cap, float(host._draw_z), _nominal_men() if _OptR.roof_seat_rows else 0]
+	if sig == _deck_sig:
+		return _deck_feet
+	_deck_sig = sig
+	_deck_feet = PackedVector3Array()
+	_deck_depth = PackedFloat32Array()
+	var deck: Array = _GSR.evo_deck(String(host.call("evo_art_key")), int(host.call("evo_art_level")))
+	if deck.size() < 3 or q.x <= 0.0 or q.y <= 0.0:
+		return _deck_feet
+	var w_px: float = float(deck[0])
+	var h_px: float = float(deck[1])
+	var mx: float = q.x / w_px                              # м на px вбок
+	var my: float = q.y * _BBUtilR.V_STRETCH / h_px         # м на px вверх (с растяжением)
+	var zones: Array = deck.slice(2)
+	var z_local: float = 0.08 + float(host._draw_z)
+	if _OptR.roof_seat_rows:
+		# ── РОВНЫЕ РЯДЫ И КОЛЬЦО (ТЗ 19.12.2026) ──
+		var n_all: int = _nominal_men()
+		var split: PackedInt32Array = _zone_split(zones, n_all)
+		if _fill_top():
+			var fs: PackedInt32Array = _fill_split()
+			if fs.size() == zones.size():
+				split = fs
+		var lists: Array = []
+		for zi in range(zones.size()):
+			var zz: Array = zones[zi]
+			if int(zz[4]) == 1:
+				lists.append(_oval_ring(zz, split[zi]))
+			else:
+				lists.append(_rect_rows(zz, split[zi], GRID_DX / mx, DECK_ROW_M / my))
+		# Главная зона заполняется первой, затем боковые по очереди (центр → бока)
+		var order: Array = []
+		for p0 in (lists[0] as Array):
+			order.append([0, p0])
+		var more := true
+		var k2 := 0
+		while more:
+			more = false
+			for zi in range(1, lists.size()):
+				if k2 < (lists[zi] as Array).size():
+					order.append([zi, (lists[zi] as Array)[k2]])
+					more = true
+			k2 += 1
+		for e in order:
+			if _deck_feet.size() >= cap:
+				break
+			var pz: Vector2 = e[1]
+			var zn: Array = zones[int(e[0])]
+			_deck_feet.append(Vector3(mx * (pz.x - w_px * 0.5), frac_to_y(1.0 - pz.y / h_px, q.y), z_local))
+			_deck_depth.append(-maxf(float(zn[1]) + float(zn[3]) - pz.y, 0.0) * my)
+	else:
+		_deck_fill_old(zones, mx, my, w_px, h_px, q, z_local)
+	var z0: Array = zones[0]
+	_deck_mid = Vector3(mx * (float(z0[0]) - w_px * 0.5), frac_to_y(1.0 - float(z0[1]) / h_px, q.y), z_local)
+	_deck_half = float(z0[2]) * mx
+	return _deck_feet
+
+## Прежнее заполнение (roof_seat_rows = false): «ромбом» от середины ближней
+## кромки — неполный задний ряд давал одиночку позади строя
+func _deck_fill_old(zones: Array, mx: float, my: float, w_px: float, h_px: float, q: Vector2, z_local: float) -> void:
+	# Шаг сжимается, пока мест на всех зонах не хватит на cap
+	var k: float = 1.0
+	var per_zone: Array = []
+	for _try in range(16):
+		per_zone = []
+		var total: int = 0
+		for z in zones:
+			var seats: Array = _zone_seats(z as Array, GRID_DX * k / mx, DECK_ROW_M * k / my)
+			per_zone.append(seats)
+			total += seats.size()
+		if total >= cap:
+			break
+		k *= 0.9
+	# Зоны заполняются вровень: у кого доля занятых мест меньше, тот и берёт
+	var taken: PackedInt32Array = PackedInt32Array()
+	taken.resize(per_zone.size())
+	for _i in range(cap):
+		var best: int = -1
+		var best_share: float = 2.0
+		for zi in range(per_zone.size()):
+			var n: int = (per_zone[zi] as Array).size()
+			if taken[zi] >= n:
+				continue
+			var share: float = float(taken[zi]) / float(n)
+			if share < best_share - 0.0001:
+				best_share = share
+				best = zi
+		if best < 0:
+			break
+		var p: Vector2 = (per_zone[best] as Array)[taken[best]]
+		taken[best] += 1
+		var zone: Array = zones[best]
+		_deck_feet.append(Vector3(mx * (p.x - w_px * 0.5), frac_to_y(1.0 - p.y / h_px, q.y), z_local))
+		_deck_depth.append(-maxf(float(zone[1]) + float(zone[3]) - p.y, 0.0) * my)
+
+## ── РОВНЫЕ РЯДЫ И КОЛЬЦО (ТЗ 19.12.2026, ручка roof_seat_rows) ──────────────
+## Жалобы по билду 18.12: у бараков 16-й стрелок одиночкой позади трёх рядов,
+## у крепости рваные ряды и пустоты, на башнях пропало кольцо. Причина одна:
+## места выбирались «ромбом» из сетки с запасом, и неполный ряд доставался
+## заднему краю. Теперь раскладка считается ОТ ЧИСЛА СТРЕЛКОВ СТУПЕНИ:
+##   • прямоугольный настил — полные ряды, шаг растянут по доскам (пустот по
+##     краям нет); неполным может быть только последний ряд, он по центру;
+##   • круглый настил (башня, полубашни крепости) — один в центре, остальные
+##     кольцом по овалу досок;
+##   • крепость: сначала центр, затем полубашни поровну (центр → бока).
+## Места идут от ближнего ряда и от середины: потери редеют с краёв и сзади
+const RECT_STRETCH := 1.6
+const RECT_STRETCH_Y := 1.3
+const RING_AX := 0.74
+const RING_AY := 0.60
+const RING_FRONT := 0.10
+const RING_TWO_FROM := 13
+
+## Сколько стрелков положено крыше на её ступени (по нему считается раскладка:
+## потери и восстановление мест не перетасовывают)
+func _nominal_men() -> int:
+	var n: int = cap
+	if _fill_top():
+		var fc: int = deck_capacity()
+		if fc > 0:
+			return clampi(fc, 1, cap)
+	if host != null and host.has_method("roof_owned") and bool(host.call("roof_owned")):
+		var sq: int = int(host.call("roof_want"))
+		if sq > 0:
+			n = sq * _TTechR.roof_men(String(host.building_id))
+	return clampi(n, 1, cap)
+
+## ── ВЕРХНЯЯ СТУПЕНЬ: НАСТИЛ ЗАНЯТ ЦЕЛИКОМ (ТЗ 19.12.2026, roof_fill_top) ──────
+## Рисунок 3-й ступени крупнее, а людей на нём стояло столько же, сколько на
+## 2-й: по краям и спереди оставались голые доски. На верхней ступени крепости
+## и бараков прямоугольный настил занят по строевой сетке (шаг вбок GRID_DX,
+## вглубь DECK_ROW_M × RECT_STRETCH_Y) полными рядами; полубашни — прежнее
+## кольцо. Число людей отряда крыши выводит из этого хозяин (roof_squad_men)
+func _fill_top() -> bool:
+	return _OptR.roof_fill_top and _OptR.roof_seat_rows and host != null \
+		and host.has_method("roof_fill_top") and bool(host.call("roof_fill_top"))
+
+## Мест по зонам при полном настиле; пусто — настила у рисунка нет
+func _fill_split() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if host == null or not host.has_method("evo_art_key"):
+		return out
+	var deck: Array = _GSR.evo_deck(String(host.call("evo_art_key")), int(host.call("evo_art_level")))
+	var q: Vector2 = _quad_size()
+	if deck.size() < 3 or q.x <= 0.0 or q.y <= 0.0:
+		return out
+	var mx: float = q.x / float(deck[0])
+	var my: float = q.y * _BBUtilR.V_STRETCH / float(deck[1])
+	var zones: Array = deck.slice(2)
+	var sq: int = maxi(int(host.call("roof_want")), 1)
+	var base: PackedInt32Array = _zone_split(zones, sq * _TTechR.roof_men(String(host.building_id)))
+	out.resize(zones.size())
+	for zi in range(zones.size()):
+		var zz: Array = zones[zi]
+		out[zi] = base[zi]
+		if int(zz[4]) != 1:
+			var w: float = 2.0 * (float(zz[2]) - DECK_SIDE_PAD)
+			var d: float = 2.0 * float(zz[3]) - DECK_FRONT_PAD - DECK_BACK_PAD
+			var cols: int = int(floor(w / (GRID_DX / mx) + 0.01)) + 1
+			var rows: int = int(floor(d / (DECK_ROW_M / my * RECT_STRETCH_Y) + 0.01)) + 1
+			out[zi] = maxi(base[zi], cols * rows)
+	return out
+
+## Сколько стрелков вмещает настил показанной ступени целиком
+func deck_capacity() -> int:
+	var n := 0
+	for v in _fill_split():
+		n += v
+	return n
+
+## Сколько мест отдать каждой зоне: одна зона — всё ей; крепость — центру
+## не меньше одного отряда и 60 %, остальное полубашням поровну
+func _zone_split(zones: Array, n: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(zones.size())
+	if zones.size() == 1:
+		out[0] = n
+		return out
+	var one: int = _TTechR.roof_men(String(host.building_id))
+	var sides: int = zones.size() - 1
+	var centre: int = mini(n, maxi(one, int(round(float(n) * 0.6))))
+	var rest: int = n - centre
+	centre += rest % sides
+	out[0] = centre
+	for zi in range(1, zones.size()):
+		out[zi] = rest / sides
+	return out
+
+## Прямоугольный настил: n мест полными рядами, px кадра. Число рядов — то, при
+## котором шаги вбок и вглубь ближе всего к строевым (GRID_DX : DECK_ROW_M)
+func _rect_rows(zone: Array, n: int, dx_px: float, dy_px: float) -> Array:
+	var out: Array = []
+	if n <= 0:
+		return out
+	var cx: float = float(zone[0])
+	var w: float = 2.0 * (float(zone[2]) - DECK_SIDE_PAD)
+	var y_front: float = float(zone[1]) + float(zone[3]) - DECK_FRONT_PAD
+	var d: float = maxf(y_front - (float(zone[1]) - float(zone[3]) + DECK_BACK_PAD), 1.0)
+	var best_r: int = 1
+	var best_s: float = INF
+	for r in range(1, 7):
+		var c: int = int(ceil(float(n) / float(r)))
+		if c < 1 or (r > 1 and c < 2):
+			continue
+		var sx: float = w / float(maxi(c - 1, 1)) / dx_px
+		var sy: float = (d / float(r - 1) / dy_px) if r > 1 else 1.0
+		# Тесно (шаг меньше строевого) хуже, чем просторно; неполный ряд — штраф
+		var score: float = absf(log(sx / sy)) + maxf(0.0, -log(minf(sx, sy))) * 2.0
+		if n % r != 0:
+			score += 0.35
+		if score < best_s:
+			best_s = score
+			best_r = r
+	var rows: int = best_r
+	var cols: int = int(ceil(float(n) / float(rows)))
+	var step_x: float = minf(w / float(maxi(cols - 1, 1)), dx_px * RECT_STRETCH)
+	var step_y: float = minf(d / float(maxi(rows - 1, 1)), dy_px * RECT_STRETCH_Y) if rows > 1 else 0.0
+	# Ряды ближе к парапету, чем к дальней стене: фигура выше досок, и задний ряд
+	# по самой кромке на глаз стоит на зубцах
+	var y0: float = y_front - (d - step_y * float(rows - 1)) * 0.1
+	var left: int = n
+	for r in range(rows):
+		var in_row: int = mini(cols, left)
+		left -= in_row
+		var py: float = y0 - float(r) * step_y
+		# От середины ряда к краям: 0, +1, −1, +2, −2 …
+		var xs: Array = []
+		for c in range(in_row):
+			xs.append(cx + (float(c) - float(in_row - 1) * 0.5) * step_x)
+		xs.sort_custom(func(a: float, b: float) -> bool:
+			var da: float = absf(a - cx)
+			var db: float = absf(b - cx)
+			return da < db if not is_equal_approx(da, db) else a < b)
+		for x in xs:
+			out.append(Vector2(float(x), py))
+	return out
+
+## Круглый настил: один в центре, остальные кольцом по овалу досок (от 13 —
+## два кольца). Центр кольца чуть сдвинут к ближней кромке: фигура выше досок
+func _oval_ring(zone: Array, n: int) -> Array:
+	var out: Array = []
+	if n <= 0:
+		return out
+	var cx: float = float(zone[0])
+	var cy: float = float(zone[1]) + float(zone[3]) * RING_FRONT
+	var ax: float = maxf(float(zone[2]) - DECK_SIDE_PAD, 1.0) * RING_AX
+	var ay: float = float(zone[3]) * RING_AY
+	out.append(Vector2(cx, cy))
+	var rest: int = n - 1
+	if rest <= 0:
+		return out
+	var inner: int = 0
+	if n >= RING_TWO_FROM:
+		inner = int(round(float(rest) * 0.36))
+	var outer: int = rest - inner
+	for ring in range(2):
+		var cnt: int = inner if ring == 0 else outer
+		var k: float = 0.52 if (ring == 0 and inner > 0) else 1.0
+		if ring == 0 and inner == 0:
+			continue
+		# По кругу от ближней точки овала; внутреннее кольцо — со сдвигом на полшага
+		var ph: float = 0.5 if ring == 0 else 0.0
+		for i in range(cnt):
+			var a: float = PI * 0.5 + TAU * (float(i) + ph) / float(cnt)
+			out.append(Vector2(cx + cos(a) * ax * k, cy + sin(a) * ay * k))
+	return out
+
+## Высота точки рисунка над низом квада, м: f — доля высоты кадра от низа.
+## Шейдер постройки тянет квад от нижней кромки в V_STRETCH раз, рисунок по
+## нему ложится линейно
+static func frac_to_y(f: float, quad_h: float) -> float:
+	return quad_h * _BBUtilR.V_STRETCH * f
+
+## Поле под ступнями спрайта стрелка, м. Квад стрелка тоже растянут шейдером
+## от нижней кромки: ступни на рисунке выше низа квада в V_STRETCH раз. На
+## настиле нового рисунка это учтено (иначе ноги висят на 0.23 м выше досок);
+## прежняя раскладка подобрана на глаз без поправки и не тронута
+func foot_pad_m() -> float:
+	return SPRITE_SIZE_M * FOOT_PAD * (_BBUtilR.V_STRETCH if has_deck() else 1.0)
+
+## Места одной зоны, px кадра, от середины к краям (малый гарнизон стоит кучно
+## в центре, а не в углу)
+func _zone_seats(zone: Array, dx_px: float, dy_px: float) -> Array:
+	var cx: float = float(zone[0])
+	var cy: float = float(zone[1])
+	var rx: float = float(zone[2])
+	var ry: float = float(zone[3])
+	var oval: bool = int(zone[4]) == 1
+	# Ряды идут ОТ БЛИЖНЕЙ кромки назад: фигура выше настила вдвое, и ряды по
+	# середине досок на глаз стоят «у дальней стены». У овала ближняя кромка —
+	# не вершина (там хорда нулевая), а линия на DECK_OVAL_FRONT полуоси
+	var y_front: float = (cy + ry * DECK_OVAL_FRONT) if oval else (cy + ry - DECK_FRONT_PAD)
+	var y_back: float = cy - ry + DECK_BACK_PAD
+	var rows: int = maxi(int(floor((y_front - y_back) / maxf(dy_px, 0.5))) + 1, 1)
+	var y0: float = y_front
+	var out: Array = []
+	for r in range(rows):
+		var py: float = y0 - float(r) * dy_px
+		var half: float = rx
+		if oval:
+			var t: float = clampf((py - cy) / maxf(ry, 1.0), -1.0, 1.0)
+			half = rx * sqrt(maxf(1.0 - t * t, 0.0))
+		half -= DECK_SIDE_PAD
+		if half < 0.0:
+			continue
+		var cols: int = int(floor(2.0 * half / maxf(dx_px, 0.5))) + 1
+		for c in range(cols):
+			out.append(Vector2(cx + (float(c) - float(cols - 1) * 0.5) * dx_px, py))
+	# Первыми — ближние ряды и середина: малый гарнизон стоит кучно у парапета
+	out.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		var da: float = absf(a.x - cx) / maxf(rx, 1.0) + (y_front - a.y) / maxf(ry, 1.0)
+		var db: float = absf(b.x - cx) / maxf(rx, 1.0) + (y_front - b.y) / maxf(ry, 1.0)
+		if not is_equal_approx(da, db):
+			return da < db
+		return a.x < b.x if not is_equal_approx(a.x, b.x) else a.y > b.y)
+	return out
+
 ## Локальная точка ног места idx (для спрайта и для вылета стрелы)
 func slot_local(idx: int) -> Vector3:
+	var dk: PackedVector3Array = _deck()
+	if idx >= 0 and idx < dk.size():
+		return dk[idx]
 	var s: Vector3 = spot(idx, cap)
 	return Vector3(host._draw_cx + s.x, _sprite_h() * foot_frac + s.y, 0.08 + s.z + host._draw_z)
 
@@ -250,7 +626,13 @@ func fire_point(idx: int) -> Vector3:
 
 ## Середина площадки (совместимость: Tower.platform_point)
 func platform_point() -> Vector3:
-	return host.global_position + Vector3(host._draw_cx, _sprite_h() * foot_frac, host._draw_z)
+	var loc := Vector3(host._draw_cx, _sprite_h() * foot_frac, host._draw_z)
+	if has_deck():
+		loc = Vector3(_deck_mid.x, _deck_mid.y, host._draw_z)
+	# Выросшая башня (tower_grow): настил поднялся вместе с рисунком
+	if not is_equal_approx(host.scale.x, 1.0):
+		return host.to_global(loc)
+	return host.global_position + loc
 
 # ─────────────────────────────────────────────────────────────────────────────
 # СПРАЙТЫ
@@ -279,7 +661,8 @@ var _slot_sig: PackedFloat32Array = PackedFloat32Array()
 
 func _slot_locals() -> PackedVector3Array:
 	var sig := PackedFloat32Array([host._draw_cx, host._draw_z, _sprite_h(), _half_w(),
-		float(cap), float(layout), foot_frac, flank_foot_frac, host.build_size.x])
+		float(cap), float(layout), foot_frac, flank_foot_frac, host.build_size.x,
+		float(_deck().size()), _quad_size().x, _deck_mid.x, _deck_mid.y])
 	if sig != _slot_sig or _slot_cache.size() != cap:
 		_slot_sig = sig
 		_slot_cache.resize(cap)
@@ -313,6 +696,21 @@ func _sync_units(units: Array) -> void:
 		if node != null and is_instance_valid(node):
 			(node as MeshInstance3D).visible = i < want
 
+## Рисунок хозяина сменился (новый дизайн зданий, ТЗ 17.12.2026): уже
+## построенные спрайты стрелков встают на новую высоту настила
+func relayout() -> void:
+	for i in range(_sprites.size()):
+		var node = _sprites[i]
+		if node == null or not is_instance_valid(node):
+			continue
+		var feet: Vector3 = slot_local(i)
+		(node as MeshInstance3D).position = Vector3(feet.x,
+			feet.y - foot_pad_m() + SPRITE_SIZE_M * 0.5, feet.z)
+		var qm := (node as MeshInstance3D).mesh as QuadMesh
+		var smat := (qm.material as ShaderMaterial) if qm != null else null
+		if smat != null:
+			smat.set_shader_parameter("depth_push", -maxf(ROOF_SORT_LIFT + slot_depth(i) * ROOF_SORT_ROW, ROOF_SORT_MIN))
+
 func shown() -> int:
 	var n := 0
 	for a in _sprites:
@@ -344,6 +742,70 @@ static func _sentinel_tex(path: String) -> ImageTexture:
 		_frame_cache[path] = tex
 	return tex
 
+## ── ВЫСТРЕЛ ЧАСОВОГО ВИДЕН (ТЗ 09.12.2026, п. 6, ручка roof_shoot_anim) ─────
+## Часовой на крыше — неподвижный первый кадр стойки: стрелы летели, а кто
+## стреляет, видно не было. Выстрел из слота i листает у его спрайта ленту
+## Archer_Shoot (кадры квадратами по высоте листа) и возвращает стойку
+const SHOOT_FRAME_SEC := 0.06
+static var _shoot_cache: Dictionary = {}
+var _shot_t: Dictionary = {}
+var _idle_tex: Texture2D = null
+var shoot_anims: int = 0
+
+static func _shoot_frames(path: String) -> Array:
+	if _shoot_cache.has(path):
+		return _shoot_cache[path]
+	var out: Array = []
+	var sheet := load(path) as Texture2D if ResourceLoader.exists(path) else null
+	if sheet != null:
+		var img: Image = sheet.get_image()
+		if img != null:
+			var side: int = img.get_height()
+			var n: int = img.get_width() / maxi(side, 1)
+			for k in range(n):
+				out.append(ImageTexture.create_from_image(img.get_region(Rect2i(k * side, 0, side, side))))
+	_shoot_cache[path] = out
+	return out
+
+func _shoot_start(i: int) -> void:
+	if not _OptR.roof_shoot_anim or i >= _sprites.size():
+		return
+	_shot_t[i] = 0.0
+	shoot_anims += 1
+	_shoot_apply(i, 0)
+
+func _shoot_apply(i: int, frame: int) -> void:
+	var mi = _sprites[i]
+	if mi == null or not is_instance_valid(mi):
+		return
+	var mat := ((mi as MeshInstance3D).mesh as QuadMesh).material as ShaderMaterial
+	if mat == null:
+		return
+	var folder: String = GameManager.unit_sprite_folder(host.faction, "archer")
+	var frames: Array = _shoot_frames(folder + "/Archer_Shoot.png")
+	if frame < 0 or frames.is_empty() or frame >= frames.size():
+		if _idle_tex == null:
+			_idle_tex = _sentinel_tex(folder + "/Archer_Idle.png")
+		mat.set_shader_parameter("albedo_tex", _idle_tex)
+		return
+	mat.set_shader_parameter("albedo_tex", frames[frame])
+
+## Листать начатые выстрелы (зовётся в начале такта крыши)
+func _shoot_advance(delta: float) -> void:
+	if _shot_t.is_empty():
+		return
+	var folder: String = GameManager.unit_sprite_folder(host.faction, "archer")
+	var n: int = _shoot_frames(folder + "/Archer_Shoot.png").size()
+	for i in _shot_t.keys():
+		var t: float = float(_shot_t[i]) + delta
+		var f: int = int(t / SHOOT_FRAME_SEC)
+		if f >= n:
+			_shot_t.erase(i)
+			_shoot_apply(int(i), -1)
+		else:
+			_shot_t[i] = t
+			_shoot_apply(int(i), f)
+
 func _build_sprite(idx: int) -> MeshInstance3D:
 	var folder: String = GameManager.unit_sprite_folder(host.faction, "archer")
 	var path: String = folder + "/Archer_Idle.png"
@@ -360,7 +822,7 @@ func _build_sprite(idx: int) -> MeshInstance3D:
 	mi.mesh = quad
 	var feet: Vector3 = slot_local(idx)
 	# Низ квада — на поле под ступнями ниже ног, центр квада — на полстороны выше
-	mi.position = Vector3(feet.x, feet.y - SPRITE_SIZE_M * FOOT_PAD + SPRITE_SIZE_M * 0.5, feet.z)
+	mi.position = Vector3(feet.x, feet.y - foot_pad_m() + SPRITE_SIZE_M * 0.5, feet.z)
 	mi.rotation = Vector3.ZERO
 	# ── СОРТИРОВКА ПО ПОДНОЖИЮ ХОЗЯИНА (ТЗ 19.09.2026 «Y-sort тролля») ─────
 	# Своя точка на земле у спрайта лежит на высоте крыши и под камерой 45°
@@ -372,8 +834,7 @@ func _build_sprite(idx: int) -> MeshInstance3D:
 	var mat := quad.material as ShaderMaterial
 	mat.set_shader_parameter("depth_anchor_on", 1.0)
 	mat.set_shader_parameter("depth_anchor", host.global_position + Vector3(host._draw_cx, 0.0, host._draw_z))
-	var s: Vector3 = spot(idx, cap)
-	mat.set_shader_parameter("depth_push", -maxf(ROOF_SORT_LIFT + s.z * ROOF_SORT_ROW, ROOF_SORT_MIN))
+	mat.set_shader_parameter("depth_push", -maxf(ROOF_SORT_LIFT + slot_depth(idx) * ROOF_SORT_ROW, ROOF_SORT_MIN))
 	host.add_child(mi)
 	return mi
 
@@ -388,7 +849,7 @@ func _fire_range_of(units: Array) -> float:
 	var r: float = 0.0
 	for u in units:
 		r = maxf(r, (u as Unit).attack_range)
-	return r * _UCfgR.GARRISON_RANGE_MULT
+	return r * _UCfgR.GARRISON_RANGE_MULT * _TTechR.roof_range_mult(host)
 
 ## Дальность огня внутри такта: состав уже собран (roof_fast), иначе — заново
 var _tick_range: float = -1.0
@@ -408,7 +869,7 @@ func _target_alive(t, range_k: float = 1.0) -> bool:
 			return false
 	else:
 		var b := t as Building
-		if b == null or b.is_dead() or int(b.faction) == int(host.faction) \
+		if b == null or b.is_dead() or Constants.allied(int(host.faction), int(b.faction)) \
 				or int(b.faction) == Constants.FACTION_NEUTRAL:
 			return false
 		pad = b.ring_radius()
@@ -432,11 +893,11 @@ func order_fire(t: Node3D) -> bool:
 		return false
 	var tu := t as Unit
 	if tu != null:
-		if tu.is_dead() or tu.garrisoned or int(tu.faction) == int(host.faction):
+		if tu.is_dead() or tu.garrisoned or Constants.allied(int(host.faction), int(tu.faction)):
 			return false
 	else:
 		var tb := t as Building
-		if tb == null or tb.is_dead() or int(tb.faction) == int(host.faction) \
+		if tb == null or tb.is_dead() or Constants.allied(int(host.faction), int(tb.faction)) \
 				or int(tb.faction) == Constants.FACTION_NEUTRAL:
 			return false
 	_manual_target = t
@@ -475,6 +936,8 @@ func _pick_target() -> Node3D:
 		var u := cand as Unit
 		if u == null or u.is_dead():
 			continue
+		if GameManager.truce_tower_refuses(u):
+			continue
 		var q := u.global_position
 		var d2: float = Vector2(q.x - p.x, q.z - p.z).length_squared()
 		if d2 < best_d2:
@@ -499,6 +962,7 @@ func tick(delta: float) -> void:
 	_tick_body(delta, roof_units())
 
 func _tick_body(delta: float, units: Array) -> void:
+	_shoot_advance(delta)
 	if units.is_empty():
 		if not _fire_cd.is_empty():
 			_fire_cd.clear()
@@ -535,7 +999,10 @@ func _tick_body(delta: float, units: Array) -> void:
 	# Постройка: дальность меряется до края рисунка, а не до центра коробки
 	var tpad: float = Unit._pad_of(_fire_target as Node3D) if have_target else 0.0
 	var hp: Vector3 = host.global_position
-	var mult: float = _UCfgR.GARRISON_RANGE_MULT
+	var mult: float = _UCfgR.GARRISON_RANGE_MULT * _TTechR.roof_range_mult(host)
+	# Урон с крыши: бафф высоты × прибавки обороны (TowerTech; ручки выкл. — 1.0)
+	var dmg_k: float = _UCfgR.GARRISON_DAMAGE_MULT * _TTechR.roof_damage_mult(host, _fire_target as Node)
+	var fire_fx: bool = _OptR.fire_arrow_fx and _TTechR.fire_arrows(host)
 	# ОГОНЬ ВЕДУТ ТОЛЬКО ВИДИМЫЕ НА КРЫШЕ: остальные — резерв, они не стреляют
 	var n: int = mini(units.size(), cap)
 	# ── ЗАЛП С КРЫШИ (Volley Fire): готовые ждут друг друга ───────────────
@@ -604,9 +1071,13 @@ func _tick_body(delta: float, units: Array) -> void:
 		# Досягаемость выстрела (Archer._shot_reach) читает поправку на габарит
 		# цели из поля бойца — у укрытого set_attack_target не зовётся, ставим сами
 		u._target_pad = tpad
+		# Огненные стрелы (узел 3a ветки башен): выстрел уходит в слой с пламенем
+		GameManager.pj_fire = fire_fx
 		u._on_attack_fired(_fire_target,
-			(u._strike_damage() + u._upgrade_damage_bonus()) * _UCfgR.GARRISON_DAMAGE_MULT)
+			(u._strike_damage() + u._upgrade_damage_bonus()) * dmg_k)
+		GameManager.pj_fire = false
 		shots_fired += 1
+		_shoot_start(i)
 		var cd_next: float = u._effective_cooldown()
 		var volley_n: bool = _volley_of(u.squad_id, vm) if fast else (u.squad_id > 0 and GameManager.squad_volley_mode(u.squad_id))
 		if not volley_n:

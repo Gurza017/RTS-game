@@ -26,6 +26,9 @@ uniform float spin_gate : hint_range(0.0, 1.0) = 0.75;
 // Один floor и сдвиг UV на вершину — ЦП и буфер экземпляров не тронуты
 uniform int sheet_frames = 1;
 uniform float sheet_fps = 0.0;
+// Первый кадр ленты ПОЛЁТА (огненная стрела: кадр 0 — погасшая, лежит в земле;
+// летящая листает кадры sheet_first..sheet_frames-1). Ноль — вся лента, как у кости
+uniform int sheet_first = 0;
 
 varying float v_fade;
 varying float v_frame;
@@ -51,8 +54,8 @@ void vertex() {
 	vec3 y = cross(z, ax);
 	v_frame = 0.0;
 	if (sheet_frames > 1 && axl < spin_gate) {
-		float nf = float(sheet_frames);
-		v_frame = mod(floor(TIME * sheet_fps + float(INSTANCE_ID) * 1.618), nf);
+		float nf = float(sheet_frames - sheet_first);
+		v_frame = float(sheet_first) + mod(floor(TIME * sheet_fps + float(INSTANCE_ID) * 1.618), nf);
 	}
 	if (spin_turns > 0.0 && axl < spin_gate) {
 		float ang = TIME * spin_turns * 6.2831853

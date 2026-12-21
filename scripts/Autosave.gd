@@ -53,6 +53,12 @@ var _write_started_ms: int = 0
 ## Запрет (стенды, загрузка): пока true — таймер стоит
 var suspended: bool = false
 
+const CALM_TICK_MS := 9.0       # такт армии тяжелее (EMA) — ждать
+const CALM_STEP_SEC := 3.0
+const CALM_MAX_SEC := 90.0
+var calm_waited: float = 0.0
+var calm_postponed: int = 0       # счётчик для стенда/телеметрии
+
 func setup(main: Node) -> void:
 	_main = main
 	# Узел живёт на паузе (как Main), чтобы ДОПИСАТЬ начатый файл и снять
@@ -85,6 +91,18 @@ func _process(delta: float) -> void:
 	seconds_left -= delta
 	if seconds_left > 0.0:
 		return
+	# ── ТИХИЙ МИГ ДЛЯ СНИМКА (ТЗ 02.12.2026 п. 2, ручка autosave_calm) ──
+	# Пока такт армии тяжёлый (GameManager.phys_ema_ms — свалка; снимок
+	# 17-18 мс на главном потоке ложился поверх неё: партия .exe 02.12, два
+	# «тяжёлых кадра» 46-53 мс), снимок откладывается шагами CALM_STEP_SEC,
+	# но не дольше CALM_MAX_SEC: сохранение не теряется, лишь уходит из пика
+	var _pc := load("res://scripts/perf_config.gd")
+	if _pc.autosave_calm and GameManager.phys_ema_ms > CALM_TICK_MS and calm_waited < CALM_MAX_SEC:
+		seconds_left = CALM_STEP_SEC
+		calm_waited += CALM_STEP_SEC
+		calm_postponed += 1
+		return
+	calm_waited = 0.0
 	seconds_left = interval_sec()
 	trigger()
 

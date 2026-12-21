@@ -143,6 +143,69 @@ var _zone_from: Vector3 = Vector3.INF   # откуда отдан последн
 const ZONE_CHECK_SEC := 0.5
 const ZONE_SLACK := 4.0
 
+## ── ВЫЛАЗКА СТАИ (ТЗ 16.12.2026, п. 11-12, GnollAI._warband) ──────────────
+## РАЗВОРОТ «гнолл не выходит из зоны пня»: стая по приказу контроллера
+## уходит за зону — обойти дерущийся у брода/на подходе чужой отряд с фланга.
+## На вылазке зона не действует; вылазка кончается сроком или гибелью цели,
+## дальше гнолла возвращает обычная проверка зоны
+var raiding: bool = false
+var raids: int = 0
+var _raid_until: float = 0.0
+var _raid_pt: Vector3 = Vector3.INF
+var _raid_prey: Node3D = null
+const RAID_ARRIVE_M := 5.0
+const RAID_STRIKE_M := 14.0
+const RAID_RETARGET_M := 22.0
+
+func raid(prey: Node3D, flank_pt: Vector3, sec: float) -> void:
+	if prey == null or not is_instance_valid(prey) or hidden or hiding_to_lair:
+		return
+	raiding = true
+	raids += 1
+	_raid_until = Unit.game_sec + sec
+	_raid_prey = prey
+	_raid_pt = GameManager.land_target(flank_pt)
+	set_attack_target(null)
+	if _OptG.cmd_meter: _OptG.cmd_src = "gnoll_raid"
+	command_move(_raid_pt)
+	if _OptG.cmd_meter: _OptG.cmd_src = ""
+
+func _raid_end() -> void:
+	raiding = false
+	hunting = false
+	_raid_prey = null
+	_raid_pt = Vector3.INF
+
+## true — приказ вылазки отдан, остальная логика такта пропускается
+func _tick_raid() -> bool:
+	if not raiding:
+		return false
+	if Unit.game_sec > _raid_until:
+		_raid_end()
+		return false
+	if attack_target != null and is_instance_valid(attack_target):
+		return false                  # дерётся: кайт и бросок — своим чередом
+	var prey_ok: bool = _raid_prey != null and is_instance_valid(_raid_prey) \
+		and not (_raid_prey is Unit and (_raid_prey as Unit).is_dead())
+	if not prey_ok:
+		_raid_prey = _nearest_foe_at(global_position, RAID_RETARGET_M)
+		if _raid_prey == null:
+			_raid_end()
+			return false
+	var pp: Vector3 = _raid_prey.global_position
+	var near_prey: bool = Vector2(pp.x - global_position.x, pp.z - global_position.z).length() <= RAID_STRIKE_M
+	var at_pt: bool = not _raid_pt.is_finite() or Vector2(_raid_pt.x - global_position.x,
+		_raid_pt.z - global_position.z).length() <= RAID_ARRIVE_M
+	if near_prey or at_pt:
+		_raid_pt = Vector3.INF
+		hunting = true
+		command_attack(_raid_prey, true)
+		return true
+	if state != State.MOVING:
+		command_move(_raid_pt)
+		return true
+	return false
+
 func _zone():
 	if _zone_ai == null or not is_instance_valid(_zone_ai):
 		var m = GameManager.main
@@ -151,7 +214,7 @@ func _zone():
 
 func _in_zone_pt(p: Vector3) -> Vector3:
 	var z = _zone()
-	if z == null or lair == null or not is_instance_valid(lair):
+	if raiding or z == null or lair == null or not is_instance_valid(lair):
 		return p
 	return z.clamp_to_zone(lair, p)
 
@@ -169,13 +232,15 @@ func _tick_zone(delta: float) -> bool:
 	if _zone_t > 0.0:
 		return false
 	_zone_t = ZONE_CHECK_SEC
+	if raiding:
+		return false               # вылазка: зона не держит (см. raid)
 	var z = _zone()
 	if z == null or lair == null or not is_instance_valid(lair):
 		return false
 	if _kite_block_t > 0.0:
 		return false               # стоим: отходить некуда (см. ниже)
 	if hunting and (attack_target == null or not is_instance_valid(attack_target) \
-			or (attack_target as Unit).is_dead()):
+			or (attack_target is Unit and (attack_target as Unit).is_dead())):
 		hunting = false
 	if attack_target != null and is_instance_valid(attack_target) \
 			and not z.in_zone(lair, attack_target.global_position, ZONE_SLACK * 2.0):
@@ -187,9 +252,8 @@ func _tick_zone(delta: float) -> bool:
 		# тиком возвращал ТУ ЖЕ цель вне зоны — петля «взял → бросил» раз в
 		# ZONE_CHECK_SEC на каждого гнолла (Six: 2810 взял / 2714 бросил за 25 с,
 		# 112 приказов/с). Цель ушла из зоны — приказ исчерпан
-		if _OptG.gnoll_zone_drop_order:
-			_atk_pending = false
-			_attack_is_forced = false
+		_atk_pending = false
+		_attack_is_forced = false
 		zone_target_drops += 1
 	if not z.in_zone(lair, global_position, ZONE_SLACK):
 		# «ОТОЙТИ НЕКУДА — НЕ БЕЖАТЬ НА МЕСТЕ» (то же правило, что у кайта):
@@ -283,7 +347,7 @@ func may_sleep_physics() -> bool:
 	return false
 
 func pursues_target() -> bool:
-	return hunting
+	return hunting or raiding
 
 ## Поводок инициативы уже своего рода войск: гнолл не сбегается на далёкий бой
 func aggro_leash() -> float:
@@ -427,6 +491,10 @@ func _release_bone() -> void:
 func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		bonus_ver: int = -1) -> void:
 	super.tick_physics(delta, prof, bm, bonus_ver)
+	# Вернулся из молчания на время дрёмы: свои часы получают пропущенное время
+	var oq: float = _own_quiet_gap(delta)
+	if oq > 0.0:
+		delta += oq
 	if state == State.DEAD:
 		# Замах, оборванный смертью, броска не даёт
 		_throw_left = 0.0
@@ -452,6 +520,9 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 	# заводился
 	if _throw_left > 0.0 and _windup_holds():
 		return
+	# Кость выпущена, отход отключён: до конца дрёмы перезарядки дел нет
+	if _atk_snooze and state == State.ATTACKING and _throw_left <= 0.0 and not hiding_to_lair and _run_back_t <= 0.0 and _OptG.gnoll_no_retreat:
+		_own_quiet_try()
 	# ── ПЕНЬ ПОТЕРЯН — ПОДХВАТЫВАЕМ ТОЛЬКО БЛИЖНИЙ (ТЗ 14.09.2026, п. 5) ─
 	# Гнолл из слепка или с оставшимся снесённым пнём брал ПЕРВОЕ логово
 	# партии и бежал к нему через всю карту. Теперь: ближайший пень не дальше
@@ -485,6 +556,8 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 	if _tick_zone(delta):
 		return
 	if _tick_kite(delta):
+		return
+	if _tick_raid():
 		return
 	if _run_back_t > 0.0:
 		_run_back_t -= delta
@@ -586,7 +659,7 @@ func _nearest_foe_at(p: Vector3, r: float) -> Node3D:
 		var d2: float = Vector2(q.x - p.x, q.z - p.z).length_squared()
 		if d2 < best_d2:
 			# Сквозь глухой лес гнолл не видит (ТЗ 04.11.2026) — кроме рабочего: охота в лесу — штатная
-			if _OptG.forest_scan_los and d2 > 16.0 and not (u is Worker) and GameManager.forest_between(p, q):
+			if d2 > 16.0 and not (u is Worker) and GameManager.forest_between(p, q):
 				continue
 			best_d2 = d2
 			best = u
@@ -627,7 +700,7 @@ func _tick_flank(delta: float) -> bool:
 	# Зонд qa_order_spam: 1528 фланговых приказов в минуту и 695 возвратов
 	# A→B→A — «ближайший к пню» прыгал между двумя врагами, и крыло металось.
 	# Пока прежний опорный жив и у пня — держимся его
-	if _OptG.gnoll_pack_patrol and _flank_foe != null and is_instance_valid(_flank_foe) and not (_flank_foe as Unit).is_dead():
+	if _flank_foe != null and is_instance_valid(_flank_foe) and not (_flank_foe as Unit).is_dead():
 		var lp: Vector3 = (lair as Node3D).global_position
 		var q: Vector3 = _flank_foe.global_position
 		if Vector2(q.x - lp.x, q.z - lp.z).length() <= _GobCfgG.GNOLL_DEFEND_RANGE * 1.15:
@@ -656,7 +729,7 @@ func _tick_flank(delta: float) -> bool:
 	if _same_goal(fp):
 		return false
 	# Крыло уже стоит или идёт рядом с точкой — не дёргаем ради метров
-	if _OptG.gnoll_pack_patrol and _flank_last != Vector3.INF and Vector2(fp.x - _flank_last.x, fp.z - _flank_last.z).length() < FLANK_EPS_M:
+	if _flank_last != Vector3.INF and Vector2(fp.x - _flank_last.x, fp.z - _flank_last.z).length() < FLANK_EPS_M:
 		return false
 	_flank_last = fp
 	if _OptG.cmd_meter: _OptG.cmd_src = "gnoll_flank"
@@ -706,7 +779,7 @@ func _tick_patrol(delta: float) -> void:
 	# каждый на своё место в стае (_pack_offset), и только те, кто сам стоит
 	# без дела. Ведомый своего таймера не ведёт
 	var pack: Array = []
-	if _OptG.gnoll_pack_patrol and squad_id > 0:
+	if squad_id > 0:
 		var sqv: Variant = GameManager.squads.get(squad_id)
 		if sqv != null:
 			pack = (sqv as Dictionary)["members"]

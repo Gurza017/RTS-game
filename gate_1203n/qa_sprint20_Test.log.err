@@ -1,0 +1,5 @@
+SCRIPT ERROR: Invalid call. Nonexistent function '_target_faction_allowed' in base 'Node (GoblinAI.gd)'.
+   at: _run (res://qa_sprint20/Test.gd:578)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://qa_sprint20/Test.gd:578)
+       [1] pframes (res://qa_sprint20/Test.gd:51)

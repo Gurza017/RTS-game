@@ -1,0 +1,23 @@
+SCRIPT ERROR: Invalid call. Nonexistent function 'tick' in base 'Node (GoblinAI.gd)'.
+   at: think (res://qa_scout_raid/Test.gd:57)
+   GDScript backtrace (most recent call first):
+       [0] think (res://qa_scout_raid/Test.gd:57)
+       [1] _run (res://qa_scout_raid/Test.gd:125)
+       [2] pframes (res://qa_scout_raid/Test.gd:36)
+SCRIPT ERROR: Invalid call. Nonexistent function 'tick' in base 'Node (GoblinAI.gd)'.
+   at: think (res://qa_scout_raid/Test.gd:57)
+   GDScript backtrace (most recent call first):
+       [0] think (res://qa_scout_raid/Test.gd:57)
+       [1] _run (res://qa_scout_raid/Test.gd:127)
+       [2] pframes (res://qa_scout_raid/Test.gd:36)
+SCRIPT ERROR: Invalid call. Nonexistent function 'tick' in base 'Node (GoblinAI.gd)'.
+   at: think (res://qa_scout_raid/Test.gd:57)
+   GDScript backtrace (most recent call first):
+       [0] think (res://qa_scout_raid/Test.gd:57)
+       [1] _run (res://qa_scout_raid/Test.gd:132)
+       [2] pframes (res://qa_scout_raid/Test.gd:36)
+SCRIPT ERROR: Invalid access to property or key 'PHASE_HARASS' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _run (res://qa_scout_raid/Test.gd:133)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://qa_scout_raid/Test.gd:133)
+       [1] pframes (res://qa_scout_raid/Test.gd:36)

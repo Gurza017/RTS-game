@@ -23,6 +23,7 @@ extends RefCounted
 
 const _GobCfg := preload("res://scripts/goblin/goblin_config.gd")
 const _Spawn  := preload("res://scripts/spawn_config.gd")
+const _OptHM  := preload("res://scripts/perf_config.gd")
 
 ## Точка лечения — от центра хижины, м
 const MEND_SERVE_R := 7.0
@@ -205,6 +206,13 @@ static func _refill(ai, sid: int, at: Vector3, dt: float) -> bool:
 	var full: int = mini(GameManager.squad_full_size(sid), int(_GobCfg.SQUAD_SIZE.get(t, 0)))
 	var alive: int = ai._alive_n(sid)
 	var mn = ai.main if ai.main != null else GameManager.main
+	var queued: bool = _OptHM.wave_spawn_ms > 0.0 and mn != null and mn.has_method("horde_enqueue_refill")
+	if queued:
+		# Заказанные, но ещё не родившиеся (очередь рождения) — уже в штате
+		var pend: int = int(mn.call("horde_pending_of", sid))
+		if pend > 0 and full <= alive + pend:
+			return false
+		alive += pend
 	if full <= alive or mn == null:
 		return true
 	var scene: PackedScene = Building.PRELOAD_SCENES.get(t)
@@ -217,8 +225,14 @@ static func _refill(ai, sid: int, at: Vector3, dt: float) -> bool:
 	n = mini(n, _Spawn.horde_cap(ai.clock) - int(mn.call("horde_alive")))
 	if n <= 0:
 		return true
-	for i in range(n):
-		mn.call("_horde_one", scene, sid, alive + i, full, at)
+	if queued:
+		mn.call("horde_enqueue_refill", sid, t, alive, n, full, at)
+	for i in range(0 if queued else n):
+		var nu = mn.call("_horde_one", scene, sid, alive + i, full, at)
+		# Добор отряда с рангом получает его прибавки (ручка horde_wave_vet): прежде
+		# новобранец в ветеранском отряде шёл без них
+		if _OptHM.horde_wave_vet and nu != null and is_instance_valid(nu):
+			GameManager.apply_squad_bonuses_to(sid, nu)
 	ResourceManager.set_amount(Constants.FACTION_GOBLIN, Constants.RESOURCE_FOOD, food - per_head * float(n))
 	ai.food_spent += per_head * float(n)
 	ai.mend_refilled += n

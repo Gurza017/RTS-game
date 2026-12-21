@@ -1,0 +1,11 @@
+﻿ШЛЮЗ: стендов 9, минут 7
+qa_bugpass/Test                              ok             провалов    0  ошибок   0     38 с
+qa_coop_map/Test                             ok             провалов    0  ошибок   0     57 с
+qa_difficulty/Test                           ok             провалов    0  ошибок   0     33 с
+qa_fog/Test                                  ok             провалов    0  ошибок   0     22 с
+qa_lobby/Test                                ok             провалов    0  ошибок   0     30 с
+qa_menu_ui/Test                              ok             провалов    0  ошибок   0     25 с
+qa_net/Test                                  ok             провалов    0  ошибок   0     67 с
+qa_save_full/Test                            ok             провалов    0  ошибок   0     33 с
+qa_slots4/Test                               ok             провалов    0  ошибок   0    110 с
+НЕ ЗЕЛЁНЫХ: 0

@@ -266,11 +266,12 @@ static func _forbid() -> Image:
 		for x in range(SZ):
 			var p := Vector2(float(x) + 0.5, float(y) + 0.5)
 			var d: float = (p - c).length()
-			if d <= 13.0 and d >= 9.5:
+			# ТЗ 18.12.2026: знак меньше (было кольцо 9.5-13 px)
+			if d <= 8.5 and d >= 6.3:
 				_put(img, x, y, red)
 			# Черта из верхнего левого в нижний правый
 			var along: float = absf((p.x - c.x) - (p.y - c.y)) / sqrt(2.0)
-			if d < 10.0 and along <= 1.8:
+			if d < 6.8 and along <= 1.3:
 				_put(img, x, y, red)
 	return img
 

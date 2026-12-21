@@ -181,6 +181,9 @@ func _node_cell(node: Dictionary, f: int) -> VBoxContainer:
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	st.add_theme_font_size_override("font_size", 10)
 	st.text = _status_text(done, busy, avail, qpos, stub)
+	# Поздний ряд, закрытый по часам партии (ручка goblin_forge_ages)
+	if not done and not busy and not _GF.row_open(node, GameManager.goblin_forge_clock()):
+		st.text = "с %d:00" % int(float(node.get("open_sec", 0.0)) / 60.0)
 	st.add_theme_color_override("font_color", _status_color(done, busy, avail, afford))
 	btn.modulate = Color(0.55, 0.55, 0.55) if (not done and not busy and not avail) else Color.WHITE
 	if done:

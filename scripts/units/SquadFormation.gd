@@ -130,6 +130,24 @@ static func close_ranks(members: Array, slots: Array,
 	# ячейки (пост = эта ячейка): закрепление любого стоящего у любой ячейки
 	# ломало порядок рядов (qa_tz1031 C1), а без закрепления один выбитый
 	# боец сдвигал каскадом по бойцу в каждой шеренге (qa_reform_idle C2)
+	# ── ПОСТЫ — ОДНИМ СНИМКОМ (04.12.2026, ручка close_ranks_packed) ────────
+	# Проход ниже — места × бойцы, и на каждую пару читал _post_valid и
+	# post_pos у объекта через Variant: отряд орды в сотню — 10 тысяч чтений,
+	# пик смыкания до 6 мс. Снимок в плоские массивы; сравнение то же (Vector2)
+	var rm: bool = _OptSF.rank_match
+	var packed: bool = rm and _OptSF.close_ranks_packed
+	var ppx := PackedFloat64Array()
+	var ppz := PackedFloat64Array()
+	var pval := PackedByteArray()
+	if packed:
+		ppx.resize(nm); ppz.resize(nm); pval.resize(nm)
+		for i2 in range(nm):
+			var pu = free_men[i2]
+			if pu._post_valid:
+				pval[i2] = 1
+				var pp: Vector3 = pu.post_pos
+				ppx[i2] = pp.x
+				ppz[i2] = pp.z
 	for si in range(mini(slots.size(), alive_n)):
 		var slot: Vector3 = slots[si]
 		var near := -1
@@ -137,7 +155,10 @@ static func close_ranks(members: Array, slots: Array,
 		for i in range(nm):
 			if taken[i] == 1 or idle[i] == 0:
 				continue
-			if _OptSF.rank_match:
+			if packed:
+				if pval[i] == 0 or Vector2(ppx[i] - slot.x, ppz[i] - slot.z).length_squared() > 0.01:
+					continue
+			elif rm:
 				var ou = free_men[i]
 				if not ou._post_valid or Vector2(ou.post_pos.x - slot.x, ou.post_pos.z - slot.z).length_squared() > 0.01:
 					continue

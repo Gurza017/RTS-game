@@ -33,7 +33,8 @@ const _AICfg := preload("res://scripts/ai_start_army_limit.gd")
 const _Opt := preload("res://scripts/perf_config.gd")
 const _GS := preload("res://scripts/game_settings.gd")
 
-const F := Constants.FACTION_ENEMY
+## Сторона ИИ (EnemyAI.set_side); красный по умолчанию
+var F: int = 1
 
 var ai = null                      # EnemyAI
 
@@ -75,7 +76,7 @@ func _tree() -> SceneTree:
 ## Живые крепости красного (главная в их числе)
 func strongholds() -> Array:
 	var out: Array = []
-	for b in _tree().get_nodes_in_group("enemy_buildings"):
+	for b in _tree().get_nodes_in_group(Constants.building_group(F)):
 		if is_instance_valid(b) and b is Castle and (b as Castle).is_stronghold() \
 				and not (b as Castle).is_dead():
 			out.append(b)
@@ -100,7 +101,7 @@ func _is_tower(b: Node) -> bool:
 ## Вышки (стоящие и стройки) у точки
 func towers_near(p: Vector3, r: float) -> Array:
 	var out: Array = []
-	for grp in ["enemy_buildings", "construction_sites"]:
+	for grp in [Constants.building_group(F), "construction_sites"]:
 		for b in _tree().get_nodes_in_group(grp):
 			if not is_instance_valid(b) or int(b.get("faction")) != F or (b as Building).is_dead():
 				continue
@@ -135,7 +136,7 @@ func base_ready(houses: int, border_towers: int) -> String:
 	var bar := false
 	var smi := false
 	var arc := false
-	for b in _tree().get_nodes_in_group("enemy_buildings"):
+	for b in _tree().get_nodes_in_group(Constants.building_group(F)):
 		if not is_instance_valid(b) or (b as Building).is_dead():
 			continue
 		if b is Barracks:
@@ -200,7 +201,7 @@ func _castle_step(main_castle: Castle, houses: int, border_towers: int) -> bool:
 ## Чужие базы: крепости игрока и хижины орды
 func _foe_bases() -> Array:
 	var out: Array = []
-	for fac in [Constants.FACTION_PLAYER, Constants.FACTION_GOBLIN]:
+	for fac in Constants.other_factions(F):
 		for b in _tree().get_nodes_in_group(Constants.building_group(fac)):
 			if is_instance_valid(b) and b is Castle and (b as Castle).is_stronghold() \
 					and not (b as Castle).is_dead():
@@ -210,7 +211,7 @@ func _foe_bases() -> Array:
 ## Золотые рудники-кандидаты: живые, не сломанные, ничьи или свои
 func gold_mines() -> Array:
 	var out: Array = []
-	for grp in ["neutral_buildings", "enemy_buildings"]:
+	for grp in ["neutral_buildings", Constants.building_group(F)]:
 		for b in _tree().get_nodes_in_group(grp):
 			if not is_instance_valid(b) or not (b is Mine) or (b as Building).is_dead():
 				continue
@@ -302,7 +303,7 @@ func _footprint_ok(p: Vector3, half: float) -> bool:
 
 ## Ни одной постройки (любой стороны), стройки и рудника ближе r
 func _spot_free(p: Vector3, r: float) -> bool:
-	for grp in ["enemy_buildings", "construction_sites", "sheep_pens", "neutral_buildings",
+	for grp in [Constants.building_group(F), "construction_sites", "sheep_pens", "neutral_buildings",
 			"player_buildings", "goblin_buildings"]:
 		for b in _tree().get_nodes_in_group(grp):
 			if not is_instance_valid(b) or not (b is Node3D):

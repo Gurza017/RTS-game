@@ -452,6 +452,16 @@ func register(unit: Unit, world_root: Node3D, mirror: bool) -> Slot:
 			GameManager.army.row_look_bind(unit._soa, unit._lk_table,
 				int(unit._lk_names.get(&"idle", -1)), int(unit._lk_names.get(&"walk", -1)),
 				cur, unit._walk_min2, unit._anim_offset, mirror)
+			# Привязка сбрасывает принуждение (LkClear при отвязке): щит мечника,
+			# поднятый до привязки, ядро без этого рисовало бы покоем, а
+			# _set_anim(guard) повторно не звучит — имя ленты то же (п. 8 ТЗ 02.12)
+			if _Opt.guard_anim_now and "_guard_force_on" in unit:
+				# Привязка сняла принуждение в ядре — заказ начинается заново:
+				# Warrior._guard_look_sync выставит его по логике щита
+				unit.set("_guard_force_on", false)
+				if unit._anim_name == &"guard" and cur >= 0:
+					GameManager.army.row_look_force(unit._soa, cur)
+					unit.set("_guard_force_on", true)
 	return s
 
 ## ── ТАБЛИЦА ЛЕНТ ВИДА БОЙЦА ДЛЯ ЯДРА (look_core) ────────────────────────────

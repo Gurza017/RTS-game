@@ -28,6 +28,8 @@ const _BBUtilT := preload("res://scripts/BillboardUtil.gd")
 const _BallistaT := preload("res://scripts/Ballista.gd")
 const _ClockT := preload("res://scripts/GameClockStep.gd")
 const _GST := preload("res://scripts/game_settings.gd")
+const _TTech := preload("res://scripts/defense/TowerTech.gd")
+const _UpNotifyT := preload("res://scripts/fx/UpgradeNotify.gd")
 ## Модуль крыши — общий _Roof из Castle
 
 ## Ворота у подножия: башня узкая, замковые 6.5 м увели бы точку выхода на
@@ -84,7 +86,7 @@ static func sentinel_spot(idx: int, total: int, width: float) -> Vector3:
 func _roof_setup():
 	var r = _Roof.new()
 	r.setup(self, _Roof.LAYOUT_RING, int(_UCfgT.ROOF_VISIBLE.get("tower", _UCfgT.TOWER_VISIBLE_ARCHERS)),
-		float(_UCfgT.ROOF_FOOT_FRAC.get("tower", SENTINEL_FOOT_FRAC)))
+		float(_UCfgT.ROOF_FOOT_FRAC.get("tower", SENTINEL_FOOT_FRAC)) + _OptB.tower_roof_lift)
 	return r
 
 ## Сколько выстрелов сделано с площадки (стенды)
@@ -122,7 +124,26 @@ func garrison_accepts(unit_type: String) -> bool:
 	# Баллиста на площадке (или идёт её установка) — лучникам места нет
 	if ballista_blocks_garrison():
 		return false
+	# Свои стрелки площадки (roof_upgrade): ручной посадки нет
+	if roof_owned() and not _roof_seat_internal:
+		return false
 	return unit_type in _UCfgT.TOWER_GARRISON_TYPES
+
+## Башня с баллистой лучников не держит
+func roof_want() -> int:
+	return 0 if ballista_blocks_garrison() else roof_squads_max()
+
+## Башня без вида (ИИ, стенд, старый сейв) встаёт с лучниками; у ИИ каждая
+## вторая — с баллистой (если баллисты включены в настройках)
+static var _ai_kind_n: int = 0
+func _roof_first() -> void:
+	if tower_kind != "" or not garrison.is_empty():
+		return
+	if Constants.is_ai_side(faction) and _GST.ballistae():
+		_ai_kind_n += 1
+		if (_ai_kind_n & 1) == 0 and apply_tower_kind(_TTech.KIND_BALLISTA):
+			return
+	apply_tower_kind(_TTech.KIND_ARCHERS)
 
 ## Вылеченный отряд остаётся на посту
 func _auto_release() -> bool:
@@ -135,7 +156,7 @@ func vision_radius() -> float:
 ## Тик нужен только с гарнизоном (или очередью ко входу) и на время работ по
 ## укреплению; золота башня не даёт
 func _needs_tick() -> bool:
-	return not garrison.is_empty() or not _incoming.is_empty() or _fort_left > 0.0 \
+	return _def_tick_needed() or not garrison.is_empty() or not _incoming.is_empty() or _fort_left > 0.0 \
 		or _bal_left > 0.0 or _ballista != null
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -168,6 +189,11 @@ func fort_cost() -> Dictionary:
 		c[Constants.RESOURCE_WOOD] = int(n["cost_wood"])
 	if float(n.get("cost_stone", 0.0)) > 0.0:
 		c[Constants.RESOURCE_STONE] = int(n["cost_stone"])
+	# Единая кнопка (tower_one_upgrade): ступень ведёт и баллисту — цена общая
+	if _OptB.tower_one_upgrade and _ballista != null and ballista_level < fort_level + 1:
+		var bc: Dictionary = ballista_upgrade_cost()
+		for k in bc:
+			c[k] = int(c.get(k, 0)) + int(bc[k])
 	return c
 
 func fort_busy() -> bool:
@@ -180,6 +206,8 @@ func fort_progress() -> float:
 
 ## Заказать следующую ступень. false — предел, идут работы или не хватает
 func fort_start() -> bool:
+	if GameManager.net_cmd("bld_up", {"b": self, "m": "fort_start"}):
+		return true
 	if fort_busy() or is_dead():
 		return false
 	var n: Dictionary = fort_next()
@@ -196,6 +224,8 @@ func fort_start() -> bool:
 
 ## Отменить идущие работы с возвратом цены
 func fort_cancel() -> bool:
+	if _OptTwN.net_guard and GameManager.net_cmd("bld_up", {"b": self, "m": "fort_cancel"}):
+		return true
 	if not fort_busy():
 		return false
 	var c: Dictionary = fort_cost()
@@ -215,7 +245,9 @@ func fort_damage_mult() -> float:
 ## Поставить ступень сразу (завершение работ, загрузка сохранения, стенды)
 func fort_apply(level: int) -> void:
 	level = clampi(level, 0, fort_max())
-	var base_hp: float = _UCfgT.building_stat("tower", "max_hp", 1200.0)
+	# База ступени — с множителем живучести (bld_hp_mult): ступень прибавляет
+	# ту же долю от запаса, который башня получила при постройке
+	var base_hp: float = _UCfgT.building_stat("tower", "max_hp", 1200.0) * hp_mult()
 	while fort_level < level:
 		var d: Dictionary = _UCfgT.TOWER_FORT_LEVELS[fort_level]
 		var add: float = base_hp * float(d.get("hp_add", 0.0))
@@ -225,7 +257,94 @@ func fort_apply(level: int) -> void:
 	_fort_look()
 	_update_hp_bar()
 
+# ═════════════════════════════════════════════════════════════════════════════
+# ПРИБАВКИ ОБОРОНЫ (ТЗ 04.12.2026; числа и ручки — scripts/defense/TowerTech.gd)
+# ═════════════════════════════════════════════════════════════════════════════
+## Сколько запаса башня уже получила от ступени баллисты и узлов кузницы
+var _tech_hp_added: float = 0.0
+
+## Пересчитать прибавку к запасу (ступень баллисты, «Каменная кладка»,
+## «Цитадель») и масштаб рисунка (tower_grow). Зовут: смена ступени баллисты,
+## укрепление, конец исследования (TowerDirector). Идемпотентно: прибавка
+## хранится, к запасу идёт только разница
+func tech_refresh() -> void:
+	var want: float = _UCfgT.building_stat("tower", "max_hp", 1200.0) * hp_mult() 		* _TTech.tower_hp_frac(self)
+	var d: float = want - _tech_hp_added
+	if absf(d) > 0.01 and not is_dead():
+		max_health += d
+		current_health = clampf(current_health + d, 1.0, max_health)
+		_tech_hp_added = want
+		_update_hp_bar()
+	_grow_apply()
+
+## Рост рисунка (tower_grow): масштаб всего узла от подошвы. Фундамент,
+## препятствие навигации и кольцо обхода НЕ меняются (block_circles — из
+## конфига); места на крыше и точка вылета стрелы идут через to_global и
+## растут вместе с рисунком
+func _grow_apply() -> void:
+	var g: float = _TTech.grow_scale(self)
+	if not is_equal_approx(scale.x, g):
+		scale = Vector3(g, g, g)
+
+## ── ВИД БАШНИ ИЗ МЕНЮ РАБОЧЕГО (ТЗ 07.12.2026, ручка tower_two_kinds) ───────
+## Зовёт стройплощадка в момент достройки. «ballista» — баллиста стоит сразу
+## (без таймера установки); «archers» — отряд из KIND_ARCHERS_N лучников
+## рождается у ворот и зачисляется на площадку тем же garrison_now, каким
+## стартовые башни красного выходят с лучниками. false — не получилось
+## (баллисты выключены в настройках, нет сцены партии): башня остаётся пустой
+var tower_kind: String = ""
+const _OptTwN := preload("res://scripts/perf_config.gd")
+
+func apply_tower_kind(kind: String) -> bool:
+	if kind == _TTech.KIND_BALLISTA:
+		if not _GST.ballistae() or _ballista != null:
+			return false
+		ballista_apply(true, 0)
+		tower_kind = kind
+		return true
+	if kind != _TTech.KIND_ARCHERS or not garrison.is_empty():
+		return false
+	var mn: Node = GameManager.main
+	if mn == null or not is_instance_valid(mn) or not mn.has_method("_spawn_squad_block"):
+		return false
+	var gate: Vector3 = _gate_position()
+	var front: Vector3 = gate - global_position
+	front.y = 0.0
+	front = front.normalized() if front.length_squared() > 1e-4 else Vector3.BACK
+	var side := Vector3(-front.z, 0.0, front.x)
+	var sid: int = int(mn.call("_spawn_squad_block", "archer", faction, gate + front * 1.2, front, side,
+		_TTech.KIND_ARCHERS_N, 5, squad_spacing))
+	if sid <= 0:
+		return false
+	tower_kind = kind
+	if roof_owned():
+		_roof_ever = true
+		var tsq: Variant = GameManager.squads.get(sid)
+		if tsq != null:
+			(tsq as Dictionary)["roof_cap"] = _TTech.KIND_ARCHERS_N
+		return roof_seat(sid)
+	return garrison_now(sid)
+
+func evo_art_key() -> String:
+	if building_id != "tower":
+		return ""
+	return "tower_ballista" if _ballista != null else "tower_archer"
+
+func evo_art_level() -> int:
+	return clampi(fort_level + 1, 1, 3)
+
+## Четыре ступени на три рисунка (ТЗ 18.12.2026): 0→L1, 1→L2, 2→L3, 3→L3 крупнее
+func evo_extra_scale() -> float:
+	if _OptB.tower_stage3_big and building_id == "tower" and fort_level >= 3:
+		return _OptB.tower_l3_scale
+	return 1.0
+
 func _fort_look() -> void:
+	_grow_apply()
+	evo_refresh()
+	# Двойная баллиста на ступени 3 (ТЗ 18.12.2026): и без нового рисунка
+	if _ballista != null and _ballista.has_method("_place_nodes"):
+		_ballista.call("_place_nodes")
 	if _sprite_mat == null:
 		return
 	var tints: Array = _UCfgT.TOWER_FORT_TINT
@@ -245,8 +364,11 @@ func _process(delta: float) -> void:
 		if _fort_left <= 0.0:
 			_fort_left = 0.0
 			fort_apply(fort_level + 1)
+			if _OptB.tower_one_upgrade and _ballista != null and ballista_level < fort_level:
+				ballista_apply(true, mini(fort_level, ballista_upgrade_max()))
 			flash_accept()
 			fortified.emit(fort_level)
+			_UpNotifyT.done(faction, "tower")
 
 ## Облицовка режет ВХОДЯЩИЙ урон (стрелы, удары, туши) — до базового расчёта
 func take_damage(amount: float, attacker: Node = null) -> void:
@@ -312,7 +434,7 @@ func archers_shown() -> int:
 
 ## Выпустить всех (ПКМ по башне или кнопка панели). false — внутри пусто
 func release_all() -> bool:
-	if garrison.is_empty():
+	if garrison.is_empty() or roof_owned():
 		return false
 	var ids: Array = []
 	for rec in garrison:
@@ -419,7 +541,7 @@ static func ballista_reload_mult(lvl: int) -> float:
 	return float((t[mini(lvl, t.size()) - 1] as Dictionary).get("reload_mult", 1.0))
 
 func ballista_reload_sec() -> float:
-	return _UCfgT.BALLISTA_RELOAD_SEC * ballista_reload_mult(ballista_level)
+	return _UCfgT.BALLISTA_RELOAD_SEC * ballista_reload_mult(ballista_level) * _TTech.reload_mult(self)
 
 func ballista_reload_left() -> float:
 	return float(_ballista.reload_left) if _ballista != null else 0.0
@@ -429,6 +551,8 @@ func ballista_range() -> float:
 
 ## Заказать установку. false — нельзя (см. ballista_refusal) или не хватает
 func ballista_start() -> bool:
+	if _OptTwN.net_guard and GameManager.net_cmd("bld_up", {"b": self, "m": "ballista_start"}):
+		return true
 	if not ballista_can_install():
 		return false
 	var c: Dictionary = ballista_install_cost()
@@ -443,6 +567,8 @@ func ballista_start() -> bool:
 
 ## Заказать следующую ступень улучшения
 func ballista_upgrade_start() -> bool:
+	if _OptTwN.net_guard and GameManager.net_cmd("bld_up", {"b": self, "m": "ballista_upgrade_start"}):
+		return true
 	if _ballista == null or ballista_busy() or is_dead():
 		return false
 	var n: Dictionary = ballista_upgrade_next()
@@ -460,6 +586,8 @@ func ballista_upgrade_start() -> bool:
 
 ## Отменить идущие работы с возвратом цены
 func ballista_cancel() -> bool:
+	if _OptTwN.net_guard and GameManager.net_cmd("bld_up", {"b": self, "m": "ballista_cancel"}):
+		return true
 	if not ballista_busy():
 		return false
 	var c: Dictionary = ballista_install_cost() if _bal_job == 1 else ballista_upgrade_cost()
@@ -473,20 +601,26 @@ func ballista_cancel() -> bool:
 ## Поставить состояние сразу (конец работ, загрузка сохранения, стенды)
 func ballista_apply(on: bool, level: int = 0) -> void:
 	if on and _ballista == null:
+		# Свои стрелки площадки сходят вниз обычным отрядом: место занимает баллиста
+		if roof_owned():
+			_roof_evict()
+			_roof_ever = true
 		_ballista = _BallistaT.new()
 		_ballista.setup(self)
 	elif not on and _ballista != null:
 		_ballista.drop()
-		var spr = _ballista.sprite()
-		if spr != null and is_instance_valid(spr):
-			remove_child(spr)
-			spr.queue_free()
+		for spr in [_ballista.sprite(), _ballista.sprite2()]:
+			if spr != null and is_instance_valid(spr):
+				remove_child(spr)
+				spr.queue_free()
 		var ring = get_node_or_null("BallistaReload")
 		if ring != null:
 			remove_child(ring)
 			ring.queue_free()
 		_ballista = null
 	ballista_level = clampi(level, 0, ballista_upgrade_max()) if on else 0
+	tech_refresh()
+	evo_refresh()
 	set_process(true)
 
 func _ballista_process() -> void:
@@ -503,6 +637,7 @@ func _ballista_process() -> void:
 				ballista_apply(true, ballista_level + 1)
 			flash_accept()
 			ballista_changed.emit(ballista_level)
+			_UpNotifyT.done(faction, "ballista")
 	if _ballista != null:
 		_ballista.tick(dt, ballista_reload_sec())
 

@@ -497,8 +497,6 @@ func _drop_defense(sids: Dictionary) -> void:
 ## Вернуть отряду стойку, в которой он был до [A] (ручка am_stance_restore).
 ## Без клича: это не новый приказ игрока, а возврат к его прежнему
 func _restore_stance(sid: int, st: Dictionary) -> void:
-	if not _OptSC.am_stance_restore:
-		return
 	var was: String = String(st.get("stance0", ""))
 	if was == "" or was == _UCfgSC.STANCE_ATTACK:
 		return
@@ -887,7 +885,7 @@ func _tick_squad(sid: int, _delta: float) -> void:
 				# сектора: беглец орды, проскочивший мимо отряда (в 6 м он
 				# «вплотную»), уводил весь отряд за спину на 6-10 м — отряд
 				# в [A], вышедший из [S], «откатывался» за остатком волны
-				if _OptSC.am_cone_memory and not _in_march_cone(st, cpos, foe):
+				if not _in_march_cone(st, cpos, foe):
 					foe = null
 					st.erase("foe")
 					do_scan = now_s - int(st.get("last_scan", 0)) >= SCAN_MIN_GAP_MS
@@ -1227,7 +1225,7 @@ func _tick_squad(sid: int, _delta: float) -> void:
 		# не видит, а ветка «кто-то ещё рубится» возвращала такт — стрелки
 		# второй кучи стояли IDLE вне дальности весь бой (лог партии: отряд 171,
 		# 10 IDLE в 39 м от 9 стреляющих). Цель отряда берётся у стреляющего
-		if _OptSC.am_archer_regroup and lead.is_combatant() and _ranged(lead):
+		if lead.is_combatant() and _ranged(lead):
 			var ef: Unit = _engaged_foe(alive)
 			if ef != null and _flee_skip(st, lead, cpos, ef):
 				ef = null
@@ -1294,7 +1292,7 @@ func _tick_squad(sid: int, _delta: float) -> void:
 		# бой, — в 12-14 м НЕ ДОХОДЯ до своей точки (qa_am_resume near=1). Правило
 		# 29.10/31.10 «строимся по месту боя» писано против марша НАЗАД; точка
 		# впереди по курсу приказа — это марш вперёд, и отряд возвращается к ней
-		if fought and _OptSC.am_return_forward and bool(st.get("arrived", false)) \
+		if fought and bool(st.get("arrived", false)) \
 				and (_short_of_dest(st, cpos, dest) \
 					or (_OptSC.am_passed_near and cpos.distance_to(dest) > AM_PASSED_MAX)):
 			st["arrived"] = false
@@ -1412,7 +1410,7 @@ func _in_march_cone(st: Dictionary, cpos: Vector3, foe: Node3D, cos_min: float =
 	if fl <= AM_SIDE_CONTACT:
 		# Бегущий в панике «вплотную» не угроза: за ним отряд не
 		# разворачивается (ТЗ 29.10.2026, п. 4); рубят его бойцы сами
-		if not (_OptSC.am_cone_memory and foe is Unit and (foe as Unit).is_panicked()):
+		if not (foe is Unit and (foe as Unit).is_panicked()):
 			return true
 	if (cx * fx + cz * fz) / (cl * fl) >= cos_min:
 		return true
@@ -1761,7 +1759,7 @@ func _keep_column(sid: int, alive: Array, cpos: Vector3, dest: Vector3, run: boo
 			mv.y = 0.0
 			if mv.length() > 0.2:
 				course = mv.normalized()
-	if _OptSC.am_stall_resume and e0 != null and _stall_check(sid, e0 as Dictionary, alive, dist):
+	if e0 != null and _stall_check(sid, e0 as Dictionary, alive, dist):
 		_pace_reset(sid)
 		# Точка позади по курсу приказа — отряд её прошёл: строится на месте
 		# (правило 31.10.2026 «армия только вперёд»), а не марширует назад
@@ -2840,10 +2838,10 @@ func _live_archer_res(sid: int, fac: int, at: Vector3, now_l: int) -> void:
 ## (ручка am_archer_standoff). Точка цели — центр чужого отряда-цели (fsid) или
 ## сам враг. Не чаще раза в 2 с на отряд: приказ будит бойца и метит позу
 func _archers_close_in(sid: int, st: Dictionary, alive: Array, fsid: int, foe: Node3D) -> void:
-	if _OptSC.archer_fire_line and (_OptSC.archer_declump or (_OptSC.archer_line_behind and _OptSC.archer_line_declump)) \
+	if (_OptSC.archer_declump or (_OptSC.archer_line_behind and _OptSC.archer_line_declump)) \
 			and _archers_declump(sid, st, alive, fsid, foe):
 		return
-	if _OptSC.archer_fire_line and _archers_fire_line(sid, st, alive, fsid, foe):
+	if _archers_fire_line(sid, st, alive, fsid, foe):
 		return
 	var now_a: int = Unit.game_ms()
 	if now_a - int(st.get("adv_t", -100000)) < 2000:
@@ -2878,8 +2876,6 @@ func _archers_close_in(sid: int, st: Dictionary, alive: Array, fsid: int, foe: N
 		# стрелок не преследует, а этот проход ATTACKING пропускал целиком.
 		# Пропускаем только того, кто цель ДОСТАЁТ
 		if un.state == Unit.State.ATTACKING:
-			if not _OptSC.am_archer_reach_fix:
-				continue
 			var at = un.attack_target
 			if at == null or not is_instance_valid(at):
 				continue
@@ -3085,7 +3081,7 @@ func _support_foe(sid: int, st: Dictionary, lead: Unit, cpos: Vector3) -> Unit:
 	if best != null:
 		if not at_dest and not _in_march_cone(st, cpos, best):
 			best = null
-		elif _OptSC.forest_scan_los and GameManager.forest_between(cpos, best.global_position):
+		elif GameManager.forest_between(cpos, best.global_position):
 			best = null
 	if best != null:
 		st["sup_foe"] = best

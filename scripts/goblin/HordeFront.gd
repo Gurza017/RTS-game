@@ -82,6 +82,13 @@ const SNAP_SEC := 3.0
 const CALM_SEC := 8.0
 const REORDER_SEC := 6.0       # вставшему без дела введённому — повтор удара не чаще
 const NEAR_FRONT_M := 60.0     # новый фронт рядом с чужим живым встаёт за ним
+## ── УДАР В РАЗРЕЗ (ТЗ 16.12.2026, п. 1; ручка horde_wedge, только волны «Сложной») ──
+## Туши и тролли порции идут не на чужой отряд в лоб, а в СТЫК двух соседних
+## чужих отрядов (самый широкий просвет по фронту, не уже WEDGE_GAP_MIN): точка
+## захода — середина стыка, цель — стрелки за линией, иначе слабейший из двух
+## соседей. Первая порция обязана оставить хотя бы один отряд в лоб
+const WEDGE_GAP_MIN := 9.0
+const WEDGE_FWD_M := 3.0
 
 ## Счётчики стендам и зондам
 static var fronts_made: int = 0
@@ -91,6 +98,8 @@ static var sent_front: int = 0
 static var sent_flank: int = 0
 static var sent_cav: int = 0
 static var threat_commits: int = 0
+## Удар в разрез (ТЗ 16.12.2026, ручка horde_wedge): туш/троллей, посланных в стык чужих отрядов
+static var sent_wedge: int = 0
 static var retargets: int = 0
 static var slot_orders: int = 0
 static var attack_orders: int = 0
@@ -103,8 +112,12 @@ static var first_dose_bigs_avail: int = 0
 ## Живые фронты (чтобы вторая волна не вставала на места первой)
 static var _active: Array = []
 
+## Новая партия: фронты прошлой не живут (счётчики стендов не трогает)
+static func drop_all() -> void:
+	_active.clear()
+
 static func reset_counters() -> void:
-	fronts_made = 0; fronts_done = 0; doses = 0; sent_front = 0; sent_flank = 0; sent_cav = 0
+	fronts_made = 0; fronts_done = 0; doses = 0; sent_front = 0; sent_flank = 0; sent_cav = 0; sent_wedge = 0
 	threat_commits = 0; retargets = 0; slot_orders = 0; attack_orders = 0; via_orders = 0; scans = 0; prio_picks = 0; first_dose_bigs = 0; first_dose_bigs_avail = 0
 	_active.clear()
 
@@ -120,7 +133,7 @@ static func _flat(v: Vector3) -> float:
 ## Чужие отряды у точки; same_bank — без тех, кто за рекой (ford_route даёт брод)
 static func _foes(gai, at: Vector3, from: Vector3, same_bank: bool) -> Array:
 	scans += 1
-	var raw: Array = _HQ.snapshot_foes(at, SCAN_R, [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY])
+	var raw: Array = _HQ.snapshot_foes(at, SCAN_R, Constants.human_sides())
 	if not same_bank or gai.main == null or not gai.main.has_method("river_side"):
 		return raw
 	var side: int = int(gai.main.call("river_side", from))
@@ -610,6 +623,25 @@ static func _dose(gai, st: Dictionary) -> void:
 		while flank.size() < n_flank and not cand.is_empty():
 			flank.append(cand.pop_front() if take_left else cand.pop_back())
 			take_left = not take_left
+	# В разрез: стык чужих отрядов для туш и троллей порции
+	var wedge: Dictionary = {}
+	if _Opt.horde_wedge and preload("res://scripts/game_difficulty_config.gd").horde_waves() == 2:
+		wedge = _seam(st, foes, fc, lat, dir)
+	if not wedge.is_empty():
+		var lobe := 0
+		for sw0 in front:
+			if not _is_big(gai._type(int(sw0))):
+				lobe += 1
+		var keep: Array = []
+		for sw in front:
+			var big: bool = _is_big(gai._type(int(sw)))
+			# Все в порции — туши: первый идёт в лоб (связать), остальные в разрез
+			if big and (lobe > 0 or not keep.is_empty() or int(st["dose_k"]) > 0):
+				_attack(gai, st, int(sw), int(wedge["sid"]), "wedge", wedge["via"])
+				sent_wedge += 1
+			else:
+				keep.append(sw)
+		front = keep
 	# В лоб: цели по ширине чужого фронта
 	if not front.is_empty():
 		var pairs: Dictionary = GameManager.front_pairs(front, fc, CLUSTER_R + 20.0, Constants.FACTION_GOBLIN)
@@ -684,6 +716,47 @@ static func _dose(gai, st: Dictionary) -> void:
 		print("[ФРОНТ ОРДЫ %s] t=%.0f порция %d: в лоб %d, в обход %d, ждут на линии %d (конницы %d), введено %d" % [
 			String(st["label"]), float(gai.clock), int(st["dose_k"]), front.size(), flank.size(),
 			slot.size(), cavs.size(), (st["sent"] as Dictionary).size()])
+
+## Стык чужого фронта: {via, sid} или пусто. Отряды по оси фронта, самый
+## широкий просвет между соседями; цель — стрелки глубже линии, иначе
+## слабейший из двух соседей стыка
+static func _seam(st: Dictionary, foes: Array, fc: Vector3, lat: Vector3, dir: Vector3) -> Dictionary:
+	var line: Array = []
+	var all: Array = []
+	for f in foes:
+		if _HQ.alive_of(int(f["sid"])) > 0:
+			all.append(f)
+			# Стрелки — цель за линией, а не её стена
+			if String(f["type"]) != "archer":
+				line.append(f)
+	if line.size() < 2:
+		return {}
+	line.sort_custom(func(a, b): return ((a["c"] as Vector3) - fc).dot(lat) < ((b["c"] as Vector3) - fc).dot(lat))
+	var best := -1
+	var bw := WEDGE_GAP_MIN
+	for i in range(line.size() - 1):
+		var w: float = (((line[i + 1]["c"]) as Vector3) - ((line[i]["c"]) as Vector3)).dot(lat)
+		if w > bw:
+			bw = w
+			best = i
+	if best < 0:
+		return {}
+	var a: Dictionary = line[best]
+	var b: Dictionary = line[best + 1]
+	var mid: Vector3 = ((a["c"] as Vector3) + (b["c"] as Vector3)) * 0.5 + dir * WEDGE_FWD_M
+	var via: Vector3 = _on_map(mid)
+	if _flat(via - mid) > SLOT_SHIFT_MAX:
+		return {}
+	var tgt: Dictionary = a if float(a["power"]) <= float(b["power"]) else b
+	var bd := 0.0
+	for f2 in all:
+		if String(f2["type"]) != "archer":
+			continue
+		var dp: float = ((f2["c"] as Vector3) - mid).dot(dir)
+		if dp > bd and _flat((f2["c"] as Vector3) - mid) < CLUSTER_R:
+			bd = dp
+			tgt = f2
+	return {"via": via, "sid": int(tgt["sid"])}
 
 static func _on_map(p: Vector3) -> Vector3:
 	var lim: Vector2 = GameManager.clamp_to_map(p.x, p.z)

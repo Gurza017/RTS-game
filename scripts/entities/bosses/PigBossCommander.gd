@@ -582,8 +582,6 @@ func _retinue_alive(b: Unit) -> int:
 # ─────────────────────────────────────────────────────────────────────────────
 func _bprobe(kind: String, d: Dictionary, line: String) -> void:
 	GameManager.tm_event(kind, d)
-	if not _Opt.boss_probe:
-		return
 	probe_events += 1
 	var nowms: int = Unit.game_ms()
 	if nowms - _plog_at > PROBE_LOG_WINDOW_MS:
@@ -597,8 +595,6 @@ func _bprobe(kind: String, d: Dictionary, line: String) -> void:
 		print("[ЗОНД %s] t=%.1f %s" % [kind, float(nowms) * 0.001, line])
 
 func _order_probe(sid: int, what: String, at: Vector3, foe: int = 0) -> void:
-	if not _Opt.boss_probe:
-		return
 	_bprobe("boss_order", {"sid": sid, "what": what, "foe": foe,
 		"x": snappedf(at.x, 0.1), "z": snappedf(at.z, 0.1)},
 		"приказ %s отряду %d → (%.0f, %.0f)%s" % [what, sid, at.x, at.z,
@@ -606,8 +602,6 @@ func _order_probe(sid: int, what: String, at: Vector3, foe: int = 0) -> void:
 
 ## Сводка раз в BOSS_PROBE_STATUS_SEC: здоровье, состояние, свита, откаты
 func probe_status() -> void:
-	if not _Opt.boss_probe:
-		return
 	var boss = GameManager.pig_boss
 	if boss == null or not is_instance_valid(boss) or (boss as Unit).is_dead():
 		return

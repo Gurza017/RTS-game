@@ -374,95 +374,107 @@
 | 538 | `HOUR_FIELD_CAP_MULT` | `2.2` |  |
 | 539 | `HOUR_HORDE_CAP_EXTRA` | `1600` |  |
 
+### ТЕМП ОРДЫ (ТЗ 20.11.2026, п. 1; ручка perf_config.horde_pacing)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 546 | `PACE_LATE_GAP_MULT` | `0.8` | Паузы волн вожака после 30:00 и после 60:00 (вместо LATE_GAP_MULT / HOUR_GAP_MULT) |
+| 547 | `PACE_HOUR_GAP_MULT` | `0.6` |  |
+| 549 | `PACE_RAID_UNTIL_SEC` | `3600.0` | Рейды по часам идут только до этой секунды партии (после — волны вожака и штурмы) |
+| 551 | `PACE_BUSY_MEN` | `450` | Новая волна вожака ждёт (не дольше WAVE_GAP_MAX_SEC × множитель), пока в прежних волнах живых больше |
+| 553 | `PACE_ASSAULT_CLEAR_SEC` | `150.0` | ... и пока со срока штурма по часам прошло меньше, с |
+| 555 | `PACE_ECHELON_DELAY_SEC` | `16.0` | Разбег эшелонов волны (вместо ECHELON_DELAY_SEC) и групп у брода (вместо FORD_FILE_GAP_SEC), с |
+| 556 | `PACE_FORD_FILE_GAP_SEC` | `16.0` |  |
+
 ### ПОЗДНИЕ РЕЙДЫ ПО ЧАСАМ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 569 | `LATE_RAID_FROM_SEC` | `1800.0` | С LATE_RAID_FROM_SEC рейд каждые LATE_RAID_EVERY_SEC (после часа — HOUR_RAID_EVERY_SEC) до LATE_RAID_UNTIL_SEC |
-| 570 | `LATE_RAID_EVERY_SEC` | `300.0` |  |
-| 571 | `HOUR_RAID_EVERY_SEC` | `240.0` |  |
-| 572 | `LATE_RAID_UNTIL_SEC` | `10800.0` |  |
-| 573 | `LATE_RAID_CLEAR_SEC` | `100.0` |  |
-| 574 | `LATE_RAID_COMP` | `{…}` |  |
-| 575 | `LATE_RAID_GROW` | `0.08` |  |
-| 576 | `HOUR_RAID_MULT` | `1.75` |  |
-| 577 | `HOUR_ASSAULT_EVERY_SEC` | `900.0` |  |
-| 578 | `HOUR_ASSAULT_UNTIL_SEC` | `10800.0` |  |
-| 579 | `HOUR_ASSAULT_GROW` | `0.3` |  |
+| 595 | `LATE_RAID_FROM_SEC` | `1800.0` | С LATE_RAID_FROM_SEC рейд каждые LATE_RAID_EVERY_SEC (после часа — HOUR_RAID_EVERY_SEC) до LATE_RAID_UNTIL_SEC |
+| 596 | `LATE_RAID_EVERY_SEC` | `300.0` |  |
+| 597 | `HOUR_RAID_EVERY_SEC` | `240.0` |  |
+| 598 | `LATE_RAID_UNTIL_SEC` | `10800.0` |  |
+| 599 | `LATE_RAID_CLEAR_SEC` | `100.0` |  |
+| 600 | `LATE_RAID_COMP` | `{…}` |  |
+| 601 | `LATE_RAID_GROW` | `0.08` |  |
+| 602 | `HOUR_RAID_MULT` | `1.75` |  |
+| 603 | `HOUR_ASSAULT_EVERY_SEC` | `900.0` |  |
+| 604 | `HOUR_ASSAULT_UNTIL_SEC` | `10800.0` |  |
+| 605 | `HOUR_ASSAULT_GROW` | `0.3` |  |
 
 ### ВХОД ОРДЫ ИЗ-ЗА КРОМКИ КАРТЫ (ТЗ 31.10.2026, ручка horde_edge_entry)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 583 | `HORDE_ENTRY_STEP` | `8.0` | Шаг перебора точек вдоль кромки, м |
-| 585 | `HORDE_ENTRY_PAD` | `2.0` | Запас от кромки сверх габарита толпы, м |
-| 587 | `HORDE_ENTRY_CLEAR_R` | `45.0` | Ни одного чужого бойца ближе, м |
-| 589 | `HORDE_ENTRY_LOOK_R` | `14.0` | Радиус проверки обзора игрока вокруг точки входа, м |
-| 591 | `HORDE_ENTRY_ARRIVE_R` | `3.0` | Дошёл: медиана отряда у точки заказа в габарите толпы плюс, м |
-| 593 | `HORDE_ENTRY_TICK` | `20` | Такт сторожа входящих, физкадров |
-| 595 | `HORDE_ENTRY_MAX_SEC` | `240.0` | Срок входа, с: дольше — признак снят (страховка от глухой стены) |
+| 609 | `HORDE_ENTRY_STEP` | `8.0` | Шаг перебора точек вдоль кромки, м |
+| 611 | `HORDE_ENTRY_PAD` | `2.0` | Запас от кромки сверх габарита толпы, м |
+| 613 | `HORDE_ENTRY_CLEAR_R` | `45.0` | Ни одного чужого бойца ближе, м |
+| 615 | `HORDE_ENTRY_LOOK_R` | `14.0` | Радиус проверки обзора игрока вокруг точки входа, м |
+| 617 | `HORDE_ENTRY_ARRIVE_R` | `3.0` | Дошёл: медиана отряда у точки заказа в габарите толпы плюс, м |
+| 619 | `HORDE_ENTRY_TICK` | `20` | Такт сторожа входящих, физкадров |
+| 621 | `HORDE_ENTRY_MAX_SEC` | `240.0` | Срок входа, с: дольше — признак снят (страховка от глухой стены) |
 
 ### МАРШ ВОЛНЫ ПРИВАЛАМИ (ТЗ 31.10.2026, scripts/goblin/WaveMarch.gd)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 599 | `HALT_EXIT_DIST` | `45.0` | Привал «выход с базы» — от центра волны к цели, м |
-| 601 | `HALT_FORD_APPROACH` | `30.0` | Привал «подступ» — до входа в брод на своём берегу, м |
-| 603 | `HALT_FORD_EXIT` | `28.0` | Привал «за бродом» — после выхода из брода, м |
-| 605 | `HALT_MIN_GAP` | `35.0` | Привалы ближе друг к другу (и к развёртыванию) снимаются, м |
-| 607 | `HALT_COLS` | `4` | Блок волны: отрядов в ряду; шаг — диаметр крупнейшей толпы + зазор, не меньше минимума, м |
+| 625 | `HALT_EXIT_DIST` | `45.0` | Привал «выход с базы» — от центра волны к цели, м |
+| 627 | `HALT_FORD_APPROACH` | `30.0` | Привал «подступ» — до входа в брод на своём берегу, м |
+| 629 | `HALT_FORD_EXIT` | `28.0` | Привал «за бродом» — после выхода из брода, м |
+| 631 | `HALT_MIN_GAP` | `35.0` | Привалы ближе друг к другу (и к развёртыванию) снимаются, м |
+| 633 | `HALT_COLS` | `4` | Блок волны: отрядов в ряду; шаг — диаметр крупнейшей толпы + зазор, не меньше минимума, м |
 
 ### ЭШЕЛОНЫ ВОЛНЫ (ТЗ 03.11.2026, шестое письмо, ручка wave_echelons)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 610 | `ECHELON_N` | `3` | Эшелонов в волне; делим, если отрядов не меньше ECHELON_MIN_SQUADS |
-| 611 | `ECHELON_MIN_SQUADS` | `5` |  |
-| 613 | `ECHELON_LANE_GAP` | `30.0` | Разнос полос эшелонов поперёк курса (выход с базы, за бродом), м |
-| 615 | `ECHELON_DEPTH` | `30.0` | Шаг колонны эшелонов вдоль курса у подступа к броду, м |
-| 617 | `ECHELON_DELAY_SEC` | `6.0` | Задержка выхода следующего эшелона к привалу, с |
-| 619 | `ECHELON_COLS` | `3` | Эшелонов в ряду блока (меньше, чем у целой волны: эшелон уже) |
-| 620 | `HALT_SQUAD_PAD` | `4.0` |  |
-| 621 | `HALT_GAP_MIN` | `14.0` |  |
-| 623 | `HALT_ARRIVE_R` | `9.0` | Отряд на привале: центр ближе, м; доля вставших бойцов |
-| 624 | `HALT_SETTLE_SHARE` | `0.8` |  |
-| 626 | `HALT_SETTLE_GRACE_SEC` | `8.0` | Центр отряда у точки дольше — собран, как бы ни доталкивалась толпа, с |
-| 628 | `HALT_STUCK_M` | `3.0` | Нет хода HALT_STUCK_M за HALT_STUCK_SEC — лог и переприказ |
-| 629 | `HALT_STUCK_SEC` | `20.0` |  |
-| 631 | `HALT_TORN_M` | `25.0` | Разброс бойцов отряда больше — «порвался», м |
-| 633 | `HALT_MIN_SEC` | `6.0` | Стоянка: не меньше HALT_MIN_SEC после сбора всех; ждать отставших не дольше HALT_WAIT_MAX_SEC от первого прише |
-| 634 | `HALT_WAIT_MAX_SEC` | `35.0` |  |
-| 636 | `HALT_LEG_BASE_SEC` | `40.0` | Срок этапа: HALT_LEG_BASE_SEC + длина / HALT_LEG_SPEED |
-| 637 | `HALT_LEG_SPEED` | `1.0` |  |
+| 636 | `ECHELON_N` | `3` | Эшелонов в волне; делим, если отрядов не меньше ECHELON_MIN_SQUADS |
+| 637 | `ECHELON_MIN_SQUADS` | `5` |  |
+| 639 | `ECHELON_LANE_GAP` | `30.0` | Разнос полос эшелонов поперёк курса (выход с базы, за бродом), м |
+| 641 | `ECHELON_DEPTH` | `30.0` | Шаг колонны эшелонов вдоль курса у подступа к броду, м |
+| 643 | `ECHELON_DELAY_SEC` | `6.0` | Задержка выхода следующего эшелона к привалу, с |
+| 645 | `ECHELON_COLS` | `3` | Эшелонов в ряду блока (меньше, чем у целой волны: эшелон уже) |
+| 646 | `HALT_SQUAD_PAD` | `4.0` |  |
+| 647 | `HALT_GAP_MIN` | `14.0` |  |
+| 649 | `HALT_ARRIVE_R` | `9.0` | Отряд на привале: центр ближе, м; доля вставших бойцов |
+| 650 | `HALT_SETTLE_SHARE` | `0.8` |  |
+| 652 | `HALT_SETTLE_GRACE_SEC` | `8.0` | Центр отряда у точки дольше — собран, как бы ни доталкивалась толпа, с |
+| 654 | `HALT_STUCK_M` | `3.0` | Нет хода HALT_STUCK_M за HALT_STUCK_SEC — лог и переприказ |
+| 655 | `HALT_STUCK_SEC` | `20.0` |  |
+| 657 | `HALT_TORN_M` | `25.0` | Разброс бойцов отряда больше — «порвался», м |
+| 659 | `HALT_MIN_SEC` | `6.0` | Стоянка: не меньше HALT_MIN_SEC после сбора всех; ждать отставших не дольше HALT_WAIT_MAX_SEC от первого прише |
+| 660 | `HALT_WAIT_MAX_SEC` | `35.0` |  |
+| 662 | `HALT_LEG_BASE_SEC` | `40.0` | Срок этапа: HALT_LEG_BASE_SEC + длина / HALT_LEG_SPEED |
+| 663 | `HALT_LEG_SPEED` | `1.0` |  |
 
 ### БРОД ГРУППАМИ (ТЗ 10.11.2026, ручка perf_config.ford_file)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 642 | `FORD_FILE_GROUP` | `3` | Через брод волна идёт группами по FORD_FILE_GROUP отрядов (если отрядов не меньше FORD_FILE_MIN_SQUADS): следу |
-| 643 | `FORD_FILE_MIN_SQUADS` | `4` |  |
-| 644 | `FORD_FILE_GAP_SEC` | `10.0` |  |
-| 645 | `FORD_FILE_MAX_WAIT_SEC` | `30.0` |  |
-| 646 | `FORD_FILE_CLEAR_M` | `8.0` |  |
-| 648 | `SCAN_SEC` | `8.0` | Скан передовых: раз в SCAN_SEC, после находки — SCAN_HOT_SEC; точка на SCAN_AHEAD вперёд, радиус SCAN_R |
-| 649 | `SCAN_HOT_SEC` | `2.0` |  |
-| 650 | `SCAN_AHEAD` | `15.0` |  |
-| 651 | `SCAN_R` | `35.0` |  |
-| 653 | `CONTACT_R` | `40.0` | Враг ближе к голове — развёртывание на месте, м; передовых отрядов не больше |
-| 654 | `SCAN_HEADS` | `5` |  |
+| 668 | `FORD_FILE_GROUP` | `3` | Через брод волна идёт группами по FORD_FILE_GROUP отрядов (если отрядов не меньше FORD_FILE_MIN_SQUADS): следу |
+| 669 | `FORD_FILE_MIN_SQUADS` | `4` |  |
+| 670 | `FORD_FILE_GAP_SEC` | `10.0` |  |
+| 671 | `FORD_FILE_MAX_WAIT_SEC` | `30.0` |  |
+| 672 | `FORD_FILE_CLEAR_M` | `8.0` |  |
+| 674 | `SCAN_SEC` | `8.0` | Скан передовых: раз в SCAN_SEC, после находки — SCAN_HOT_SEC; точка на SCAN_AHEAD вперёд, радиус SCAN_R |
+| 675 | `SCAN_HOT_SEC` | `2.0` |  |
+| 676 | `SCAN_AHEAD` | `15.0` |  |
+| 677 | `SCAN_R` | `35.0` |  |
+| 679 | `CONTACT_R` | `40.0` | Враг ближе к голове — развёртывание на месте, м; передовых отрядов не больше |
+| 680 | `SCAN_HEADS` | `5` |  |
 
 ### ПОДАЧА ВОЛНЫ ДОЗАМИ (ТЗ 31.10.2026, scripts/goblin/WaveFeed.gd)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 658 | `FEED_SCAN_R` | `50.0` | Скан чужих отрядов от центра волны, м |
-| 660 | `FEED_PAIR_RATIO` | `2` | По два своих на чужой, когда своих пехотных не меньше RATIO × чужих |
-| 662 | `FEED_DOSE_MAX` | `3` | Новых отрядов в бой за такт не больше |
-| 664 | `FEED_FLANK_OFF` | `22.0` | Заход во фланг: вбок от крайнего чужого, м; срок захода, с |
-| 665 | `FEED_FLANK_SEC` | `25.0` |  |
-| 667 | `FEED_REPLACE_FRAC` | `0.3` | Свой ниже доли штата — замена свежим; чужой ниже — конница в брешь (до CAV_MAX отрядов) |
-| 668 | `FEED_BREACH_FRAC` | `0.5` |  |
-| 669 | `FEED_CAV_MAX` | `2` |  |
+| 684 | `FEED_SCAN_R` | `50.0` | Скан чужих отрядов от центра волны, м |
+| 686 | `FEED_PAIR_RATIO` | `2` | По два своих на чужой, когда своих пехотных не меньше RATIO × чужих |
+| 688 | `FEED_DOSE_MAX` | `3` | Новых отрядов в бой за такт не больше |
+| 690 | `FEED_FLANK_OFF` | `22.0` | Заход во фланг: вбок от крайнего чужого, м; срок захода, с |
+| 691 | `FEED_FLANK_SEC` | `25.0` |  |
+| 693 | `FEED_REPLACE_FRAC` | `0.3` | Свой ниже доли штата — замена свежим; чужой ниже — конница в брешь (до CAV_MAX отрядов) |
+| 694 | `FEED_BREACH_FRAC` | `0.5` |  |
+| 695 | `FEED_CAV_MAX` | `2` |  |
 
 ## `scripts/ai_start_army_limit.gd`
 
@@ -488,302 +500,336 @@
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 22 | `START_SQUADS` | `_Spawn.AI_START_SQUADS` | Строки {"unit", "count" (0 = уставной), "vet", "picks"}; пусто — старт равный |
-| 26 | `START_VETERAN_PREFERENCE` | `[…` | Порядок предпочтений при авто-выборе наград СТАРТОВЫМ отрядам (ключи — модификаторы unit_stats_config.MODIFIER |
+| 30 | `START_SQUADS` | `_Spawn.AI_START_SQUADS` | Строки {"unit", "count" (0 = уставной), "vet", "picks"}; пусто — старт равный |
+| 34 | `START_VETERAN_PREFERENCE` | `[…` | Порядок предпочтений при авто-выборе наград СТАРТОВЫМ отрядам (ключи — модификаторы unit_stats_config.MODIFIER |
 
 ### ГАРНИЗОН И ИЗЛИШКИ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 52 | `HOME_GUARD_PER_TYPE` | `2` | Сколько отрядов КАЖДОГО рода остаётся в стойке «защита» у замка (крепость и без них стерегут спящая охрана Hom |
-| 55 | `FIELD_ONLY_TYPES` | `[…]` | Ударные рода (ТЗ 09.11.2026): лимит 1-2 отряда целиком ушёл бы в охрану замка, и в поле они не выходили бы вов |
-| 61 | `ASSAULT_READY_FRACTION` | `0.8` | С какой доли СУММАРНОГО лимита отрядов идёт штурм (ручка ai_assault_fraction) |
-| 63 | `WAVE_LEAD_MAX` | `25.0` | Отряд волны, ушедший вперёд её центра дальше, м, ждёт остальных (ручка ai_wave_hold) |
-| 65 | `REGROUP_JOIN_R` | `30.0` | Огрызок меньше половины штата вливается в неполную группу своего рода не дальше, м (ручка ai_regroup_whole) |
-| 68 | `SEND_SURPLUS_TO_LAKE` | `true` | Всё сверх гарнизона идёт к точке сбора в поле, не дожидаясь полного лимита |
-| 71 | `USE_LAKE_AS_RALLY` | `true` | Точка сбора «в поле»: true — Main.ai_rally_point (центр карты), иначе OVERRIDE |
-| 72 | `RALLY_POINT_OVERRIDE` | `Vector3(0.0, 0.0, 0.0)` |  |
-| 75 | `LAKE_CONTEST_RADIUS` | `26.0` | Радиус вокруг точки сбора, в котором ИИ считает, что «бой у центра идёт», м |
-| 79 | `PUSH_BASE_AFTER_LAKE_WIN` | `true` | У центра нет боевых игрока, а свои там есть — идти на базу игрока (в оборонительном режиме не действует) |
-| 83 | `AI_MUSTER_BEFORE_ATTACK` | `true` | Волна выходит целиком: атака начинается, когда MUSTER_FRACTION боевых отрядов стоят в MUSTER_RADIUS, м, от точ |
-| 84 | `MUSTER_FRACTION` | `0.75` |  |
-| 85 | `MUSTER_RADIUS` | `26.0` |  |
+| 60 | `HOME_GUARD_PER_TYPE` | `2` | Сколько отрядов КАЖДОГО рода остаётся в стойке «защита» у замка (крепость и без них стерегут спящая охрана Hom |
+| 63 | `FIELD_ONLY_TYPES` | `[…]` | Ударные рода (ТЗ 09.11.2026): лимит 1-2 отряда целиком ушёл бы в охрану замка, и в поле они не выходили бы вов |
+| 69 | `ASSAULT_READY_FRACTION` | `0.8` | С какой доли СУММАРНОГО лимита отрядов идёт штурм (ручка ai_assault_fraction) |
+| 71 | `WAVE_LEAD_MAX` | `25.0` | Отряд волны, ушедший вперёд её центра дальше, м, ждёт остальных (ручка ai_wave_hold) |
+| 73 | `REGROUP_JOIN_R` | `30.0` | Огрызок меньше половины штата вливается в неполную группу своего рода не дальше, м (ручка ai_regroup_whole) |
+| 76 | `SEND_SURPLUS_TO_LAKE` | `true` | Всё сверх гарнизона идёт к точке сбора в поле, не дожидаясь полного лимита |
+| 79 | `USE_LAKE_AS_RALLY` | `true` | Точка сбора «в поле»: true — Main.ai_rally_point (центр карты), иначе OVERRIDE |
+| 80 | `RALLY_POINT_OVERRIDE` | `Vector3(0.0, 0.0, 0.0)` |  |
+| 83 | `LAKE_CONTEST_RADIUS` | `26.0` | Радиус вокруг точки сбора, в котором ИИ считает, что «бой у центра идёт», м |
+| 87 | `PUSH_BASE_AFTER_LAKE_WIN` | `true` | У центра нет боевых игрока, а свои там есть — идти на базу игрока (в оборонительном режиме не действует) |
+| 91 | `AI_MUSTER_BEFORE_ATTACK` | `true` | Волна выходит целиком: атака начинается, когда MUSTER_FRACTION боевых отрядов стоят в MUSTER_RADIUS, м, от точ |
+| 92 | `MUSTER_FRACTION` | `0.75` |  |
+| 93 | `MUSTER_RADIUS` | `26.0` |  |
 
 ### ОБОРОНИТЕЛЬНЫЙ РЕЖИМ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 89 | `DEFENSIVE_MODE` | `true` | ИИ не идёт в лоб на базу: держит свою половину карты и рубеж; false — штурм базы |
-| 92 | `MAP_CONTROL_FRACTION` | `0.5` | Какую долю пути от своего замка к базе игрока ИИ считает своей (рубеж обороны) |
-| 95 | `DEFENSE_LINE_WIDTH` | `44.0` | Ширина рубежа обороны, м: по ней раскладываются отряды-заслоны |
-| 98 | `DEFENSE_ENGAGE_RADIUS` | `30.0` | Радиус вокруг рубежа, м: противник внутри — вторжение, контратака без погони дальше |
-| 101 | `PATROL_SQUADS` | `5` | Патрули: отрядов, ходящих по рубежу; радиус патрульного круга, м; стоянка на точке, с |
-| 102 | `PATROL_RADIUS` | `16.0` |  |
-| 103 | `PATROL_DWELL` | `12.0` |  |
-| 106 | `AI_COUNTER_ATTACK` | `true` | Контратака в обороне: противник в DEFENSE_ENGAGE_RADIUS снимает секцию с поста |
+| 97 | `DEFENSIVE_MODE` | `true` | ИИ не идёт в лоб на базу: держит свою половину карты и рубеж; false — штурм базы |
+| 100 | `MAP_CONTROL_FRACTION` | `0.5` | Какую долю пути от своего замка к базе игрока ИИ считает своей (рубеж обороны) |
+| 103 | `DEFENSE_LINE_WIDTH` | `44.0` | Ширина рубежа обороны, м: по ней раскладываются отряды-заслоны |
+| 106 | `DEFENSE_ENGAGE_RADIUS` | `30.0` | Радиус вокруг рубежа, м: противник внутри — вторжение, контратака без погони дальше |
+| 109 | `PATROL_SQUADS` | `5` | Патрули: отрядов, ходящих по рубежу; радиус патрульного круга, м; стоянка на точке, с |
+| 110 | `PATROL_RADIUS` | `16.0` |  |
+| 111 | `PATROL_DWELL` | `12.0` |  |
+| 114 | `AI_COUNTER_ATTACK` | `true` | Контратака в обороне: противник в DEFENSE_ENGAGE_RADIUS снимает секцию с поста |
 
 ### ОТВОЕВАТЬ ЦЕНТР (ROLE_RECAP)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 110 | `AI_RECAP_CENTER` | `true` | Центр под игроком и армия набрана — вся армия выходит единым фронтом |
-| 113 | `RECAP_ARMY_FRACTION` | `0.8` | С какой доли полного лимита армии (в бойцах, total_army_cap) ИИ идёт отбивать центр |
-| 116 | `RECAP_ABORT_FRACTION` | `0.45` | Ниже какой доли наступление сворачивается обратно в оборону (гистерезис) |
-| 119 | `RECAP_HOME_GUARD` | `1` | Сколько отрядов каждого рода остаётся дома, пока армия отбивает центр |
-| 123 | `AI_AUTO_VETERAN` | `true` | Авто-выбор ветеранских наград по ходу партии и порядок предпочтений (короткие имена статов) |
-| 124 | `AI_VETERAN_PREFERENCE` | `[…]` |  |
+| 118 | `AI_RECAP_CENTER` | `true` | Центр под игроком и армия набрана — вся армия выходит единым фронтом |
+| 121 | `RECAP_ARMY_FRACTION` | `0.8` | С какой доли полного лимита армии (в бойцах, total_army_cap) ИИ идёт отбивать центр |
+| 124 | `RECAP_ABORT_FRACTION` | `0.45` | Ниже какой доли наступление сворачивается обратно в оборону (гистерезис) |
+| 127 | `RECAP_HOME_GUARD` | `1` | Сколько отрядов каждого рода остаётся дома, пока армия отбивает центр |
+| 131 | `AI_AUTO_VETERAN` | `true` | Авто-выбор ветеранских наград по ходу партии и порядок предпочтений (короткие имена статов) |
+| 132 | `AI_VETERAN_PREFERENCE` | `[…]` |  |
 
 ### ТЕМП
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 128 | `PEACE_SECONDS` | `600.0` | Мирная фаза: столько секунд ИИ не воюет и строит экономику (0 — с первой секунды) |
-| 131 | `THINK_INTERVAL` | `2.0` | Такт размышления ИИ, с (меньше — резвее, дороже по процессору) |
+| 136 | `PEACE_SECONDS` | `600.0` | Мирная фаза: столько секунд ИИ не воюет и строит экономику (0 — с первой секунды) |
+| 139 | `THINK_INTERVAL` | `2.0` | Такт размышления ИИ, с (меньше — резвее, дороже по процессору) |
 
 ### ГЛАВНЫЙ ЦИКЛ ИИ ЛЮДЕЙ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 135 | `AI_ASSAULT_AT_SEC` | `_Spawn.AI_ASSAULT_AT_SEC` | Час генерального штурма базы игрока и перемирие (не рейдит экономику), с |
-| 136 | `AI_TRUCE_SEC` | `_Spawn.AI_TRUCE_SEC` |  |
-| 138 | `AI_CAPTURE_MINES` | `true` | Экспансия на ничейные рудники и отрядов на захват |
-| 140 | `AI_BUILD_TOWERS` | `true` | Башни на границе: сколько; дома после стрелковой; резерв еды; пол рабочих |
-| 141 | `AI_TOWERS` | `_Spawn.AI_TOWERS` |  |
-| 142 | `AI_HOUSES` | `_Spawn.AI_HOUSES` |  |
-| 143 | `AI_FOOD_RESERVE` | `_Spawn.AI_FOOD_RESERVE` |  |
-| 144 | `AI_WORKER_FLOOR` | `_Spawn.AI_WORKER_FLOOR` |  |
-| 146 | `AI_WORKER_REBUILD_MIN` | `_Spawn.AI_WORKER_REBUILD_MIN` | Восстановление после потерь — числа в spawn_config |
-| 147 | `AI_REBUILD_SITES` | `_Spawn.AI_REBUILD_SITES` |  |
-| 148 | `AI_REBUILD_CREW` | `_Spawn.AI_REBUILD_CREW` |  |
-| 149 | `AI_REBUILD_CASTLE_FREE` | `_Spawn.AI_REBUILD_CASTLE_FREE` |  |
-| 150 | `AI_REBUILD_REFUGEE_WAVES` | `_Spawn.AI_REBUILD_REFUGEE_WAVES` |  |
-| 152 | `AI_CASTLES_MAX` | `_Spawn.AI_CASTLES_MAX` | Вторая и третья крепости у золотых рудников (ТЗ 05.11.2026, п. 7) — числа в spawn_config |
-| 153 | `AI_CASTLE2_MINE_MIN` | `_Spawn.AI_CASTLE2_MINE_MIN` |  |
-| 154 | `AI_CASTLE2_MINE_MAX` | `_Spawn.AI_CASTLE2_MINE_MAX` |  |
-| 155 | `AI_CASTLE2_HOME_MIN` | `_Spawn.AI_CASTLE2_HOME_MIN` |  |
-| 156 | `AI_CASTLE2_FOE_MIN` | `_Spawn.AI_CASTLE2_FOE_MIN` |  |
-| 157 | `AI_CASTLE2_GAP_SEC` | `_Spawn.AI_CASTLE2_GAP_SEC` |  |
-| 158 | `AI_CASTLE2_HOUSES` | `_Spawn.AI_CASTLE2_HOUSES` |  |
-| 159 | `AI_CASTLE2_RESERVE_MULT` | `_Spawn.AI_CASTLE2_RESERVE_MULT` |  |
-| 160 | `AI_CASTLE2_TOWERS` | `_Spawn.AI_CASTLE2_TOWERS` |  |
-| 161 | `AI_CASTLE2_TOWER_DIST` | `_Spawn.AI_CASTLE2_TOWER_DIST` |  |
-| 162 | `AI_CASTLE2_FORT_LEVEL` | `_Spawn.AI_CASTLE2_FORT_LEVEL` |  |
-| 163 | `RETALIATION_LEND_MIN_LEVEL` | `_Spawn.AI_RETALIATION_LEND_MIN_LEVEL` |  |
-| 166 | `TOWER_BORDER_FRACTION` | `0.3` | Точка башни: на этой доле пути от замка к базе игрока, по очереди слева и справа от оси на TOWER_SIDE, м |
-| 167 | `TOWER_SIDE` | `14.0` |  |
+| 143 | `AI_ASSAULT_AT_SEC` | `_Spawn.AI_ASSAULT_AT_SEC` | Час генерального штурма базы игрока и перемирие (не рейдит экономику), с |
+| 144 | `AI_TRUCE_SEC` | `_Spawn.AI_TRUCE_SEC` |  |
+| 146 | `AI_CAPTURE_MINES` | `true` | Экспансия на ничейные рудники и отрядов на захват |
+| 148 | `AI_BUILD_TOWERS` | `true` | Башни на границе: сколько; дома после стрелковой; резерв еды; пол рабочих |
+| 149 | `AI_TOWERS` | `_Spawn.AI_TOWERS` |  |
+| 150 | `AI_HOUSES` | `_Spawn.AI_HOUSES` |  |
+| 151 | `AI_FOOD_RESERVE` | `_Spawn.AI_FOOD_RESERVE` |  |
+| 152 | `AI_WORKER_FLOOR` | `_Spawn.AI_WORKER_FLOOR` |  |
+| 154 | `AI_WORKER_REBUILD_MIN` | `_Spawn.AI_WORKER_REBUILD_MIN` | Восстановление после потерь — числа в spawn_config |
+| 155 | `AI_REBUILD_SITES` | `_Spawn.AI_REBUILD_SITES` |  |
+| 156 | `AI_REBUILD_CREW` | `_Spawn.AI_REBUILD_CREW` |  |
+| 157 | `AI_REBUILD_CASTLE_FREE` | `_Spawn.AI_REBUILD_CASTLE_FREE` |  |
+| 158 | `AI_REBUILD_REFUGEE_WAVES` | `_Spawn.AI_REBUILD_REFUGEE_WAVES` |  |
+| 160 | `AI_CASTLES_MAX` | `_Spawn.AI_CASTLES_MAX` | Вторая и третья крепости у золотых рудников (ТЗ 05.11.2026, п. 7) — числа в spawn_config |
+| 161 | `AI_CASTLE2_MINE_MIN` | `_Spawn.AI_CASTLE2_MINE_MIN` |  |
+| 162 | `AI_CASTLE2_MINE_MAX` | `_Spawn.AI_CASTLE2_MINE_MAX` |  |
+| 163 | `AI_CASTLE2_HOME_MIN` | `_Spawn.AI_CASTLE2_HOME_MIN` |  |
+| 164 | `AI_CASTLE2_FOE_MIN` | `_Spawn.AI_CASTLE2_FOE_MIN` |  |
+| 165 | `AI_CASTLE2_GAP_SEC` | `_Spawn.AI_CASTLE2_GAP_SEC` |  |
+| 166 | `AI_CASTLE2_HOUSES` | `_Spawn.AI_CASTLE2_HOUSES` |  |
+| 167 | `AI_CASTLE2_RESERVE_MULT` | `_Spawn.AI_CASTLE2_RESERVE_MULT` |  |
+| 168 | `AI_CASTLE2_TOWERS` | `_Spawn.AI_CASTLE2_TOWERS` |  |
+| 169 | `AI_CASTLE2_TOWER_DIST` | `_Spawn.AI_CASTLE2_TOWER_DIST` |  |
+| 170 | `AI_CASTLE2_FORT_LEVEL` | `_Spawn.AI_CASTLE2_FORT_LEVEL` |  |
+| 171 | `RETALIATION_LEND_MIN_LEVEL` | `_Spawn.AI_RETALIATION_LEND_MIN_LEVEL` |  |
+| 174 | `TOWER_BORDER_FRACTION` | `0.3` | Точка башни: на этой доле пути от замка к базе игрока, по очереди слева и справа от оси на TOWER_SIDE, м |
+| 175 | `TOWER_SIDE` | `14.0` |  |
 
 ### СТАРТОВАЯ ОБОРОНА КРЕПОСТИ (числа — spawn_config)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 169 | `HOME_DEFENSE_ENABLED` | `_Spawn.AI_HOME_DEFENSE_ENABLED` |  |
-| 170 | `HOME_TOWERS` | `_Spawn.AI_HOME_TOWERS` |  |
-| 171 | `HOME_TOWER_ARCHERS` | `_Spawn.AI_HOME_TOWER_ARCHERS` |  |
-| 172 | `HOME_CASTLE_ARCHERS` | `_Spawn.AI_HOME_CASTLE_ARCHERS` |  |
-| 173 | `HOME_GUARD_SQUADS` | `_Spawn.AI_HOME_GUARD_SQUADS` |  |
-| 174 | `HOME_GUARD_ZONE` | `_Spawn.AI_HOME_GUARD_ZONE` |  |
-| 175 | `HOME_GUARD_WAKE_FOES` | `_Spawn.AI_HOME_GUARD_WAKE_FOES` |  |
-| 176 | `HOME_GUARD_HIT_SEC` | `_Spawn.AI_HOME_GUARD_HIT_SEC` |  |
-| 177 | `HOME_GUARD_CALM_SEC` | `_Spawn.AI_HOME_GUARD_CALM_SEC` |  |
-| 178 | `HOME_GUARD_TICK_SEC` | `_Spawn.AI_HOME_GUARD_TICK_SEC` |  |
-| 179 | `HOME_GUARD_HOME_R` | `_Spawn.AI_HOME_GUARD_HOME_R` |  |
-| 180 | `HOME_GUARD_HOME_RETRY_SEC` | `_Spawn.AI_HOME_GUARD_HOME_RETRY_SEC` |  |
-| 181 | `HOME_GUARD_GATHER_R` | `_Spawn.AI_HOME_GUARD_GATHER_R` |  |
-| 182 | `HOME_GUARD_GATHER_SEC` | `_Spawn.AI_HOME_GUARD_GATHER_SEC` |  |
-| 183 | `HOME_GUARD_HEAL_FRAC` | `_Spawn.AI_HOME_GUARD_HEAL_FRAC` |  |
-| 184 | `HOME_GUARD_WAVE_SQUADS` | `_Spawn.AI_HOME_GUARD_WAVE_SQUADS` |  |
-| 185 | `HOME_GUARD_WAVE_GAP_SEC` | `_Spawn.AI_HOME_GUARD_WAVE_GAP_SEC` |  |
+| 177 | `HOME_DEFENSE_ENABLED` | `_Spawn.AI_HOME_DEFENSE_ENABLED` |  |
+| 178 | `HOME_TOWERS` | `_Spawn.AI_HOME_TOWERS` |  |
+| 179 | `HOME_TOWER_ARCHERS` | `_Spawn.AI_HOME_TOWER_ARCHERS` |  |
+| 180 | `HOME_CASTLE_ARCHERS` | `_Spawn.AI_HOME_CASTLE_ARCHERS` |  |
+| 181 | `HOME_GUARD_SQUADS` | `_Spawn.AI_HOME_GUARD_SQUADS` |  |
+| 182 | `HOME_GUARD_ZONE` | `_Spawn.AI_HOME_GUARD_ZONE` |  |
+| 183 | `HOME_GUARD_WAKE_FOES` | `_Spawn.AI_HOME_GUARD_WAKE_FOES` |  |
+| 184 | `HOME_GUARD_HIT_SEC` | `_Spawn.AI_HOME_GUARD_HIT_SEC` |  |
+| 185 | `HOME_GUARD_CALM_SEC` | `_Spawn.AI_HOME_GUARD_CALM_SEC` |  |
+| 186 | `HOME_GUARD_TICK_SEC` | `_Spawn.AI_HOME_GUARD_TICK_SEC` |  |
+| 187 | `HOME_GUARD_HOME_R` | `_Spawn.AI_HOME_GUARD_HOME_R` |  |
+| 188 | `HOME_GUARD_HOME_RETRY_SEC` | `_Spawn.AI_HOME_GUARD_HOME_RETRY_SEC` |  |
+| 189 | `HOME_GUARD_GATHER_R` | `_Spawn.AI_HOME_GUARD_GATHER_R` |  |
+| 190 | `HOME_GUARD_GATHER_SEC` | `_Spawn.AI_HOME_GUARD_GATHER_SEC` |  |
+| 191 | `HOME_GUARD_HEAL_FRAC` | `_Spawn.AI_HOME_GUARD_HEAL_FRAC` |  |
+| 192 | `HOME_GUARD_WAVE_SQUADS` | `_Spawn.AI_HOME_GUARD_WAVE_SQUADS` |  |
+| 193 | `HOME_GUARD_WAVE_GAP_SEC` | `_Spawn.AI_HOME_GUARD_WAVE_GAP_SEC` |  |
 
 ### ОБОРОНА БАЗЫ В ТРИ УРОВНЯ (числа — spawn_config)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 187 | `HOME_RING_DIST` | `_Spawn.AI_HOME_RING_DIST` |  |
-| 188 | `HOME_RING_CLEAR` | `_Spawn.AI_HOME_RING_CLEAR` |  |
-| 189 | `HOME_LINE_DIST` | `_Spawn.AI_HOME_LINE_DIST` |  |
-| 190 | `HOME_LINE_SQUADS` | `_Spawn.AI_HOME_LINE_SQUADS` |  |
-| 191 | `HOME_LINE_ROWS` | `_Spawn.AI_HOME_LINE_ROWS` |  |
-| 192 | `HOME_LINE_GAP` | `_Spawn.AI_HOME_LINE_GAP` |  |
-| 193 | `HOME_LINE_ROW_GAP` | `_Spawn.AI_HOME_LINE_ROW_GAP` |  |
-| 194 | `HOME_TOWER_POST_DIST` | `_Spawn.AI_HOME_TOWER_POST_DIST` |  |
-| 195 | `HOME_GUARD_POST_ZONE` | `_Spawn.AI_HOME_GUARD_POST_ZONE` |  |
+| 195 | `HOME_RING_DIST` | `_Spawn.AI_HOME_RING_DIST` |  |
+| 196 | `HOME_RING_CLEAR` | `_Spawn.AI_HOME_RING_CLEAR` |  |
+| 197 | `HOME_LINE_DIST` | `_Spawn.AI_HOME_LINE_DIST` |  |
+| 198 | `HOME_LINE_SQUADS` | `_Spawn.AI_HOME_LINE_SQUADS` |  |
+| 199 | `HOME_LINE_ROWS` | `_Spawn.AI_HOME_LINE_ROWS` |  |
+| 200 | `HOME_LINE_GAP` | `_Spawn.AI_HOME_LINE_GAP` |  |
+| 201 | `HOME_LINE_ROW_GAP` | `_Spawn.AI_HOME_LINE_ROW_GAP` |  |
+| 202 | `HOME_TOWER_POST_DIST` | `_Spawn.AI_HOME_TOWER_POST_DIST` |  |
+| 203 | `HOME_GUARD_POST_ZONE` | `_Spawn.AI_HOME_GUARD_POST_ZONE` |  |
 
 ### ОТВЕТНЫЙ УДАР И ПОДКРЕПЛЕНИЕ (числа — spawn_config)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 197 | `RETALIATION_LOSSES` | `_Spawn.AI_RETALIATION_LOSSES` |  |
-| 198 | `RETALIATION_SEC` | `_Spawn.AI_RETALIATION_SEC` |  |
-| 199 | `RETALIATION_COOLDOWN_SEC` | `_Spawn.AI_RETALIATION_COOLDOWN_SEC` |  |
-| 200 | `RETALIATION_MIN_SQUADS` | `_Spawn.AI_RETALIATION_MIN_SQUADS` |  |
-| 201 | `RETALIATION_ADVANTAGE` | `_Spawn.AI_RETALIATION_ADVANTAGE` |  |
-| 202 | `RETALIATION_SCAN_R` | `_Spawn.AI_RETALIATION_SCAN_R` |  |
-| 203 | `RETALIATION_HOME_R` | `_Spawn.AI_RETALIATION_HOME_R` |  |
-| 204 | `RETALIATION_RECHECK_SEC` | `_Spawn.AI_RETALIATION_RECHECK_SEC` |  |
-| 205 | `REINFORCE_AT_SEC` | `_Spawn.AI_REINFORCE_AT_SEC` |  |
-| 206 | `REINFORCE_SQUADS` | `_Spawn.AI_REINFORCE_SQUADS` |  |
-| 207 | `REINFORCE_UNIT` | `_Spawn.AI_REINFORCE_UNIT` |  |
-| 208 | `REINFORCE_VET` | `_Spawn.AI_REINFORCE_VET` |  |
-| 232 | `AI_RAIDS` | `true` | Рейды по экономике игрока: раз в RAID_INTERVAL_SEC один отряд бьёт рабочих и одиночные постройки; идёт, если с |
-| 233 | `RAID_INTERVAL_SEC` | `_Spawn.AI_RAID_INTERVAL_SEC` |  |
-| 234 | `RAID_MIN_FIELD` | `1` |  |
-| 235 | `RAID_MIN_ARMY` | `3` |  |
-| 236 | `RAID_MAX_SEC` | `60.0` |  |
-| 237 | `RAID_FLEE_FOES` | `12` |  |
-| 238 | `RAID_FLEE_RADIUS` | `18.0` |  |
-| 239 | `RAID_HUNT_RADIUS` | `60.0` |  |
-| 242 | `MAX_QUEUED_ORDERS` | `1` | Сколько заказов найма ИИ держит в очереди здания одновременно (1 — чередой) |
-| 245 | `REBUILD_BARRACKS_FREE` | `true` | Армия выбита — барак отстраивается в приоритете и бесплатно |
-| 247 | `ARMY_LOST_THRESHOLD` | `10` | Ниже какого числа боевых бойцов ИИ считает армию потерянной |
+| 205 | `RETALIATION_LOSSES` | `_Spawn.AI_RETALIATION_LOSSES` |  |
+| 206 | `RETALIATION_SEC` | `_Spawn.AI_RETALIATION_SEC` |  |
+| 207 | `RETALIATION_COOLDOWN_SEC` | `_Spawn.AI_RETALIATION_COOLDOWN_SEC` |  |
+| 208 | `RETALIATION_MIN_SQUADS` | `_Spawn.AI_RETALIATION_MIN_SQUADS` |  |
+| 209 | `RETALIATION_ADVANTAGE` | `_Spawn.AI_RETALIATION_ADVANTAGE` |  |
+| 210 | `RETALIATION_SCAN_R` | `_Spawn.AI_RETALIATION_SCAN_R` |  |
+| 211 | `RETALIATION_HOME_R` | `_Spawn.AI_RETALIATION_HOME_R` |  |
+| 212 | `RETALIATION_RECHECK_SEC` | `_Spawn.AI_RETALIATION_RECHECK_SEC` |  |
+| 213 | `REINFORCE_AT_SEC` | `_Spawn.AI_REINFORCE_AT_SEC` |  |
+| 214 | `REINFORCE_SQUADS` | `_Spawn.AI_REINFORCE_SQUADS` |  |
+| 215 | `REINFORCE_UNIT` | `_Spawn.AI_REINFORCE_UNIT` |  |
+| 216 | `REINFORCE_VET` | `_Spawn.AI_REINFORCE_VET` |  |
+| 240 | `AI_RAIDS` | `true` | Рейды по экономике игрока: раз в RAID_INTERVAL_SEC один отряд бьёт рабочих и одиночные постройки; идёт, если с |
+| 241 | `RAID_INTERVAL_SEC` | `_Spawn.AI_RAID_INTERVAL_SEC` |  |
+| 242 | `RAID_MIN_FIELD` | `1` |  |
+| 243 | `RAID_MIN_ARMY` | `3` |  |
+| 244 | `RAID_MAX_SEC` | `60.0` |  |
+| 245 | `RAID_FLEE_FOES` | `12` |  |
+| 246 | `RAID_FLEE_RADIUS` | `18.0` |  |
+| 247 | `RAID_HUNT_RADIUS` | `60.0` |  |
+| 250 | `MAX_QUEUED_ORDERS` | `1` | Сколько заказов найма ИИ держит в очереди здания одновременно (1 — чередой) |
+| 253 | `REBUILD_BARRACKS_FREE` | `true` | Армия выбита — барак отстраивается в приоритете и бесплатно |
+| 255 | `ARMY_LOST_THRESHOLD` | `10` | Ниже какого числа боевых бойцов ИИ считает армию потерянной |
 
 ### ТАКТИКИ ПОСТРОЕНИЯ АТАКУЮЩЕЙ ВОЛНЫ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 252 | `TACTICS` | `[…` | Порядок «копья — луки — фланги» во всех один; различаются глубиной и шириной: depth — вдоль курса (+ к игроку) |
-| 280 | `FLANK_SPREAD` | `14.0` | Разнос фланговых отрядов от центра волны, м (для "flank": 1.0) |
-| 284 | `AI_FACE_PLAYER_ARMY` | `true` | Строй волны разворачивается к армии игрока, а не к его замку; армию ИИ замечает в ARMY_AIM_RADIUS, м, от волны |
-| 285 | `ARMY_AIM_RADIUS` | `100.0` |  |
-| 288 | `TACTICS_IN_ORDER` | `true` | true — тактики по кругу, false — случайно |
+| 260 | `TACTICS` | `[…` | Порядок «копья — луки — фланги» во всех один; различаются глубиной и шириной: depth — вдоль курса (+ к игроку) |
+| 288 | `FLANK_SPREAD` | `14.0` | Разнос фланговых отрядов от центра волны, м (для "flank": 1.0) |
+| 292 | `AI_FACE_PLAYER_ARMY` | `true` | Строй волны разворачивается к армии игрока, а не к его замку; армию ИИ замечает в ARMY_AIM_RADIUS, м, от волны |
+| 293 | `ARMY_AIM_RADIUS` | `100.0` |  |
+| 296 | `TACTICS_IN_ORDER` | `true` | true — тактики по кругу, false — случайно |
 
 ### ИССЛЕДОВАНИЯ В КУЗНИЦЕ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 294 | `AI_RESEARCH_FORGE` | `true` | ИИ качает древо кузницы (forge_config) |
-| 297 | `AI_FORGE_WEIGHTS` | `{…` | Что ИИ ценит в узле древа: узел = сумма бонусов с этими весами, берётся лучший |
-| 317 | `AI_FORGE_EXTRA_BRANCHES` | `[…]` | Ветки, которые ИИ качает сверх нанимаемых родов (combat_types) |
-| 320 | `AI_RESEARCH_GOLD_RESERVE` | `300.0` | Золото, которое ИИ держит нетронутым на найм, прежде чем платить за науку |
-| 323 | `AI_RESEARCH_WOOD_RESERVE` | `500.0` | Резерв дерева под найм: после мира исследования ждут, пока на складе не наберётся столько дерева (в мир — не ж |
+| 302 | `AI_RESEARCH_FORGE` | `true` | ИИ качает древо кузницы (forge_config) |
+| 305 | `AI_FORGE_WEIGHTS` | `{…` | Что ИИ ценит в узле древа: узел = сумма бонусов с этими весами, берётся лучший |
+| 325 | `AI_FORGE_EXTRA_BRANCHES` | `[…]` | Ветки, которые ИИ качает сверх нанимаемых родов (combat_types) |
+| 328 | `AI_RESEARCH_GOLD_RESERVE` | `300.0` | Золото, которое ИИ держит нетронутым на найм, прежде чем платить за науку |
+| 331 | `AI_RESEARCH_WOOD_RESERVE` | `500.0` | Резерв дерева под найм: после мира исследования ждут, пока на складе не наберётся столько дерева (в мир — не ж |
 
 ### СПОСОБНОСТИ-РЕЖИМЫ ОТРЯДОВ (колонка D древа)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 327 | `AI_BUY_SQUAD_ABILITIES` | `true` | Докупать способности каждому отряду; резерв золота под докупку (отдельный) |
-| 328 | `AI_ABILITY_GOLD_RESERVE` | `500.0` |  |
+| 335 | `AI_BUY_SQUAD_ABILITIES` | `true` | Докупать способности каждому отряду; резерв золота под докупку (отдельный) |
+| 336 | `AI_ABILITY_GOLD_RESERVE` | `500.0` |  |
 
 ### ФЛАНГОВЫЙ ОБХОД МЕЧНИКОВ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 332 | `AI_WARRIOR_FLANK` | `true` | Мечники обходят чужой строй по дуге к стрелкам в тылу |
-| 334 | `FLANK_ARC_RADIUS` | `24.0` | Насколько широко мечники обходят чужой строй, м (вбок от курса) |
-| 336 | `FLANK_TRIGGER_DIST` | `22.0` | С какой дистанции до цели начинается обход, м (ближе — поздно) |
-| 338 | `FLANK_REACH` | `55.0` | В каком радиусе от цели волны ищутся стрелки игрока, м |
-| 340 | `RANGED_ATTACK_RANGE` | `6.0` | Дальность оружия, выше которой боец считается СТРЕЛКОМ, м |
+| 340 | `AI_WARRIOR_FLANK` | `true` | Мечники обходят чужой строй по дуге к стрелкам в тылу |
+| 342 | `FLANK_ARC_RADIUS` | `24.0` | Насколько широко мечники обходят чужой строй, м (вбок от курса) |
+| 344 | `FLANK_TRIGGER_DIST` | `22.0` | С какой дистанции до цели начинается обход, м (ближе — поздно) |
+| 346 | `FLANK_REACH` | `55.0` | В каком радиусе от цели волны ищутся стрелки игрока, м |
+| 348 | `RANGED_ATTACK_RANGE` | `6.0` | Дальность оружия, выше которой боец считается СТРЕЛКОМ, м |
 
 ### КАЙТ ЛУЧНИКОВ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 344 | `AI_ARCHER_KITE` | `true` | Подошла пехота — лучники отходят за спину своих копейщиков и стреляют оттуда |
-| 346 | `KITE_TRIGGER_DIST` | `13.0` | Ближе этого чужая пехота считается угрозой лучникам, м |
-| 348 | `KITE_BACK_DIST` | `8.0` | На сколько м ЗА спину прикрывающего отряда отходят лучники |
+| 352 | `AI_ARCHER_KITE` | `true` | Подошла пехота — лучники отходят за спину своих копейщиков и стреляют оттуда |
+| 354 | `KITE_TRIGGER_DIST` | `13.0` | Ближе этого чужая пехота считается угрозой лучникам, м |
+| 356 | `KITE_BACK_DIST` | `8.0` | На сколько м ЗА спину прикрывающего отряда отходят лучники |
 
 ### ОТСТУПЛЕНИЕ ОТРЯДА В КРЕПОСТЬ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 352 | `AI_SQUAD_RETREAT` | `true` | Выбитый отряд уходит в замок лечиться и пополняться |
-| 354 | `RETREAT_STRENGTH` | `0.35` | Доля силы отряда (живые × здоровье от полного), ниже которой он уходит |
-| 356 | `RETREAT_STRENGTH_VETERAN` | `0.30` | Тот же порог у опытного отряда (ранг от RETREAT_VETERAN_LEVEL) |
-| 358 | `RETREAT_REFILL_STRENGTH` | `0.5` | Ниже этой доли силы отряд БЕЗ противника рядом идёт в замок лечиться и пополняться (ручка ai_refill_home) |
-| 360 | `RETREAT_VETERAN_LEVEL` | `1` | С какого уровня ветеранства отряд считается «опытным» (лычки — это 1-3) |
-| 362 | `RETREAT_THREAT_RADIUS` | `26.0` | Радиус поиска угрозы, м: без противника рядом отряд не отступает |
-| 364 | `AI_NO_RETREAT_IN_MELEE` | `true` | Завязался в рукопашной — дерётся до конца (отход только до и после контакта) |
-| 367 | `AI_NO_RETREAT_RANGE` | `0.0` | Запрет отхода ближе стольких м к противнику; 0 — правила нет (выключено намеренно) |
+| 360 | `AI_SQUAD_RETREAT` | `true` | Выбитый отряд уходит в замок лечиться и пополняться |
+| 362 | `RETREAT_STRENGTH` | `0.35` | Доля силы отряда (живые × здоровье от полного), ниже которой он уходит |
+| 364 | `RETREAT_STRENGTH_VETERAN` | `0.30` | Тот же порог у опытного отряда (ранг от RETREAT_VETERAN_LEVEL) |
+| 366 | `RETREAT_REFILL_STRENGTH` | `0.5` | Ниже этой доли силы отряд БЕЗ противника рядом идёт в замок лечиться и пополняться (ручка ai_refill_home) |
+| 368 | `RETREAT_VETERAN_LEVEL` | `1` | С какого уровня ветеранства отряд считается «опытным» (лычки — это 1-3) |
+| 370 | `RETREAT_THREAT_RADIUS` | `26.0` | Радиус поиска угрозы, м: без противника рядом отряд не отступает |
+| 372 | `AI_NO_RETREAT_IN_MELEE` | `true` | Завязался в рукопашной — дерётся до конца (отход только до и после контакта) |
+| 375 | `AI_NO_RETREAT_RANGE` | `0.0` | Запрет отхода ближе стольких м к противнику; 0 — правила нет (выключено намеренно) |
 
 ### ФАЛАНГА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 371 | `PHALANX_RANKS` | `4` | Сколько шеренг держит отряд копейщиков (колонки выводятся: ceil(людей / шеренг)) |
-| 373 | `AI_SPEAR_PHALANX_ON_MARCH` | `true` | Копейщики держат стойку ЗАЩИТА и на марше, пока противника нет рядом |
-| 375 | `CONTACT_RADIUS` | `24.0` | Ближе этого противник — «контакт», м: копейщики в АТАКУ, лучники в кайт |
-| 378 | `RETREAT_MIN_SEC` | `12.0` | Решение об отходе держится столько секунд (= Unit.RETREAT_LOCK_SEC) |
+| 379 | `PHALANX_RANKS` | `4` | Сколько шеренг держит отряд копейщиков (колонки выводятся: ceil(людей / шеренг)) |
+| 381 | `AI_SPEAR_PHALANX_ON_MARCH` | `true` | Копейщики держат стойку ЗАЩИТА и на марше, пока противника нет рядом |
+| 383 | `CONTACT_RADIUS` | `24.0` | Ближе этого противник — «контакт», м: копейщики в АТАКУ, лучники в кайт |
+| 386 | `RETREAT_MIN_SEC` | `12.0` | Решение об отходе держится столько секунд (= Unit.RETREAT_LOCK_SEC) |
 
 ### ЗАСЛОН У БАЗЫ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 382 | `AI_BASE_SCREEN` | `true` | Гарнизон стоит строем лицом к противнику: копья впереди, стрелки за ними, мечи по краям |
-| 384 | `SCREEN_SPEAR_DIST` | `13.0` | Дистанции от замка по родам войск, м; разнос фланговых мечников вбок, м |
-| 385 | `SCREEN_BOW_DIST` | `7.0` |  |
-| 386 | `SCREEN_FLANK_DIST` | `10.0` |  |
-| 387 | `SCREEN_FLANK_SIDE` | `12.0` |  |
-| 389 | `SCREEN_SQUAD_GAP` | `2.2` | Просвет между соседними отрядами заслона, м (ширина фронта выводится) |
-| 391 | `SCREEN_MAX_WIDTH` | `64.0` | Сколько м фронта под одну линию заслона; не поместившиеся — во второй эшелон |
-| 393 | `SCREEN_ROW_DEPTH` | `7.0` | Насколько второй эшелон стоит позади первого, м |
+| 390 | `AI_BASE_SCREEN` | `true` | Гарнизон стоит строем лицом к противнику: копья впереди, стрелки за ними, мечи по краям |
+| 392 | `SCREEN_SPEAR_DIST` | `13.0` | Дистанции от замка по родам войск, м; разнос фланговых мечников вбок, м |
+| 393 | `SCREEN_BOW_DIST` | `7.0` |  |
+| 394 | `SCREEN_FLANK_DIST` | `10.0` |  |
+| 395 | `SCREEN_FLANK_SIDE` | `12.0` |  |
+| 397 | `SCREEN_SQUAD_GAP` | `2.2` | Просвет между соседними отрядами заслона, м (ширина фронта выводится) |
+| 399 | `SCREEN_MAX_WIDTH` | `64.0` | Сколько м фронта под одну линию заслона; не поместившиеся — во второй эшелон |
+| 401 | `SCREEN_ROW_DEPTH` | `7.0` | Насколько второй эшелон стоит позади первого, м |
 
 ### СЦЕНАРИЙ ГЛОБАЛЬНОГО ИИ КАРТЫ (RedAI.gd)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 444 | `SORTIE_ARMY_FRACTION` | `0.30` | Доля армии на стычки вне баз (вылазка + рейд) в мирную фазу |
-| 447 | `AI_TOWER_PERIMETER` | `true` | Периметр базы: пары копейщики/лучники у башен — копья впереди на SPEAR_AHEAD, луки позади на BOW_BEHIND, пары  |
-| 448 | `PERIMETER_SPEAR_AHEAD` | `6.0` |  |
-| 449 | `PERIMETER_BOW_BEHIND` | `4.0` |  |
-| 450 | `PERIMETER_SIDE` | `7.0` |  |
-| 453 | `AI_FORD_FIRST` | `true` | Борьба за брод: рудник у брода — первая цель; группа SPEAR + ARCHER отрядов, формируется при армии не меньше F |
-| 454 | `FORD_SPEAR_SQUADS` | `3` |  |
-| 455 | `FORD_ARCHER_SQUADS` | `1` |  |
-| 456 | `FORD_MIN_SQUADS` | `6` |  |
-| 458 | `PHALANX_RANKS_MARCH` | `2` | Копейщики группы на марше — широко (столько шеренг), ближе DEEP_RANGE, м, к броду — PHALANX_RANKS |
-| 459 | `FORD_DEEP_RANGE` | `45.0` |  |
-| 462 | `AI_TROLL_HUNT` | `true` | Вылазки на троллей ради опыта: раз в INTERVAL, не раньше FIRST_SEC, не дольше MAX_SEC; запас ниже RETREAT_STRE |
-| 463 | `HUNT_INTERVAL_SEC` | `120.0` |  |
-| 464 | `HUNT_FIRST_SEC` | `240.0` |  |
-| 465 | `HUNT_MAX_SEC` | `90.0` |  |
-| 466 | `HUNT_RETREAT_STRENGTH` | `0.5` |  |
-| 469 | `RECON_EVERY` | `3` | Разведка боем 2 : 1: каждый RECON_EVERY-й рейд — чистая разведка на RECON_DEPTH м от базы игрока; «дошёл» — бл |
-| 470 | `RECON_DEPTH` | `30.0` |  |
-| 471 | `RECON_ARRIVE` | `14.0` |  |
+| 452 | `SORTIE_ARMY_FRACTION` | `0.30` | Доля армии на стычки вне баз (вылазка + рейд) в мирную фазу |
+| 455 | `AI_TOWER_PERIMETER` | `true` | Периметр базы: пары копейщики/лучники у башен — копья впереди на SPEAR_AHEAD, луки позади на BOW_BEHIND, пары  |
+| 456 | `PERIMETER_SPEAR_AHEAD` | `6.0` |  |
+| 457 | `PERIMETER_BOW_BEHIND` | `4.0` |  |
+| 458 | `PERIMETER_SIDE` | `7.0` |  |
+| 461 | `AI_FORD_FIRST` | `true` | Борьба за брод: рудник у брода — первая цель; группа SPEAR + ARCHER отрядов, формируется при армии не меньше F |
+| 462 | `FORD_SPEAR_SQUADS` | `3` |  |
+| 463 | `FORD_ARCHER_SQUADS` | `1` |  |
+| 464 | `FORD_MIN_SQUADS` | `6` |  |
+| 466 | `PHALANX_RANKS_MARCH` | `2` | Копейщики группы на марше — широко (столько шеренг), ближе DEEP_RANGE, м, к броду — PHALANX_RANKS |
+| 467 | `FORD_DEEP_RANGE` | `45.0` |  |
+| 470 | `AI_TROLL_HUNT` | `true` | Вылазки на троллей ради опыта: раз в INTERVAL, не раньше FIRST_SEC, не дольше MAX_SEC; запас ниже RETREAT_STRE |
+| 471 | `HUNT_INTERVAL_SEC` | `120.0` |  |
+| 472 | `HUNT_FIRST_SEC` | `240.0` |  |
+| 473 | `HUNT_MAX_SEC` | `90.0` |  |
+| 474 | `HUNT_RETREAT_STRENGTH` | `0.5` |  |
+| 477 | `RECON_EVERY` | `3` | Разведка боем 2 : 1: каждый RECON_EVERY-й рейд — чистая разведка на RECON_DEPTH м от базы игрока; «дошёл» — бл |
+| 478 | `RECON_DEPTH` | `30.0` |  |
+| 479 | `RECON_ARRIVE` | `14.0` |  |
 
 ### ЭКОНОМИКА КРАСНОГО v2 (ТЗ 30.10.2026, ручка ai_eco_v2, scripts/ai/RedEconomy.gd)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 475 | `ECO_WORKER_LIMIT_MULT` | `1.5` | Потолок рабочих: множитель к AI_WORKER_LIMIT; до ECO_WORKER_TARGET — найм в приоритете |
-| 476 | `ECO_WORKER_TARGET` | `28` |  |
-| 478 | `ECO_PENS` | `2` | Загоны у базы и фермеров на загон (мясо — второй источник еды после домов) |
-| 479 | `ECO_FARMERS_PER_PEN` | `3` |  |
-| 481 | `ECO_STOREHOUSES` | `2` | Склады у дальних делянок: рабочий дальше ECO_STORE_FAR_M от точки сдачи — повод для склада |
-| 482 | `ECO_STORE_FAR_M` | `28.0` |  |
-| 483 | `ECO_STORE_MIN_WORKERS` | `3` |  |
-| 485 | `ECO_FOOD_TARGET` | `700.0` | Рынок: держать еду не ниже FOOD_TARGET, платить излишком сверх KEEP (дерево/золото/камень) |
-| 486 | `ECO_TRADE_KEEP` | `{…}` |  |
-| 487 | `ECO_TRADE_EVERY_SEC` | `6.0` |  |
-| 489 | `ECO_STONE_SURPLUS` | `4000.0` | Камень сверх этого уходит в золото (кузница и рыцари платят золотом) |
+| 483 | `ECO_WORKER_LIMIT_MULT` | `1.5` | Потолок рабочих: множитель к AI_WORKER_LIMIT; до ECO_WORKER_TARGET — найм в приоритете |
+| 484 | `ECO_WORKER_TARGET` | `28` |  |
+| 486 | `ECO_PENS` | `2` | Загоны у базы и фермеров на загон (мясо — второй источник еды после домов) |
+| 487 | `ECO_FARMERS_PER_PEN` | `3` |  |
+| 489 | `ECO_STOREHOUSES` | `2` | Склады у дальних делянок: рабочий дальше ECO_STORE_FAR_M от точки сдачи — повод для склада |
+| 490 | `ECO_STORE_FAR_M` | `28.0` |  |
+| 491 | `ECO_STORE_MIN_WORKERS` | `3` |  |
+| 494 | `ECO_STOREHOUSES_NEAR` | `6` | ТЗ 22.11.2026 (ручка red_store_near): потолок складов вместо ECO_STOREHOUSES, склад — у СКОПЛЕНИЯ дальних деля |
+| 495 | `ECO_STORE_CLUSTER_R` | `22.0` |  |
+| 497 | `ECO_FOOD_TARGET` | `700.0` | Рынок: держать еду не ниже FOOD_TARGET, платить излишком сверх KEEP (дерево/золото/камень) |
+| 498 | `ECO_TRADE_KEEP` | `{…}` |  |
+| 499 | `ECO_TRADE_EVERY_SEC` | `6.0` |  |
+| 501 | `ECO_STONE_SURPLUS` | `4000.0` | Камень сверх этого уходит в золото (кузница и рыцари платят золотом) |
 
 ### ТАКТИКА КРАСНОГО (ТЗ 30.10.2026, scripts/ai/RedTactics.gd)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 494 | `RG_CLUSTER_R` | `40.0` | Перегруппировка: отряды в RG_CLUSTER_R, м, — одна группа; бой был за RG_RECENT_SEC, тихо RG_QUIET_SEC и врагов |
-| 495 | `RG_RECENT_SEC` | `30.0` |  |
-| 496 | `RG_QUIET_SEC` | `4.0` |  |
-| 497 | `RG_SCAN_R` | `26.0` |  |
-| 498 | `RG_MAX_SEC` | `22.0` |  |
-| 500 | `RG_ARRIVE_M` | `3.5` | Отряд встал: центр в RG_ARRIVE_M от места и в покое не меньше RG_IDLE_FRAC бойцов |
-| 501 | `RG_IDLE_FRAC` | `0.7` |  |
-| 503 | `RG_ROW_GAP` | `3.0` | Зазор между рядами кирпичей корпуса, м |
-| 506 | `CORPS_MIN_DIST` | `25.0` | Корпус: стычка дальше CORPS_MIN_DIST, м, от рубежа и ближе CORPS_REACH — заслон встаёт кирпичами 2×N в CORPS_S |
-| 507 | `CORPS_REACH` | `90.0` |  |
-| 508 | `CORPS_STANDOFF` | `12.0` |  |
-| 509 | `CORPS_HOLD_SEC` | `30.0` |  |
-| 510 | `CORPS_ENGAGE_R` | `16.0` |  |
-| 513 | `PINCER_MIN` | `6` | Клещи штурма: волна от PINCER_MIN отрядов — по PINCER_SHARE на каждое крыло; крыло бежит на PINCER_WIDE, м, вб |
-| 514 | `PINCER_SHARE` | `0.2` |  |
-| 515 | `PINCER_WIDE` | `30.0` |  |
-| 516 | `PINCER_BACK` | `10.0` |  |
-| 517 | `PINCER_DEEP` | `12.0` |  |
-| 518 | `PINCER_STAGE_M` | `12.0` |  |
-| 519 | `PINCER_WING_GAP` | `12.0` | # разнос крыльев одной стороны, м |
-| 522 | `SP_HOLD_SEC` | `20.0` | Опорная точка: группа брода/рудника простояла у цели SP_HOLD_SEC — вышка в SP_BEHIND, м, за линией и лучники н |
-| 523 | `SP_NEAR_M` | `16.0` |  |
-| 524 | `SP_BEHIND` | `9.0` |  |
-| 525 | `SP_TOWERS` | `2` |  |
+| 506 | `RG_CLUSTER_R` | `40.0` | Перегруппировка: отряды в RG_CLUSTER_R, м, — одна группа; бой был за RG_RECENT_SEC, тихо RG_QUIET_SEC и врагов |
+| 507 | `RG_RECENT_SEC` | `30.0` |  |
+| 508 | `RG_QUIET_SEC` | `4.0` |  |
+| 509 | `RG_SCAN_R` | `26.0` |  |
+| 510 | `RG_MAX_SEC` | `22.0` |  |
+| 512 | `RG_ARRIVE_M` | `3.5` | Отряд встал: центр в RG_ARRIVE_M от места и в покое не меньше RG_IDLE_FRAC бойцов |
+| 513 | `RG_IDLE_FRAC` | `0.7` |  |
+| 515 | `RG_ROW_GAP` | `3.0` | Зазор между рядами кирпичей корпуса, м |
+| 518 | `CORPS_MIN_DIST` | `25.0` | Корпус: стычка дальше CORPS_MIN_DIST, м, от рубежа и ближе CORPS_REACH — заслон встаёт кирпичами 2×N в CORPS_S |
+| 519 | `CORPS_REACH` | `90.0` |  |
+| 520 | `CORPS_STANDOFF` | `12.0` |  |
+| 521 | `CORPS_HOLD_SEC` | `30.0` |  |
+| 522 | `CORPS_ENGAGE_R` | `16.0` |  |
+| 525 | `PINCER_MIN` | `6` | Клещи штурма: волна от PINCER_MIN отрядов — по PINCER_SHARE на каждое крыло; крыло бежит на PINCER_WIDE, м, вб |
+| 526 | `PINCER_SHARE` | `0.2` |  |
+| 527 | `PINCER_WIDE` | `30.0` |  |
+| 528 | `PINCER_BACK` | `10.0` |  |
+| 529 | `PINCER_DEEP` | `12.0` |  |
+| 530 | `PINCER_STAGE_M` | `12.0` |  |
+| 531 | `PINCER_WING_GAP` | `12.0` | # разнос крыльев одной стороны, м |
+| 534 | `SP_HOLD_SEC` | `20.0` | Опорная точка: группа брода/рудника простояла у цели SP_HOLD_SEC — вышка в SP_BEHIND, м, за линией и лучники н |
+| 535 | `SP_NEAR_M` | `16.0` |  |
+| 536 | `SP_BEHIND` | `9.0` |  |
+| 537 | `SP_TOWERS` | `2` |  |
+
+### ПРИОРИТЕТЫ ЦЕЛЕЙ КРАСНОГО (ТЗ 20.11.2026, четвёртое письмо, п. 3)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 543 | `PRIO_CLASSES` | `{…` | Классы целей: имя → роды (stat_id). Порядок ключей = номер класса в ядре (с 1; 0 — «прочие»). Рыцарь — warrior |
+| 555 | `RED_TARGET_PRIORITY` | `{…` | Род красного → классы целей по убыванию приоритета (кого нет в списке — вес 1) |
+| 563 | `RED_PRIO_WEIGHTS` | `[…]` | Вес места в списке: счёт цели = дистанция / вес (1-я в списке — ×3.0 дальше ближайшего) |
+| 565 | `RED_TARGET_AVOID` | `{…}` | Классы, которых род сторонится (вес < 1): конница — копья в лоб |
+| 567 | `RED_PRIO_SCAN_R` | `45.0` | Радиус, в котором план отряда ищет цель по приоритету, м (дальше — ближайшая, как прежде) |
+| 569 | `RED_PRIO_EXTRA_R` | `12.0` | Приоритетная цель — не дальше выбранной планом больше чем на столько, м |
+| 627 | `RED_PATROL_HOLD_SEC` | `45.0` | Патруль красного меняет точку дуги не чаще этого, с (ручка red_patrol_calm; без неё — PATROL_DWELL) |
+
+### БЛОК КРАСНОЙ ВОЛНЫ (ТЗ 20.11.2026, четвёртое письмо, п. 3, scripts/ai/RedFront.gd)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 631 | `RED_BLOCK_WIDTH` | `70.0` | Ширина линии блока по фронту, м (лишние отряды — следующей линией за ней) |
+| 633 | `RED_BLOCK_TURN_DEG` | `30.0` | Курс блока у цели меняется только при повороте больше этого, градусы |
+| 635 | `RED_BLOCK_ANCHOR_EPS` | `12.0` | Якорь блока у цели переносится, только когда цель ушла дальше этого, м |
+| 637 | `RG_INPLACE_M` | `10.0` | Сбор после боя (red_regroup_calm): отряды в RG_INPLACE_M, м, от точки роли не собираются; новый сбор отряда —  |
+| 638 | `RG_COOLDOWN_SEC` | `40.0` |  |
+| 640 | `RED_LINE_STEP_HYST` | `0.35` | Рубеж красного (red_line_steady): шаг держится, пока новый отличается не больше чем на долю; место — прежнее,  |
+| 641 | `RED_LINE_KEEP_FRAC` | `0.75` |  |
+| 643 | `RED_LINE_CENTRE_HOLD_M` | `12.0` | red_line_calm (ТЗ 21.11.2026): центр рубежа держится, пока новый ближе этого (м); курс — пока поворот меньше э |
+| 644 | `RED_LINE_COURSE_HOLD_DEG` | `8.0` |  |
+| 646 | `RED_RETAL_TURN_DEG` | `15.0` | Ответный удар: курс держится, пока поворот меньше, град (red_retal_stable) |
+| 648 | `RED_REISSUE_SAME_SEC` | `12.0` | Та же роль: сдвиг точки переиздаётся не чаще, с, и сразу — только дальше, м (red_reissue_cooldown) |
+| 649 | `RED_REISSUE_BIG_M` | `25.0` |  |
+| 651 | `RED_NUDGE_AFTER_PLAN_SEC` | `10.0` | Подталкивание не раньше, с после свежего плана (red_nudge_after_plan) |
+| 654 | `RED_ASSAULT_KEEP_FRAC` | `0.6` | Защёлка режима армии после часа штурма (red_no_army_swing): выход из волны — армия ниже этой доли порога волны |
+| 655 | `RED_MODE_MIN_SEC` | `120.0` |  |
 
 ## `scripts/unit_stats_config.gd`
 
@@ -807,488 +853,515 @@
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 335 | `GATHER_TIME_MULT` | `{…` | Доля базового gather_time на каждом ресурсе |
-| 343 | `GATHER_BONUS_KEY` | `{…` | Какой ключ бонуса кузницы ускоряет добычу ИМЕННО этого ресурса |
-| 354 | `GATHER_PCT_CAP` | `0.60` | Потолок ускорения добычи раздельной веткой кузницы — доля цикла долой |
-| 357 | `HIRE_DISCOUNT_CAP` | `0.60` | Потолок удешевления найма: самый дешёвый рабочий всё равно стоит еды |
-| 359 | `TRAIN_SPEED_CAP` | `0.70` | Потолок ускорения найма и стройки (доля долой от времени) |
-| 362 | `_GobCfg` | `preload("res://scripts/goblin/goblin_…` | Размеры гоблинских отрядов лежат в их собственном конфиге (см. squad_size) |
+| 343 | `GATHER_TIME_MULT` | `{…` | Доля базового gather_time на каждом ресурсе |
+| 351 | `GATHER_BONUS_KEY` | `{…` | Какой ключ бонуса кузницы ускоряет добычу ИМЕННО этого ресурса |
+| 362 | `GATHER_PCT_CAP` | `0.60` | Потолок ускорения добычи раздельной веткой кузницы — доля цикла долой |
+| 365 | `HIRE_DISCOUNT_CAP` | `0.60` | Потолок удешевления найма: самый дешёвый рабочий всё равно стоит еды |
+| 367 | `TRAIN_SPEED_CAP` | `0.70` | Потолок ускорения найма и стройки (доля долой от времени) |
+| 370 | `_GobCfg` | `preload("res://scripts/goblin/goblin_…` | Размеры гоблинских отрядов лежат в их собственном конфиге (см. squad_size) |
 
 ### СТОЙКИ ОТРЯДА (STANCES) — кнопки [АТАКА] / [ЗАЩИТА]
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 365 | `STANCE_ATTACK` | `"attack"` |  |
-| 366 | `STANCE_DEFENSE` | `"defense"` |  |
-| 370 | `PUSH_RANK_SUPPORT` | `0.5` | Общий множитель силы толчка (knockback) для всех юнитов Прибавка к напору и упору за каждого своего в ряду за  |
-| 371 | `PUSH_GLOBAL_SCALE` | `0.35` |  |
+| 373 | `STANCE_ATTACK` | `"attack"` |  |
+| 374 | `STANCE_DEFENSE` | `"defense"` |  |
+| 378 | `PUSH_RANK_SUPPORT` | `0.5` | Общий множитель силы толчка (knockback) для всех юнитов Прибавка к напору и упору за каждого своего в ряду за  |
+| 379 | `PUSH_GLOBAL_SCALE` | `0.35` |  |
 
 ### MASS-PUSH (ТЗ 10.11.2026): вес головы по роду, сила отряда = живые × вес
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 375 | `PUSH_WEIGHT` | `{…` | Сумма весов отрядов стороны в MASS_R вокруг отряда — «коэффициент давления масс» (GameManager._sweep_mass); пе |
-| 386 | `TTK_HEALTH_MULT` | `1.5` | Долгий бой: запас жизни родов из TTK_UNITS × TTK_HEALTH_MULT, пехотный толчок × INFANTRY_PRESS_MULT (ручка per |
-| 387 | `TTK_UNITS` | `[…` |  |
-| 389 | `INFANTRY_PRESS_MULT` | `1.8` |  |
-| 391 | `STANCES` | `{…` |  |
+| 383 | `PUSH_WEIGHT` | `{…` | Сумма весов отрядов стороны в MASS_R вокруг отряда — «коэффициент давления масс» (GameManager._sweep_mass); пе |
+| 394 | `TTK_HEALTH_MULT` | `1.5` | Долгий бой: запас жизни родов из TTK_UNITS × TTK_HEALTH_MULT, пехотный толчок × INFANTRY_PRESS_MULT (ручка per |
+| 395 | `TTK_UNITS` | `[…` |  |
+| 397 | `INFANTRY_PRESS_MULT` | `1.8` |  |
+| 399 | `STANCES` | `{…` |  |
 
 ### ШАГ ПЕХОТЫ = БЕГ − 15 %
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 418 | `RUN_SPEED_FACTOR` | `1.35` | Шаг копейщиков, лучников, мечников и монахов = прежний бег × WALK_FROM_RUN; бег как абсолют не меняется |
-| 419 | `WALK_FROM_RUN` | `0.85` | # новый шаг = бег × 0.85 |
-| 420 | `WALK_BOOST_UNITS` | `[…]` |  |
-| 421 | `RETREAT_RUN_MULT` | `1.30` | # отход в замок: бег +30 % |
+| 426 | `RUN_SPEED_FACTOR` | `1.35` | Шаг копейщиков, лучников, мечников и монахов = прежний бег × WALK_FROM_RUN; бег как абсолют не меняется |
+| 427 | `WALK_FROM_RUN` | `0.85` | # новый шаг = бег × 0.85 |
+| 428 | `WALK_BOOST_UNITS` | `[…]` |  |
+| 429 | `RETREAT_RUN_MULT` | `1.30` | # отход в замок: бег +30 % |
 
 ### ОТСТУП ОТ СКАЛ ПРИ ОБХОДЕ, м от кромки (Unit.nav_clearance по роду войск)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 434 | `NAV_CLEARANCE_INFANTRY` | `1.5` |  |
-| 435 | `NAV_CLEARANCE_CAVALRY` | `2.2` |  |
-| 436 | `NAV_CLEARANCE_GIANT` | `3.5` |  |
-| 437 | `NAV_CLEARANCE_TROLL` | `4.0` |  |
+| 442 | `NAV_CLEARANCE_INFANTRY` | `1.5` |  |
+| 443 | `NAV_CLEARANCE_CAVALRY` | `2.2` |  |
+| 444 | `NAV_CLEARANCE_GIANT` | `3.5` |  |
+| 445 | `NAV_CLEARANCE_TROLL` | `4.0` |  |
 
 ### БРОНЯ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 441 | `ARMOR_SOFTNESS` | `25.0` | Мягкость брони: урон × SOFTNESS / (SOFTNESS + защита) |
-| 443 | `ARMOR_MIN_TOTAL` | `-12.0` | Нижний предел суммарной защиты (минус — уязвимость) |
+| 449 | `ARMOR_SOFTNESS` | `25.0` | Мягкость брони: урон × SOFTNESS / (SOFTNESS + защита) |
+| 451 | `ARMOR_MIN_TOTAL` | `-12.0` | Нижний предел суммарной защиты (минус — уязвимость) |
 
 ### МОРАЛЬ И ПАНИКА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 452 | `MORALE_MAX` | `100.0` | потолок морали отряда |
-| 454 | `MORALE_LOSS_PER_DEATH` | `40.0` | Потеря морали за гибель бойца: число / полный штат отряда |
-| 455 | `MORALE_LOSS_PER_HIT` | `0.02` | потеря за полученный удар |
-| 456 | `MORALE_GAIN_PER_KILL` | `2.0` | прибавка за убийство |
-| 457 | `MORALE_REGEN_PER_SEC` | `3.0` | восстановление, в секунду |
-| 460 | `PANIC_THRESHOLD` | `0.30` | Пороги паники: доля морали (абсолютный) и доля от базовой морали рода (относительный) |
-| 461 | `PANIC_RATIO` | `0.5` | справочно: код не читает |
-| 464 | `PANIC_LAST_MEN` | `6` | «Нас почти не осталось»: паника по счёту живых (не больше LAST_MEN при штате от MIN_ROSTER) |
-| 467 | `PANIC_ALIVE_FRAC` | `0.30` | Предохранитель: паника возможна только при живых не больше этой доли полного штата |
-| 470 | `PANIC_ALIVE_CAP` | `{…}` | Потолок «живых к моменту срыва» по роду (ТЗ 11.11.2026): конница бежит, только когда осталось не больше стольк |
-| 475 | `PANIC_CHANCE` | `0.5` | Шанс паники на каждую новую потерю ниже порога (аура своей легенды делит, чужой — умножает) |
-| 477 | `PANIC_STUN_SEC` | `14.0` | Ступор (потеря управления), с |
-| 479 | `PANIC_CONE_DEG` | `30.0` | Полуугол конуса разбега, град |
-| 481 | `PANIC_EDGE_MARGIN` | `18.0` | Отступ от края карты при выборе точки бегства, м |
-| 483 | `PANIC_FLEE_DIST` | `12.0` | Дальность разбега, м (врассыпную) |
-| 485 | `PANIC_THREAT_R` | `30.0` | Радиус, в котором паника ищет угрозу для вектора бегства, м |
-| 487 | `PANIC_MAX_RUNS` | `1` | Паника — один раз: отбежал → в замок лечиться; места нет — ждёт у кольца замка |
-| 488 | `PANIC_HEAL_RETRY_SEC` | `10.0` | переспрос места в замке, с |
-| 489 | `PANIC_HEAL_WAIT_R` | `3.0` | где ждать у кольца замка, м |
-| 491 | `PANIC_SPREAD` | `4.0` | Разброс паникующих у точки бегства, м (× √штата); сбор — в SPREAD × REGROUP_MULT |
-| 492 | `PANIC_REGROUP_MULT` | `1.6` |  |
-| 494 | `PANIC_ARMOR_MULT` | `0.70` | Во сколько раз режется защита паникующего (−30 %) |
-| 495 | `PANIC_RECOVER_MORALE` | `0.55` | мораль после восстановления, доля MORALE_MAX |
+| 460 | `MORALE_MAX` | `100.0` | потолок морали отряда |
+| 462 | `MORALE_LOSS_PER_DEATH` | `40.0` | Потеря морали за гибель бойца: число / полный штат отряда |
+| 463 | `MORALE_LOSS_PER_HIT` | `0.02` | потеря за полученный удар |
+| 464 | `MORALE_GAIN_PER_KILL` | `2.0` | прибавка за убийство |
+| 465 | `MORALE_REGEN_PER_SEC` | `3.0` | восстановление, в секунду |
+| 468 | `PANIC_THRESHOLD` | `0.30` | Пороги паники: доля морали (абсолютный) и доля от базовой морали рода (относительный) |
+| 469 | `PANIC_RATIO` | `0.5` | справочно: код не читает |
+| 472 | `PANIC_LAST_MEN` | `6` | «Нас почти не осталось»: паника по счёту живых (не больше LAST_MEN при штате от MIN_ROSTER) |
+| 476 | `PREPANIC_ALIVE_FRAC` | `0.30` | Предпаника (ТЗ 27.11.2026, ручка prepanic): живых не больше этой доли штата — отряд ещё дерётся, над ним полый |
+| 478 | `PANIC_ALIVE_FRAC` | `0.17` | Паника (жребий на каждую новую потерю, бегство): живых не больше этой доли штата — вдвое ниже прежнего (из 30  |
+| 481 | `PANIC_ALIVE_CAP` | `{…}` | Потолок «живых к моменту срыва» по роду (ТЗ 11.11.2026): конница бежит, только когда осталось не больше стольк |
+
+### ТАРАН ПО ТЯЖЁЛЫМ ТЕЛАМ (тролль, туша, Свинобосс; ТЗ 13.11.2026, вечер; Unit._charge_heavy_hit)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 488 | `HEAVY_CHARGE_FRAC` | `0.05` | Доля МАКС. запаса тяжёлого за один таран при 100 % (мимо брони); затоптать насмерть тяжёлого нельзя |
+| 490 | `HEAVY_CHARGE_CAP` | `0.15` | Потолок доли за один таран при любом улучшении кузницы (300 % = 0.15 — ровно потолок) |
+| 492 | `HEAVY_WAVE_MS` | `2000` | Волна таранов по одному тяжёлому: окно, мс, и затухание k-го тарана в волне (доля × DECAY^k) |
+| 493 | `HEAVY_WAVE_DECAY` | `0.8` |  |
+| 495 | `HEAVY_KNOCK_SHARE` | `{…}` | Доля ВОЛН таранов, что сбивает тяжёлого с ног (накопитель на жертве): [таран 100 %, таран ≥ 300 %]; не сбит —  |
+| 497 | `HEAVY_FLING_MULT` | `0.4` | Отлёт сбитого тяжёлого — доля отлёта пехоты от того же тарана |
+| 499 | `HEAVY_DOWN_MULT` | `0.6` | Срок «лежит» у сбитого тяжёлого — доля срока пехоты |
+| 501 | `HEAVY_SHOVE_M` | `0.35` | Не сбит — толчок на столько метров по ходу удара |
+| 503 | `HEAVY_RAM_RECOIL` | `{…}` | Не сбит — всадник теряет эту долю СВОЕГО макс. запаса (влетел в стену мяса), по роду жертвы |
+| 505 | `PANIC_CHANCE` | `0.5` | Шанс паники на каждую новую потерю ниже порога (аура своей легенды делит, чужой — умножает) |
+| 507 | `PANIC_STUN_SEC` | `14.0` | Ступор (потеря управления), с |
+| 509 | `PANIC_CONE_DEG` | `30.0` | Полуугол конуса разбега, град |
+| 511 | `PANIC_EDGE_MARGIN` | `18.0` | Отступ от края карты при выборе точки бегства, м |
+| 513 | `PANIC_FLEE_DIST` | `12.0` | Дальность разбега, м (врассыпную) |
+| 515 | `PANIC_THREAT_R` | `30.0` | Радиус, в котором паника ищет угрозу для вектора бегства, м |
+| 517 | `PANIC_MAX_RUNS` | `1` | Паника — один раз: отбежал → в замок лечиться; места нет — ждёт у кольца замка |
+| 518 | `REST_REGEN_DELAY_SEC` | `20.0` | отдых лечит: сколько отряд должен простоять без ударов, с |
+| 519 | `REST_REGEN_TICK_SEC` | `5.0` | отдых лечит: такт, с |
+| 520 | `REST_REGEN_FRAC` | `0.01` | отдых лечит: доля запаса жизни за такт (полный запас — за ~8 минут) |
+| 521 | `PANIC_HEAL_RETRY_SEC` | `10.0` | переспрос места в замке, с |
+| 522 | `PANIC_HEAL_WAIT_R` | `3.0` | где ждать у кольца замка, м |
+| 524 | `PANIC_SPREAD` | `4.0` | Разброс паникующих у точки бегства, м (× √штата); сбор — в SPREAD × REGROUP_MULT |
+| 525 | `PANIC_REGROUP_MULT` | `1.6` |  |
+| 527 | `PANIC_ARMOR_MULT` | `0.70` | Во сколько раз режется защита паникующего (−30 %) |
+| 528 | `PANIC_RECOVER_MORALE` | `0.55` | мораль после восстановления, доля MORALE_MAX |
 
 ### ПОСЛЕДНИЙ ВЫЖИВШИЙ (узел кузницы LAST_STAND_CELL у пехоты, ТЗ 28.10.2026, блок 3)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 499 | `LAST_STAND_CHANCE` | `0.4` | Шанс, что последний боец выбитого отряда уцелеет призраком (жребий — AudioManager.rng) |
-| 501 | `LAST_STAND_HP_FRAC` | `0.10` | Доля запаса, с которой уцелевший уходит в крепость |
-| 503 | `LAST_STAND_GHOST_SEC` | `90.0` | Срок призрака, с: чужие его не видят, пока идёт лечиться; истёк или вошёл в гарнизон — снова как все |
-| 505 | `LAST_STAND_BLINK_SEC` | `0.5` | Период красного мигания призрака, с (вспышка в instance-цвете, как у удара) |
-| 507 | `LAST_STAND_CELL` | `"3c"` | Ячейка древа пехоты (spearman/warrior), дающая механику |
+| 532 | `LAST_STAND_CHANCE` | `0.4` | Шанс, что последний боец выбитого отряда уцелеет призраком (жребий — AudioManager.rng) |
+| 534 | `LAST_STAND_HP_FRAC` | `0.10` | Доля запаса, с которой уцелевший уходит в крепость |
+| 536 | `LAST_STAND_GHOST_SEC` | `90.0` | Срок призрака, с: чужие его не видят, пока идёт лечиться; истёк или вошёл в гарнизон — снова как все |
+| 538 | `LAST_STAND_BLINK_SEC` | `0.5` | Период красного мигания призрака, с (вспышка в instance-цвете, как у удара) |
+| 540 | `LAST_STAND_CELL` | `"3c"` | Ячейка древа пехоты (spearman/warrior), дающая механику |
 
 ### АУРА ЛЕГЕНДАРНОГО ОТРЯДА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 510 | `LEGEND_AURA_RADIUS` | `28.0` | радиус, м |
-| 511 | `LEGEND_AURA_ALLY_MULT` | `1.50` | множитель морали своих отрядов рядом |
-| 512 | `LEGEND_AURA_FOE_MULT` | `0.75` | множитель морали вражеских новобранцев рядом |
-| 514 | `LEGEND_TIER` | `10` | Ранг, с которого отряд считается легендарным (золотой вымпел): 9 ступеней + легенда |
+| 543 | `LEGEND_AURA_RADIUS` | `28.0` | радиус, м |
+| 544 | `LEGEND_AURA_ALLY_MULT` | `1.50` | множитель морали своих отрядов рядом |
+| 545 | `LEGEND_AURA_FOE_MULT` | `0.75` | множитель морали вражеских новобранцев рядом |
+| 547 | `LEGEND_TIER` | `7` | Ранг, с которого отряд считается легендарным: 6 рангов (3 белых + 3 золотых, ТЗ 27.11.2026; было 9) + легенда |
 
 ### ЧИСЛА ЛЕГЕНДАРНЫХ ПЕРКОВ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 517 | `LEGEND_PIERCE_FRAC` | `0.30` | # «Пробитие брони»: игнорирует 30 % защиты |
-| 518 | `LEGEND_HEAL_FRAC` | `0.15` | # «Кровь за кровь»: доля запаса за убийство |
-| 519 | `LEGEND_PUSH_MULT` | `2.0` | # «Таран»: во сколько раз крепче упор и напор |
+| 550 | `LEGEND_PIERCE_FRAC` | `0.30` | # «Пробитие брони»: игнорирует 30 % защиты |
+| 551 | `LEGEND_HEAL_FRAC` | `0.15` | # «Кровь за кровь»: доля запаса за убийство |
+| 552 | `LEGEND_PUSH_MULT` | `2.0` | # «Таран»: во сколько раз крепче упор и напор |
 
 ### ПОСТРОЙКИ (BUILDINGS)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 537 | `SMITH_ICONS_DIR` | `"res://assets/factions/humans/icons/b…` | Папка иконок кузницы (smith_icon_path) |
+| 570 | `SMITH_ICONS_DIR` | `"res://assets/factions/humans/icons/b…` | Папка иконок кузницы (smith_icon_path) |
 
 ### ЁМКОСТЬ КУЧИ РУДНИКА (золото / камень), единиц
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 541 | `DEFAULT_CLUSTER_GOLD` | `50000.0` | ТЗ 09.11.2026 (второе письмо): вдвое (25000/30000 → 50000/60000) |
-| 542 | `DEFAULT_CLUSTER_STONE` | `60000.0` |  |
+| 574 | `DEFAULT_CLUSTER_GOLD` | `50000.0` | ТЗ 09.11.2026 (второе письмо): вдвое (25000/30000 → 50000/60000) |
+| 575 | `DEFAULT_CLUSTER_STONE` | `60000.0` |  |
 
 ### СТАРТОВЫЙ ЗАПАС
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 579 | `PLAYER_STARTING_RESOURCES` | `{…` | Игрок: сумма стартовой инфраструктуры (крепость, 3 дома, бараки, кузница, 2 узла экономики, 5 рабочих, отряд к |
-| 587 | `AI_STARTING_RESOURCES` | `{…` | ИИ: старт равный игроку (правило партии); стороны расходятся множителями сложности (ai_resource_mult) |
-| 606 | `BUILDINGS` | `{…` | Постройки: подпись, запас жизни, время стройки одного рабочего (с), габарит (м), цена, доступна ли рабочему, и |
+| 612 | `PLAYER_STARTING_RESOURCES` | `{…` | Игрок: сумма стартовой инфраструктуры (крепость, 3 дома, бараки, кузница, 2 узла экономики, 5 рабочих, отряд к |
+| 620 | `AI_STARTING_RESOURCES` | `{…` | ИИ: старт равный игроку (правило партии); стороны расходятся множителями сложности (ai_resource_mult) |
+| 639 | `BUILDINGS` | `{…` | Постройки: подпись, запас жизни, время стройки одного рабочего (с), габарит (м), цена, доступна ли рабочему, и |
 
 ### ЕДА: ДОМА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 811 | `HOUSE_FOOD_INCOME` | `1.0` | Дом даёт мало намеренно: 40 домов ≈ 5 еды/с — две трети расхода полной армии, остальное — загоны |
-| 812 | `HOUSE_FOOD_INTERVAL` | `8.0` | как часто начисляет, секунд |
+| 844 | `HOUSE_FOOD_INCOME` | `1.0` | Дом даёт мало намеренно: 40 домов ≈ 5 еды/с — две трети расхода полной армии, остальное — загоны |
+| 845 | `HOUSE_FOOD_INTERVAL` | `8.0` | как часто начисляет, секунд |
 
 ### ЕДА: ФЕРМА — ЦЕЛЕВЫЕ ЧИСЛА РАСЧЁТА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 816 | `MEAT_PER_SEC_TARGET` | `0.44` | MEAT_PER_SEC_TARGET — цель для сверки, а не действующий темп (его дают Worker.MEAT_PER_TRIP, удары, ходка) |
-| 817 | `FARM_WORKERS_REFERENCE` | `15` | столько фермеров держит расчёт (справочно: код не читает) |
-| 818 | `FARM_SQUADS_SUPPORTED` | `15` | столько отрядов они кормят с домами (справочно: код не читает) |
+| 849 | `MEAT_PER_SEC_TARGET` | `0.44` | MEAT_PER_SEC_TARGET — цель для сверки, а не действующий темп (его дают Worker.MEAT_PER_TRIP, удары, ходка) |
+| 850 | `FARM_WORKERS_REFERENCE` | `15` | столько фермеров держит расчёт (справочно: код не читает) |
+| 851 | `FARM_SQUADS_SUPPORTED` | `15` | столько отрядов они кормят с домами (справочно: код не читает) |
 
 ### СОДЕРЖАНИЕ АРМИИ ЕДОЙ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 822 | `FOOD_UPKEEP_SOLDIER_PER_SEC` | `0.005` | Едят головы: с бойца в секунду × множитель рода (рыцарь — вдвое) |
-| 823 | `FOOD_UPKEEP_UNIT_MULT` | `{…}` |  |
-| 825 | `FOOD_UPKEEP_SQUAD_PER_SEC` | `FOOD_UPKEEP_SOLDIER_PER_SEC * 45.0` | Отрядное число — для модели экономики (economy_model.upkeep_cost): средний отряд 45 голов |
-| 826 | `FOOD_UPKEEP_WORKER_PER_SEC` | `1.0 / 30.0` | с рабочего в секунду |
-| 827 | `FOOD_UPKEEP_TICK` | `1.0` | период списания, с |
-| 828 | `FOOD_UPKEEP_FACTIONS` | `[…]` | кто платит содержание |
-| 830 | `FOOD_UPKEEP_BIG_ARMY_HEADS` | `900.0` | Большая армия ест дороже (ТЗ 28.10.2026, блок 2; ручка perf_config.food_big_army): сверх стольких голов ставка |
-| 832 | `FOOD_UPKEEP_BIG_ARMY_K` | `0.5` | Прибавка к ставке за каждые FOOD_UPKEEP_BIG_ARMY_HEADS голов сверх порога (0.5: 1800 голов — ×1.5) |
+| 855 | `FOOD_UPKEEP_SOLDIER_PER_SEC` | `0.005` | Едят головы: с бойца в секунду × множитель рода (рыцарь — вдвое) |
+| 856 | `FOOD_UPKEEP_UNIT_MULT` | `{…}` |  |
+| 858 | `FOOD_UPKEEP_SQUAD_PER_SEC` | `FOOD_UPKEEP_SOLDIER_PER_SEC * 45.0` | Отрядное число — для модели экономики (economy_model.upkeep_cost): средний отряд 45 голов |
+| 859 | `FOOD_UPKEEP_WORKER_PER_SEC` | `1.0 / 30.0` | с рабочего в секунду |
+| 860 | `FOOD_UPKEEP_TICK` | `1.0` | период списания, с |
+| 861 | `FOOD_UPKEEP_FACTIONS` | `[…]` | кто платит содержание |
+| 863 | `FOOD_UPKEEP_BIG_ARMY_HEADS` | `900.0` | Большая армия ест дороже (ТЗ 28.10.2026, блок 2; ручка perf_config.food_big_army): сверх стольких голов ставка |
+| 865 | `FOOD_UPKEEP_BIG_ARMY_K` | `0.5` | Прибавка к ставке за каждые FOOD_UPKEEP_BIG_ARMY_HEADS голов сверх порога (0.5: 1800 голов — ×1.5) |
 
 ### ЗАГОН — «КОЛОДЕЦ РЕСУРСОВ»
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 842 | `SHEEP_PEN_CAPACITY` | `10` | Мест (овец) в загоне; на овцу — один рабочий; живая овца держит место, туша — нет |
-| 844 | `SHEEP_PEN_RESPAWN_MIN_SEC` | `5.0` | Пауза до новой овцы — жребий в [MIN, MAX], с |
-| 845 | `SHEEP_PEN_RESPAWN_SEC` | `5.0` |  |
-| 847 | `SHEEP_PEN_WORKERS` | `SHEEP_PEN_CAPACITY` | Рабочих на загон = числу мест (одно число, а не второй потолок) |
-| 849 | `SHEEP_PEN_MAX_COUNT` | `3` | Загонов у игрока — не больше |
-| 851 | `SHEEP_PLAYER_MAX` | `SHEEP_PEN_MAX_COUNT * SHEEP_PEN_CAPAC…` | Потолок стада игрока выводится из загонов; выпас у замка (CASTLE_GRAZE_*) — отдельный потолок |
+| 875 | `SHEEP_PEN_CAPACITY` | `10` | Мест (овец) в загоне; на овцу — один рабочий; живая овца держит место, туша — нет |
+| 877 | `SHEEP_PEN_RESPAWN_MIN_SEC` | `5.0` | Пауза до новой овцы — жребий в [MIN, MAX], с |
+| 878 | `SHEEP_PEN_RESPAWN_SEC` | `5.0` |  |
+| 880 | `SHEEP_PEN_WORKERS` | `SHEEP_PEN_CAPACITY` | Рабочих на загон = числу мест (одно число, а не второй потолок) |
+| 882 | `SHEEP_PEN_MAX_COUNT` | `3` | Загонов у игрока — не больше |
+| 884 | `SHEEP_PLAYER_MAX` | `SHEEP_PEN_MAX_COUNT * SHEEP_PEN_CAPAC…` | Потолок стада игрока выводится из загонов; выпас у замка (CASTLE_GRAZE_*) — отдельный потолок |
 
 ### УЛУЧШЕНИЯ ХОЗЯЙСТВА (ТЗ 02.11.2026): общие на сторону, покупаются в панели загона/склада
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 857 | `TRAIN_UPG_LEVELS` | `[…` | Ступени по порядку; "add" — прибавка ЭТОЙ ступени (сумма — итог), цена — ресурсы ступени Ступени темпа найма — |
-| 868 | `ECO_UPGRADES` | `{…` | ТЗ 05.11.2026 (второе письмо, п. 2): склад — МНОЖИТЕЛЬ ЭФФЕКТИВНОСТИ РАБОЧЕГО ПРИ СДАЧЕ (ручка perf_config.eco |
+| 890 | `TRAIN_UPG_LEVELS` | `[…` | Ступени по порядку; "add" — прибавка ЭТОЙ ступени (сумма — итог), цена — ресурсы ступени Ступени темпа найма — |
+| 901 | `ECO_UPGRADES` | `{…` | ТЗ 05.11.2026 (второе письмо, п. 2): склад — МНОЖИТЕЛЬ ЭФФЕКТИВНОСТИ РАБОЧЕГО ПРИ СДАЧЕ (ручка perf_config.eco |
 
 ### УЛУЧШЕНИЯ ЗАМКА (ТЗ 09.11.2026, второе письмо): одна ступень, покупка в
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 917 | `CASTLE_TECHS` | `[…]` | Улучшения замка в порядке кнопок панели крепости |
-| 935 | `TRAIN_BASE_SLOW` | `1.0` | Множитель базового времени найма боевых отрядов игрока в бараках/стрелковой. 1.30 (ТЗ 04.11.2026) снят ТЗ 05.1 |
-| 936 | `TRAIN_UPG_BUILDINGS` | `[…]` |  |
-| 938 | `ECO_UPGRADE_SITES` | `{…}` | Какие ветки покупаются в какой постройке |
-| 984 | `CASTLE_GRAZE_LIMIT` | `5` | овец пасётся у замка |
-| 985 | `CASTLE_GRAZE_RADIUS` | `20.0` | радиус выпаса у замка, м |
-| 986 | `STARVE_MORALE_PER_SEC` | `1.5` | голод: потеря морали в секунду |
-| 987 | `STARVE_MORALE_FLOOR` | `0.40` | голод: ниже этой доли мораль не падает |
-| 990 | `HOUSE_IDS` | `[…]` | Какие записи BUILDINGS — дома (три картинки, один баланс) |
+| 950 | `CASTLE_TECHS` | `[…]` | Улучшения замка в порядке кнопок панели крепости |
+| 968 | `TRAIN_BASE_SLOW` | `1.0` | Множитель базового времени найма боевых отрядов игрока в бараках/стрелковой. 1.30 (ТЗ 04.11.2026) снят ТЗ 05.1 |
+| 969 | `TRAIN_UPG_BUILDINGS` | `[…]` |  |
+| 971 | `ECO_UPGRADE_SITES` | `{…}` | Какие ветки покупаются в какой постройке |
+| 1017 | `CASTLE_GRAZE_LIMIT` | `5` | овец пасётся у замка |
+| 1018 | `CASTLE_GRAZE_RADIUS` | `20.0` | радиус выпаса у замка, м |
+| 1019 | `STARVE_MORALE_PER_SEC` | `1.5` | голод: потеря морали в секунду |
+| 1020 | `STARVE_MORALE_FLOOR` | `0.40` | голод: ниже этой доли мораль не падает |
+| 1023 | `HOUSE_IDS` | `[…]` | Какие записи BUILDINGS — дома (три картинки, один баланс) |
 
 ### ЛИМИТ НАСЕЛЕНИЯ: РАБОЧИЕ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 996 | `POP_LIMIT_ENABLED` | `true` |  |
-| 997 | `POP_BASE_WORKERS` | `10` | рабочих без крепости и домов (стартовая бригада) |
-| 998 | `CASTLE_WORKER_SLOTS` | `10` | +рабочих за каждую крепость |
-| 999 | `HOUSE_WORKER_SLOTS` | `3` | +рабочих за каждый дом |
+| 1029 | `POP_LIMIT_ENABLED` | `true` |  |
+| 1030 | `POP_BASE_WORKERS` | `10` | рабочих без крепости и домов (стартовая бригада) |
+| 1031 | `PLAYER_START_WORKERS` | `15` | рабочих игрока на старте новой партии (ручка start_workers_15) |
+| 1032 | `CASTLE_WORKER_SLOTS` | `10` | +рабочих за каждую крепость |
+| 1033 | `HOUSE_WORKER_SLOTS` | `3` | +рабочих за каждый дом |
 
 ### ЛИМИТ АРМИИ — В БОЙЦАХ, НЕ В ОТРЯДАХ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1003 | `ARMY_BASE_UNITS` | `120` | Рабочие в счёт не входят (свой лимит POP_*) |
-| 1004 | `ARMY_CASTLE_UNITS` | `120` | +бойцов за каждую крепость |
-| 1005 | `ARMY_HOUSE_UNITS` | `90` | +бойцов за каждый дом |
-| 1006 | `ARMY_HARD_CAP` | `2500` | потолок, выше которого не поднимает ничто |
+| 1037 | `ARMY_BASE_UNITS` | `120` | Рабочие в счёт не входят (свой лимит POP_*) |
+| 1038 | `ARMY_CASTLE_UNITS` | `120` | +бойцов за каждую крепость |
+| 1039 | `ARMY_HOUSE_UNITS` | `90` | +бойцов за каждый дом |
+| 1040 | `ARMY_HARD_CAP` | `2500` | потолок, выше которого не поднимает ничто |
 
 ### БАШНЯ (TOWER)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1026 | `TOWER_VISION` | `35.0` | обзор башни, м |
-| 1029 | `TOWER_FORT_LEVELS` | `[…` | Укрепление башни — ступени списком (длина = число ступеней): hp_add — доля БАЗОВОГО max_hp, dmg_mult — множите |
-| 1038 | `TOWER_FORT_TINT` | `[…` | Оттенок рисунка башни по ступени укрепления (0 — без укрепления) |
-| 1041 | `TOWER_GARRISON_LIMIT` | `1` | Сколько отрядов помещается в башню и каких родов войск |
-| 1042 | `TOWER_GARRISON_TYPES` | `[…]` |  |
-| 1044 | `TOWER_VISIBLE_ARCHERS` | `10` | Сколько лучников видно на площадке (запасное число; действует ROOF_VISIBLE) |
-| 1046 | `TOWER_RETARGET_SEC` | `0.25` | Период перевыбора цели гарнизоном, с |
+| 1067 | `TOWER_VISION` | `35.0` | обзор башни, м |
+| 1072 | `TOWER_FORT_LEVELS` | `[…` | Укрепление башни — ступени списком (длина = число ступеней): hp_add — доля БАЗОВОГО max_hp, dmg_mult — множите |
+| 1081 | `TOWER_FORT_TINT` | `[…` | Оттенок рисунка башни по ступени укрепления (0 — без укрепления) |
+| 1084 | `TOWER_GARRISON_LIMIT` | `1` | Сколько отрядов помещается в башню и каких родов войск |
+| 1085 | `TOWER_GARRISON_TYPES` | `[…]` |  |
+| 1087 | `TOWER_VISIBLE_ARCHERS` | `10` | Сколько лучников видно на площадке (запасное число; действует ROOF_VISIBLE) |
+| 1089 | `TOWER_RETARGET_SEC` | `0.25` | Период перевыбора цели гарнизоном, с |
 
 ### БАЛЛИСТА НА БАШНЕ (ТЗ 05.11.2026, второе письмо, п. 8)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1051 | `BALLISTA_COST` | `{…}` | Ставится вместо лучников (одновременно нельзя); модуль scripts/Ballista.gd Цена установки и время работ (тайме |
-| 1052 | `BALLISTA_BUILD_SEC` | `25.0` |  |
-| 1054 | `BALLISTA_RANGE` | `33.0` | Дальность выстрела от башни (по плану), м |
-| 1056 | `BALLISTA_RELOAD_SEC` | `7.0` | Перезарядка без улучшений, с |
-| 1058 | `BALLISTA_CELLS_FWD` | `5` | Линия поражения: клеток впереди и позади точки попадания, длина клетки и полуширина полосы, м |
-| 1059 | `BALLISTA_CELLS_BACK` | `4` |  |
-| 1060 | `BALLISTA_CELL_M` | `1.0` |  |
-| 1061 | `BALLISTA_LINE_HALF_W` | `0.6` |  |
-| 1063 | `BALLISTA_GIANT_FRAC` | `0.34` | Доля max_health за попадание у крупных (тролль, туша, босс): третий добивает |
-| 1066 | `BALLISTA_INFANTRY_MAX` | `3` | ТЗ 11.11.2026: арбалет вышки — оружие против туш. Сколько обычных бойцов (не крупных) снимает один болт: ближа |
-| 1068 | `BALLISTA_GIANT_SCAN_SEC` | `1.0` | Как часто готовый к выстрелу арбалет ищет крупную цель в дальности, с |
-| 1070 | `BALLISTA_BUILDING_MULT` | `8.0` | Урон по постройке: урон стрелы лучника × множитель |
-| 1072 | `BALLISTA_ACCURACY` | `[…]` | Точность по дальности: [м, вероятность попадания], между точками — линейно |
-| 1074 | `BALLISTA_MISS_R` | `Vector2(2.0, 5.0)` | Промах ложится в стороне от точки прицела на столько метров (мин., макс.) |
-| 1076 | `BALLISTA_FLIGHT_SEC` | `Vector2(0.45, 0.70)` | Полёт болта: время на ближней и на предельной дальности, с; высота дуги — доля дистанции |
-| 1077 | `BALLISTA_ARC_FRAC` | `0.10` |  |
-| 1079 | `BALLISTA_UPG_LEVELS` | `[…` | Улучшения: reload_mult — ИТОГОВЫЙ множитель перезарядки ступени (не складываются) |
+| 1094 | `BALLISTA_COST` | `{…}` | Ставится вместо лучников (одновременно нельзя); модуль scripts/Ballista.gd Цена установки и время работ (тайме |
+| 1095 | `BALLISTA_BUILD_SEC` | `25.0` |  |
+| 1097 | `BALLISTA_RANGE` | `33.0` | Дальность выстрела от башни (по плану), м |
+| 1099 | `BALLISTA_RELOAD_SEC` | `7.0` | Перезарядка без улучшений, с |
+| 1101 | `BALLISTA_CELLS_FWD` | `5` | Линия поражения: клеток впереди и позади точки попадания, длина клетки и полуширина полосы, м |
+| 1102 | `BALLISTA_CELLS_BACK` | `4` |  |
+| 1103 | `BALLISTA_CELL_M` | `1.0` |  |
+| 1104 | `BALLISTA_LINE_HALF_W` | `0.6` |  |
+| 1106 | `BALLISTA_GIANT_FRAC` | `0.34` | Доля max_health за попадание у крупных (тролль, туша, босс): третий добивает |
+| 1109 | `BALLISTA_INFANTRY_MAX` | `3` | ТЗ 11.11.2026: арбалет вышки — оружие против туш. Сколько обычных бойцов (не крупных) снимает один болт: ближа |
+| 1111 | `BALLISTA_GIANT_SCAN_SEC` | `1.0` | Как часто готовый к выстрелу арбалет ищет крупную цель в дальности, с |
+| 1113 | `BALLISTA_BUILDING_MULT` | `8.0` | Урон по постройке: урон стрелы лучника × множитель |
+| 1115 | `BALLISTA_ACCURACY` | `[…]` | Точность по дальности: [м, вероятность попадания], между точками — линейно |
+| 1117 | `BALLISTA_MISS_R` | `Vector2(2.0, 5.0)` | Промах ложится в стороне от точки прицела на столько метров (мин., макс.) |
+| 1119 | `BALLISTA_FLIGHT_SEC` | `Vector2(0.45, 0.70)` | Полёт болта: время на ближней и на предельной дальности, с; высота дуги — доля дистанции |
+| 1120 | `BALLISTA_ARC_FRAC` | `0.10` |  |
+| 1122 | `BALLISTA_UPG_LEVELS` | `[…` | Улучшения: reload_mult — ИТОГОВЫЙ множитель перезарядки ступени (не складываются) |
 
 ### ГАРНИЗОН НА КРЫШЕ (башня, бараки, крепость)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1103 | `GARRISON_RANGE_MULT` | `1.30` | Бафф высоты любому укрытому стрелку: дальность и урон |
-| 1104 | `GARRISON_DAMAGE_MULT` | `1.30` |  |
-| 1106 | `GARRISON_COVER_FRAC` | `0.5` | Доля урона стрелы, достающаяся защитнику на крыше (стены — полный урон параллельно) |
-| 1108 | `ROOF_SQUADS` | `{…}` | Сколько стрелковых отрядов помещается на крышу и сколько стрелков видно |
-| 1110 | `ROOF_VISIBLE` | `{…}` | Сколько стрелков видно на крыше (остальные в резерве, сменяют павших) |
-| 1112 | `ROOF_FOOT_FRAC` | `{…}` | На какой доле высоты рисунка стоят ноги |
-| 1114 | `CASTLE_FLANK_FOOT_FRAC` | `0.60` | Фланговые полубашни крепости выше настила (ступеньки): ноги на 0.60 рисунка |
-| 1116 | `CASTLE_MAX_COUNT` | `3` | Крепостей на игрока — не больше трёх, каждая следующая дороже в CASTLE_COST_MULT раз |
-| 1117 | `CASTLE_COST_MULT` | `4.0` |  |
+| 1146 | `GARRISON_RANGE_MULT` | `1.30` | Бафф высоты любому укрытому стрелку: дальность и урон |
+| 1147 | `GARRISON_DAMAGE_MULT` | `1.30` |  |
+| 1149 | `GARRISON_COVER_FRAC` | `0.5` | Доля урона стрелы, достающаяся защитнику на крыше (стены — полный урон параллельно) |
+| 1151 | `ROOF_SQUADS` | `{…}` | Сколько стрелковых отрядов помещается на крышу и сколько стрелков видно |
+| 1153 | `ROOF_VISIBLE` | `{…}` | Сколько стрелков видно на крыше (остальные в резерве, сменяют павших) |
+| 1155 | `ROOF_FOOT_FRAC` | `{…}` | На какой доле высоты рисунка стоят ноги |
+| 1157 | `CASTLE_FLANK_FOOT_FRAC` | `0.60` | Фланговые полубашни крепости выше настила (ступеньки): ноги на 0.60 рисунка |
+| 1159 | `CASTLE_MAX_COUNT` | `3` | Крепостей на игрока — не больше трёх, каждая следующая дороже в CASTLE_COST_MULT раз |
+| 1160 | `CASTLE_COST_MULT` | `4.0` |  |
 
 ### УДОРОЖАНИЕ ЗДАНИЙ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1122 | `PROGRESSIVE_BUILDINGS` | `[…]` | Производственные — линейно ×1, ×2, ×3 по счёту; башни — ступенька после TOWER_FREE_COUNT; крепость — степень C |
-| 1127 | `MARKET` | `{…` | Рынок: отдать N ресурса A → N · value[A] / value[B] · (1 − fee) ресурса B (Market.gd); ключи — Constants.RESOU |
-| 1135 | `SHEEP_PEN_COST_STEP` | `0.50` | Загон: каждый следующий +50 % базовой цены |
-| 1137 | `TOWER_FREE_COUNT` | `10` | Башни: сколько стоят по базовой цене и на сколько дорожает каждая сверх |
-| 1138 | `TOWER_COST_GROWTH` | `2.0` | 11-я = ×2, 12-я = ×4, 13-я = ×8 … (ТЗ 11.11.2026) |
-| 1139 | `TOWER_COST_MAX` | `1024.0` | потолок множителя (20-я башня) |
-| 1143 | `HOUSE_FREE_COUNT` | `9` | Дома: первые HOUSE_FREE_COUNT по базовой цене, дальше × HOUSE_COST_GROWTH за каждый (считаются все три картинк |
-| 1144 | `HOUSE_COST_GROWTH` | `1.12` |  |
-| 1147 | `HOUSE_LUXURY_FROM` | `35.0` | Роскошь: рост от ЛИМИТА В ОТРЯДАХ после дома — × GROWTH за каждый отряд сверх LUXURY_FROM, сверх STEEP_FROM —  |
-| 1148 | `HOUSE_LUXURY_GROWTH` | `2.0` |  |
-| 1149 | `HOUSE_LUXURY_STEEP_FROM` | `40.0` |  |
-| 1150 | `HOUSE_LUXURY_STEEP` | `4.0` |  |
+| 1165 | `PROGRESSIVE_BUILDINGS` | `[…]` | Производственные — линейно ×1, ×2, ×3 по счёту; башни — ступенька после TOWER_FREE_COUNT; крепость — степень C |
+| 1170 | `MARKET` | `{…` | Рынок: отдать N ресурса A → N · value[A] / value[B] · (1 − fee) ресурса B (Market.gd); ключи — Constants.RESOU |
+| 1178 | `SHEEP_PEN_COST_STEP` | `0.50` | Загон: каждый следующий +50 % базовой цены |
+| 1180 | `TOWER_FREE_COUNT` | `10` | Башни: сколько стоят по базовой цене и на сколько дорожает каждая сверх |
+| 1181 | `TOWER_COST_GROWTH` | `2.0` | 11-я = ×2, 12-я = ×4, 13-я = ×8 … (ТЗ 11.11.2026) |
+| 1182 | `TOWER_COST_MAX` | `1024.0` | потолок множителя (20-я башня) |
+| 1186 | `HOUSE_FREE_COUNT` | `9` | Дома: первые HOUSE_FREE_COUNT по базовой цене, дальше × HOUSE_COST_GROWTH за каждый (считаются все три картинк |
+| 1187 | `HOUSE_COST_GROWTH` | `1.12` |  |
+| 1190 | `HOUSE_LUXURY_FROM` | `35.0` | Роскошь: рост от ЛИМИТА В ОТРЯДАХ после дома — × GROWTH за каждый отряд сверх LUXURY_FROM, сверх STEEP_FROM —  |
+| 1191 | `HOUSE_LUXURY_GROWTH` | `2.0` |  |
+| 1192 | `HOUSE_LUXURY_STEEP_FROM` | `40.0` |  |
+| 1193 | `HOUSE_LUXURY_STEEP` | `4.0` |  |
 
 ### РАЗМЕР ОТРЯДА — МОДЕЛЕЙ В ОДНОМ ОТРЯДЕ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1198 | `SQUAD_SIZE_SPEARMEN` | `60` | копейщики |
-| 1199 | `SQUAD_SIZE_ARCHERS` | `30` | лучники |
-| 1200 | `SQUAD_SIZE_SWORDSMEN` | `30` | мечники (рыцари) |
-| 1201 | `SQUAD_SIZE_MONKS` | `1` | монахи |
-| 1202 | `SQUAD_SIZE_TWOHANDERS` | `30` | двуручники (ТЗ 11.11.2026: 24 → 30) |
-| 1203 | `SQUAD_SIZE_HORSEMEN` | `30` | всадники (ТЗ 11.11.2026: 20 → 30) |
-| 1204 | `SQUAD_SIZE_CATAPULTS` | `3` | катапульты |
+| 1241 | `SQUAD_SIZE_SPEARMEN` | `60` | копейщики |
+| 1242 | `SQUAD_SIZE_ARCHERS` | `30` | лучники |
+| 1243 | `SQUAD_SIZE_SWORDSMEN` | `30` | мечники (рыцари) |
+| 1244 | `SQUAD_SIZE_MONKS` | `1` | монахи |
+| 1245 | `SQUAD_SIZE_TWOHANDERS` | `30` | двуручники (ТЗ 11.11.2026: 24 → 30) |
+| 1246 | `SQUAD_SIZE_HORSEMEN` | `30` | всадники (ТЗ 11.11.2026: 20 → 30) |
+| 1247 | `SQUAD_SIZE_CATAPULTS` | `3` | катапульты |
 
 ### ШИРОКИЙ ФРОНТ ПО РОДУ ВОЙСК (ТЗ 11.11.2026)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1212 | `FORMATION_SPACING_MULT` | `{…` | Множитель строевого интервала (и шага рядов) относительно пехотного: во столько раз шире стоит и идёт отряд эт |
-| 1233 | `BIG_GOBLIN_HORDE_SQUAD` | `100` | Числа большого гоблина (справочно; справочно: код не читает) |
-| 1234 | `BIG_GOBLIN_HP_SQUADS` | `0.5` | сколько отрядов орды весит туша по запасу жизни |
+| 1255 | `FORMATION_SPACING_MULT` | `{…` | Множитель строевого интервала (и шага рядов) относительно пехотного: во столько раз шире стоит и идёт отряд эт |
+| 1276 | `BIG_GOBLIN_HORDE_SQUAD` | `100` | Числа большого гоблина (справочно; справочно: код не читает) |
+| 1277 | `BIG_GOBLIN_HP_SQUADS` | `0.5` | сколько отрядов орды весит туша по запасу жизни |
 
 ### МОНАХ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1237 | `MONK_LIMIT` | `3` | монахов на игрока |
-| 1239 | `MONK_HEAL_RADIUS` | `20.0` | Лечение: радиус ауры, точка стойки и такты |
-| 1241 | `MONK_CAST_RANGE` | `3.0` | Прежняя дальность каста в упор, м (справочно: код не читает — каст идёт из любой точки ауры) |
-| 1242 | `MONK_STAND_FRAC` | `0.7` | где встать: доля радиуса ауры от центра отряда |
-| 1243 | `MONK_MOVE_SLACK` | `3.0` | новый приказ подхода — только если точка ушла дальше |
-| 1244 | `MONK_HEAL_LEASH` | `14.0` | удержание начатого пациента, м (не меньше дальности каста) |
-| 1245 | `MONK_STEP_SEC` | `0.6` | пауза между приказами идти к раненому, с |
-| 1246 | `MONK_HEAL_TICK` | `0.5` | такт лечения, с |
-| 1248 | `MONK_HEAL_SEC_PER_MAN` | `10.0` | Одиночное лечение: секунд на полный запас одного бойца |
-| 1250 | `MONK_MASS_FULL_SEC` | `24.0` | Массовое лечение: не быстрее этого числа секунд с нуля до полного на каждого |
-| 1252 | `MONK_SPACING` | `5.0` | Дистанция между монахами, м |
-| 1254 | `MONK_RES_SEC` | `5.0` | Воскрешение (ветка кузницы monk_3d) |
-| 1255 | `MONK_RES_COOLDOWN` | `5.0` | откат между каналами, с |
-| 1256 | `MONK_RES_COOLDOWN_4D` | `4.0` | откат с улучшением 4d, с |
-| 1257 | `MONK_RES_COOLDOWN_5D` | `2.0` | откат с улучшением 5d, с |
-| 1259 | `MONK_RES_SEARCH_RADIUS` | `30.0` | Радиус поиска павших, м (шире радиуса лечения) |
-| 1260 | `MONK_RES_HP` | `1.0` | запас жизни воскрешённого, HP |
-| 1261 | `MONK_RES_PARALLEL_MULT` | `0.7` | множитель времени канала при параллельном канале |
-| 1263 | `MONK_XP_HP_PER_KILL` | `150.0` | Опыт монаха — за лечение, а не за убийства |
-| 1264 | `MONK_RES_XP_KILLS` | `3` | зачётов за одно воскрешение |
-| 1266 | `MONK_AURA_BASE_R` | `4.0` | Ауры поддержки (награды ветеранства монаха) |
-| 1267 | `MONK_AURA_TICK` | `1.0` | раздача раз в, с |
-| 1268 | `MONK_AURA_HOLD_MS` | `1700` | срок действия выданных чисел, мс (больше такта скана) |
-| 1269 | `MONK_AOE_RATE` | `0.5` | доля запаса за такт массового лечения (справочно: код не читает) |
-| 1272 | `MONK_SCAN_SEC` | `1.2` | Автономный монах: скан раз в SCAN_SEC, выбирает самый побитый отряд; нет раненых — к ближайшему своему на FRON |
-| 1273 | `MONK_AURA_R` | `20.0` | радиус ауры по умолчанию, м (справочно: код не читает, см. MONK_HEAL_RADIUS) |
-| 1274 | `MONK_FRONT_DIST` | `10.0` | м до фронта своего отряда (справочно: код не читает) |
-| 1275 | `MONK_RETREAT_DIST` | `10.0` | м отхода под ударом |
-| 1277 | `MONK_VFX_MAX` | `8` | Сколько квадов VFX лечения на одного монаха (массовый каст: на самых раненых) |
-| 1280 | `SQUAD_SIZE_HARD_CAP` | `100` | Жёсткий потолок размера одного заказа найма (Building.MAX_SQUAD_SIZE) |
+| 1280 | `MONK_LIMIT` | `3` | монахов на игрока |
+| 1282 | `MONK_HEAL_RADIUS` | `20.0` | Лечение: радиус ауры, точка стойки и такты |
+| 1284 | `MONK_CAST_RANGE` | `3.0` | Прежняя дальность каста в упор, м (справочно: код не читает — каст идёт из любой точки ауры) |
+| 1285 | `MONK_STAND_FRAC` | `0.7` | где встать: доля радиуса ауры от центра отряда |
+| 1286 | `MONK_MOVE_SLACK` | `3.0` | новый приказ подхода — только если точка ушла дальше |
+| 1287 | `MONK_HEAL_LEASH` | `14.0` | удержание начатого пациента, м (не меньше дальности каста) |
+| 1288 | `MONK_STEP_SEC` | `0.6` | пауза между приказами идти к раненому, с |
+| 1289 | `MONK_HEAL_TICK` | `0.5` | такт лечения, с |
+| 1291 | `MONK_HEAL_SEC_PER_MAN` | `10.0` | Одиночное лечение: секунд на полный запас одного бойца |
+| 1293 | `MONK_MASS_FULL_SEC` | `24.0` | Массовое лечение: не быстрее этого числа секунд с нуля до полного на каждого |
+| 1295 | `MONK_SPACING` | `5.0` | Дистанция между монахами, м |
+| 1297 | `MONK_RES_SEC` | `5.0` | Воскрешение (ветка кузницы monk_3d) |
+| 1298 | `MONK_RES_COOLDOWN` | `5.0` | откат между каналами, с |
+| 1299 | `MONK_RES_COOLDOWN_4D` | `4.0` | откат с улучшением 4d, с |
+| 1300 | `MONK_RES_COOLDOWN_5D` | `2.0` | откат с улучшением 5d, с |
+| 1302 | `MONK_RES_SEARCH_RADIUS` | `30.0` | Радиус поиска павших, м (шире радиуса лечения) |
+| 1303 | `MONK_RES_HP` | `1.0` | запас жизни воскрешённого, HP |
+| 1304 | `MONK_RES_PARALLEL_MULT` | `0.7` | множитель времени канала при параллельном канале |
+| 1306 | `MONK_XP_HP_PER_KILL` | `150.0` | Опыт монаха — за лечение, а не за убийства |
+| 1307 | `MONK_RES_XP_KILLS` | `3` | зачётов за одно воскрешение |
+| 1309 | `MONK_AURA_BASE_R` | `4.0` | Ауры поддержки (награды ветеранства монаха) |
+| 1310 | `MONK_AURA_TICK` | `1.0` | раздача раз в, с |
+| 1311 | `MONK_AURA_HOLD_MS` | `1700` | срок действия выданных чисел, мс (больше такта скана) |
+| 1312 | `MONK_AOE_RATE` | `0.5` | доля запаса за такт массового лечения (справочно: код не читает) |
+| 1315 | `MONK_SCAN_SEC` | `1.2` | Автономный монах: скан раз в SCAN_SEC, выбирает самый побитый отряд; нет раненых — к ближайшему своему на FRON |
+| 1316 | `MONK_AURA_R` | `20.0` | радиус ауры по умолчанию, м (справочно: код не читает, см. MONK_HEAL_RADIUS) |
+| 1317 | `MONK_FRONT_DIST` | `10.0` | м до фронта своего отряда (справочно: код не читает) |
+| 1318 | `MONK_RETREAT_DIST` | `10.0` | м отхода под ударом |
+| 1320 | `MONK_VFX_MAX` | `8` | Сколько квадов VFX лечения на одного монаха (массовый каст: на самых раненых) |
+| 1323 | `SQUAD_SIZE_HARD_CAP` | `100` | Жёсткий потолок размера одного заказа найма (Building.MAX_SQUAD_SIZE) |
 
 ### ВЕТЕРАНСТВО: ШАБЛОНЫ НАГРАД
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1284 | `_VET_MONK_TEMPLATE` | `[…` | Монах: ауры — три карточки на ступень, семь ступеней |
-| 1323 | `_VET_BONUS_TEMPLATE` | `[…` | Бойцы: три карточки на ступень из тройки урон/броня/запас; 1-3 лычки, 4-6 флаги, 7 — легендарные перки |
+| 1327 | `_VET_MONK_TEMPLATE` | `[…` | Монах: ауры — три карточки на ступень, семь ступеней |
+| 1366 | `_VET_BONUS_TEMPLATE` | `[…` | Бойцы: три карточки на ступень из тройки урон/броня/запас; 1-3 лычки, 4-6 флаги, 7 — легендарные перки |
 
 ### АВТОМАТИЧЕСКОЕ ВЕТЕРАНСТВО
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1467 | `VET_AUTO_STEPS` | `{…` | Прибавки по ступеням: [белые 1-3, красные 4-6, золотые 7-9] — упор на мораль и напор, атака и запас растут уме |
-| 1495 | `VET_AUTO_DEFAULT` | `[…` | Лестница рода, которого нет в таблице (гоблины, конница, туши) |
-| 1502 | `VET_TIER_STEPS` | `3` | Ступеней одного цвета лычек (белые / красные / золотые) |
-| 1513 | `LEGEND_RETREAT_FRAC` | `0.5` | Стойкость к панике по рангу: жребий паники × (1 − доля); 0 — новобранцы, 10 — легенда Отход легенды (ручка leg |
-| 1514 | `LEGEND_RETREAT_CD_SEC` | `90.0` |  |
-| 1516 | `VET_PANIC_RESIST` | `[…]` |  |
-| 1522 | `VET_AUTO_LEGEND` | `{…` | Легендарный перк (ступень LEGEND_TIER) — один на род, выдаётся сам |
-| 1532 | `LEGEND_PERK_IDS` | `[…` |  |
-| 1541 | `_perk_bits` | `{…}` | Бит перка по id (0 — нет в реестре) |
+| 1510 | `VET_AUTO_STEPS` | `{…` | Прибавки по ступеням: [белые 1-3, красные 4-6, золотые 7-9] — упор на мораль и напор, атака и запас растут уме |
+| 1534 | `VET_AUTO_DEFAULT` | `[…` | Лестница рода, которого нет в таблице (гоблины, конница, туши) |
+| 1540 | `VET_TIER_STEPS` | `3` | Ступеней одного цвета лычек (белые / золотые) |
+| 1551 | `LEGEND_RETREAT_FRAC` | `0.5` | Стойкость к панике по рангу: жребий паники × (1 − доля); 0 — новобранцы, 7 — легенда Отход легенды (ручка lege |
+| 1552 | `LEGEND_RETREAT_CD_SEC` | `90.0` |  |
+| 1554 | `VET_PANIC_RESIST` | `[…]` |  |
+| 1560 | `VET_AUTO_LEGEND` | `{…` | Легендарный перк (ступень LEGEND_TIER) — один на род, выдаётся сам |
+| 1570 | `LEGEND_PERK_IDS` | `[…` |  |
+| 1579 | `_perk_bits` | `{…}` | Бит перка по id (0 — нет в реестре) |
 
 ### КРИВАЯ ОПЫТА (ТЗ 30.10.2026, знамёна)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1558 | `VET_XP_GROWTH` | `[…]` | Интервал k-й ступени = первый интервал рода × П(1 + рост); ступени 1-9 и легенда (10-я) |
-| 1572 | `VET_CONFIG` | `{…` | Пороги убийств и наградные таблицы по роду войск (9 ступеней + легенда) |
+| 1596 | `VET_XP_GROWTH` | `[…]` | Интервал k-й ступени = первый интервал рода × П(1 + рост); ранги 1-6 и легенда (7-я). Сумма до легенды та же,  |
+| 1610 | `VET_CONFIG` | `{…` | Пороги убийств и наградные таблицы по роду войск (6 рангов + легенда) |
 
 ### ЗНАМЁНА ВЕТЕРАНСТВА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1590 | `BANNER_PENNANT` | `0` | Формы полотнища |
-| 1591 | `BANNER_GUIDON` | `1` | # «ласточкин хвост»: клин вырезан из свободного края |
-| 1592 | `BANNER_STANDARD` | `2` | # прямоугольный штандарт с бахромой и гербом |
-| 1594 | `BANNER_CHEVRON` | `Color(0.97, 0.97, 0.95)` | цвет лычек на полотнище |
-| 1595 | `BANNER_TIP_COLOR` | `Color(0.97, 0.97, 0.95)` | белый конец вымпела |
-| 1596 | `BANNER_GOLD` | `Color(0.93, 0.76, 0.24)` | золото значка легенды в панели |
-| 1598 | `VET_BADGE_OUTLINE` | `Color(0.08, 0.08, 0.10, 0.9)` | обводка значка ранга в панели |
-| 1602 | `ELITE_BANNER_AT_TOP_RANK` | `true` | Красный штандарт элиты (BannerArt.vexillum_texture) у отряда с индивидуальным званием (GameManager.squad_elite |
-| 1609 | `BANNER_BLUE` | `Color(0.16, 0.34, 0.70)` | Ступени знамени (ТЗ 31.10.2026): вымпел цвета стороны (игрок — синий, красный ИИ — красный, орда — зелёные язы |
-| 1610 | `CHEV_WHITE` | `Color(0.97, 0.97, 0.95)` |  |
-| 1611 | `CHEV_RED` | `Color(0.80, 0.12, 0.14)` |  |
-| 1612 | `CHEV_GOLD` | `Color(1.00, 0.84, 0.16)` | справочно: прежняя золотая лычка (до 31.10) |
-| 1613 | `CHEV_ORANGE` | `Color(1.00, 0.56, 0.08)` | жёлто-оранжевая лычка старших ступеней и легенды |
-| 1615 | `BANNER_PURPLE` | `Color(0.46, 0.20, 0.66)` | Фиолетовая рамка легендарного вымпела |
-| 1617 | `BANNER_RED` | `Color(0.66, 0.09, 0.11)` | Полотнище красного ИИ (вместо синего у тех же ступеней) |
-| 1619 | `LEGEND_GOLD` | `Color(0.96, 0.79, 0.20)` | Золото легендарного флага и его кайма |
-| 1620 | `LEGEND_GOLD_DARK` | `Color(0.62, 0.42, 0.06)` |  |
-| 1621 | `VET_BANNER_TIERS` | `[…` |  |
+| 1628 | `BANNER_PENNANT` | `0` | Формы полотнища |
+| 1629 | `BANNER_GUIDON` | `1` | # «ласточкин хвост»: клин вырезан из свободного края |
+| 1630 | `BANNER_STANDARD` | `2` | # прямоугольный штандарт с бахромой и гербом |
+| 1632 | `BANNER_CHEVRON` | `Color(0.97, 0.97, 0.95)` | цвет лычек на полотнище |
+| 1633 | `BANNER_TIP_COLOR` | `Color(0.97, 0.97, 0.95)` | белый конец вымпела |
+| 1634 | `BANNER_GOLD` | `Color(0.93, 0.76, 0.24)` | золото значка легенды в панели |
+| 1636 | `VET_BADGE_OUTLINE` | `Color(0.08, 0.08, 0.10, 0.9)` | обводка значка ранга в панели |
+| 1640 | `ELITE_BANNER_AT_TOP_RANK` | `true` | Красный штандарт элиты (BannerArt.vexillum_texture) у отряда с индивидуальным званием (GameManager.squad_elite |
+| 1647 | `BANNER_BLUE` | `Color(0.16, 0.34, 0.70)` | Ступени знамени (ТЗ 31.10.2026): вымпел цвета стороны (игрок — синий, красный ИИ — красный, орда — зелёные язы |
+| 1648 | `CHEV_WHITE` | `Color(0.97, 0.97, 0.95)` |  |
+| 1649 | `CHEV_RED` | `Color(0.80, 0.12, 0.14)` |  |
+| 1650 | `CHEV_GOLD` | `Color(1.00, 0.84, 0.16)` | золотая лычка элиты (ранги 4-6, ТЗ 27.11.2026) |
+| 1651 | `CHEV_ORANGE` | `Color(1.00, 0.56, 0.08)` | жёлто-оранжевая лычка старших ступеней и легенды |
+| 1653 | `BANNER_PURPLE` | `Color(0.46, 0.20, 0.66)` | Фиолетовая рамка легендарного вымпела |
+| 1655 | `BANNER_RED` | `Color(0.66, 0.09, 0.11)` | Полотнище красного ИИ (вместо синего у тех же ступеней) |
+| 1657 | `LEGEND_GOLD` | `Color(0.96, 0.79, 0.20)` | Золото легендарного флага и его кайма |
+| 1658 | `LEGEND_GOLD_DARK` | `Color(0.62, 0.42, 0.06)` |  |
+| 1660 | `VET_GLOW_SEC` | `2.0` | Золотое свечение отряда при повышении ранга: секунд света, затухание, вход, сила 0..1 |
+| 1661 | `VET_GLOW_FADE_SEC` | `0.6` |  |
+| 1662 | `VET_GLOW_RISE_SEC` | `0.25` |  |
+| 1663 | `VET_GLOW_PEAK` | `0.6` |  |
+| 1664 | `VET_BANNER_TIERS` | `[…` |  |
 
 ### ПРЕСТИЖ ЛЕГЕНДЫ (лычки сверх легенды)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1640 | `LEGEND_EXTRA_MAX` | `3` | k-я ступень стоит последний интервал шкалы × GAP[k-1]; прибавки рода (и уровень штандарта у элиты) — за первые |
-| 1641 | `LEGEND_EXTRA_GAP` | `[…]` | множители последнего интервала по ступеням |
-| 1642 | `LEGEND_EXTRA_BONUS_MAX` | `3` | за сколько первых — прибавки |
-| 1716 | `VET_XP_MULT` | `{…}` | Множитель опыта поверх порогов VET_CONFIG по роду (округление до целого); лычки сверх легенды дорожают вместе  |
-| 1717 | `_vet_th_cache` | `{…}` |  |
-| 1757 | `_MOD_TO_STAT` | `{…` | Короткие имена характеристик по ключу модификатора |
+| 1680 | `LEGEND_EXTRA_MAX` | `3` | k-я ступень стоит последний интервал шкалы × GAP[k-1]; прибавки рода (и уровень штандарта у элиты) — за первые |
+| 1681 | `LEGEND_EXTRA_GAP` | `[…]` | множители последнего интервала по ступеням |
+| 1682 | `LEGEND_EXTRA_BONUS_MAX` | `3` | за сколько первых — прибавки |
+| 1756 | `VET_XP_MULT` | `{…}` | Множитель опыта поверх порогов VET_CONFIG по роду (округление до целого); лычки сверх легенды дорожают вместе  |
+| 1757 | `_vet_th_cache` | `{…}` |  |
+| 1760 | `BIG_GOBLIN_VET_FIRST` | `40.0` | Туша орды (ручка perf_config.horde_wave_vet): первый интервал порогов; без ручки у туши ранга нет |
+| 1761 | `_big_goblin_vet` | `{…}` |  |
+| 1811 | `_MOD_TO_STAT` | `{…` | Короткие имена характеристик по ключу модификатора |
 
 ### ГАРНИЗОН ЗАМКА: ПОПОЛНЕНИЕ И ЛЕЧЕНИЕ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1816 | `GARRISON_SQUAD_LIMIT` | `8` | отрядов в одном замке |
-| 1818 | `GARRISON_HEAL_PER_SEC` | `1.0 / 0.7` | Лечение в замке: HP в секунду каждой раненой модели, у всех одновременно |
-| 1819 | `GARRISON_REVIVE_SECONDS` | `5.0 * 0.7` | секунд на одну восстановленную модель |
-| 1821 | `GARRISON_ENTER_RADIUS` | `5.0` | Дистанция до замка, с которой отряд «входит внутрь», м |
-| 1822 | `GARRISON_AUTO_RELEASE` | `true` | здоровый отряд выпускается сам |
+| 1870 | `GARRISON_SQUAD_LIMIT` | `8` | отрядов в одном замке |
+| 1872 | `GARRISON_HEAL_PER_SEC` | `1.0 / 0.7` | Лечение в замке: HP в секунду каждой раненой модели, у всех одновременно |
+| 1873 | `GARRISON_REVIVE_SECONDS` | `5.0 * 0.7` | секунд на одну восстановленную модель |
+| 1875 | `GARRISON_ENTER_RADIUS` | `5.0` | Дистанция до замка, с которой отряд «входит внутрь», м |
+| 1876 | `GARRISON_AUTO_RELEASE` | `true` | здоровый отряд выпускается сам |
 
 ### СТРОЙКА И РУИНЫ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1825 | `CONSTRUCTION_MIN_SEC` | `6.0` | минимум времени стройки, с |
-| 1827 | `CASTLE_BUILD_SEC` | `8.0` | Замок ставится бесплатно и строится сам, с |
-| 1829 | `RUIN_LIFETIME_SEC` | `600.0` | Сколько лежат руины, с (0 — вечно); последние RUIN_FADE_SEC растворяются дизером |
-| 1830 | `RUIN_FADE_SEC` | `20.0` |  |
+| 1879 | `CONSTRUCTION_MIN_SEC` | `6.0` | минимум времени стройки, с |
+| 1881 | `CASTLE_BUILD_SEC` | `8.0` | Замок ставится бесплатно и строится сам, с |
+| 1883 | `RUIN_LIFETIME_SEC` | `600.0` | Сколько лежат руины, с (0 — вечно); последние RUIN_FADE_SEC растворяются дизером |
+| 1884 | `RUIN_FADE_SEC` | `20.0` |  |
 
 ### НАЙМ: где, за сколько, какого размера отряд (cols — справочно: код не читает)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1857 | `TRAINING` | `{…` |  |
+| 1911 | `TRAINING` | `{…` |  |
 
 ### КОНЮШНЯ И ОСАДНАЯ МАСТЕРСКАЯ (ТЗ 09.11.2026, второе письмо)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1959 | `DEFAULT_RESEARCH_TIME` | `10.0` | Время исследования слота по умолчанию, с (если нет своего research_time) |
+| 2013 | `DEFAULT_RESEARCH_TIME` | `10.0` | Время исследования слота по умолчанию, с (если нет своего research_time) |
 
 ### СЛОТЫ УЛУЧШЕНИЙ КУЗНИЦЫ (applies_to — роды, requires — id предшественника)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1962 | `UPGRADE_SLOTS` | `[…` |  |
+| 2016 | `UPGRADE_SLOTS` | `[…` |  |
 
 ### МОДИФИКАТОРЫ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 2027 | `MODIFIERS` | `{…` | Шаблон числовых бонусов с нулями (zero_modifiers / with_all_modifiers) |
-| 2048 | `MIN_COOLDOWN` | `0.25` | Нижний предел перезарядки: bonus_cooldown не может ускорить удар до нуля |
+| 2081 | `MODIFIERS` | `{…` | Шаблон числовых бонусов с нулями (zero_modifiers / with_all_modifiers) |
+| 2102 | `MIN_COOLDOWN` | `0.25` | Нижний предел перезарядки: bonus_cooldown не может ускорить удар до нуля |
 
 ### БАЛЛИСТИКА ЛУЧНИКА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 2052 | `ARCHER_LEAD_FACTOR` | `1.0` | Упреждение: точка = позиция + скорость × время полёта (1.0 — полный вынос); потолок выноса, м |
-| 2053 | `ARCHER_LEAD_MAX` | `14.0` |  |
-| 2056 | `ARCHER_DRILL` | `[…` | Кучность (множитель разброса) и темп по уровню отряда 0..7 |
-| 2074 | `VOLLEY_MIN_SPREAD` | `1.10` | Нижняя граница радиуса тучи залпа, м |
-| 2078 | `SNIPE_SQUAD_BASE` | `3` | Снайперский выстрел (archer_2d): снайперов в отряде (+bonus_snipers), дальность прямого выстрела (м), скорость |
-| 2079 | `SNIPE_RANGE` | `25.0` |  |
-| 2080 | `SNIPE_SPEED_MULT` | `1.56` |  |
-| 2081 | `SNIPE_STAGGER_SEC` | `0.14` |  |
-| 2082 | `SNIPE_CLAIM_MS` | `1500` |  |
-| 2083 | `ARMOR_PEN_MAX` | `0.9` |  |
-| 2085 | `SNIPE_HEAD_ALONG` | `0.30` | Стрела в голове павшего: точка вдоль тела от его центра, доля высоты квада |
+| 2106 | `ARCHER_LEAD_FACTOR` | `1.0` | Упреждение: точка = позиция + скорость × время полёта (1.0 — полный вынос); потолок выноса, м |
+| 2107 | `ARCHER_LEAD_MAX` | `14.0` |  |
+| 2118 | `VOLLEY` | `{…` | Кучность (множитель разброса) и темп по уровню отряда 0..7 Залп лучников (ТЗ 15.11.2026, ручка perf_config.vol |
+| 2125 | `ARCHER_DRILL` | `[…` |  |
+| 2143 | `VOLLEY_MIN_SPREAD` | `1.10` | Нижняя граница радиуса тучи залпа, м |
+| 2147 | `SNIPE_SQUAD_BASE` | `3` | Снайперский выстрел (archer_2d): снайперов в отряде (+bonus_snipers), дальность прямого выстрела (м), скорость |
+| 2148 | `SNIPE_RANGE` | `25.0` |  |
+| 2149 | `SNIPE_SPEED_MULT` | `1.56` |  |
+| 2150 | `SNIPE_STAGGER_SEC` | `0.14` |  |
+| 2151 | `SNIPE_CLAIM_MS` | `1500` |  |
+| 2152 | `ARMOR_PEN_MAX` | `0.9` |  |
+| 2154 | `SNIPE_HEAD_ALONG` | `0.30` | Стрела в голове павшего: точка вдоль тела от его центра, доля высоты квада |
 
 ### СПЛОЧЁННОСТЬ ОТРЯДА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 2088 | `SQUAD_COHESION_DIST` | `14.0` | зона отряда, м: дальше — отставший |
-| 2090 | `SQUAD_COHESION_COOLDOWN_MS` | `2500` | Как часто отряду разрешено подзывать отставших, мс |
-| 2093 | `COHESION_FIGHT_ZONES` | `1.25` | Суровая сплочённость (ручка perf_config.cohesion_strict): дерущийся по инициативе дальше FIGHT_ZONES зон от ме |
-| 2094 | `COHESION_FORCED_ZONES` | `2.0` |  |
-| 2095 | `COHESION_STRICT_CD_MS` | `1200` | период проверки, мс |
-| 2098 | `BONUS_KEYS` | `[…` | Все ключи бонусов — по ним GameManager копит суммы, а панель рисует строки |
+| 2157 | `SQUAD_COHESION_DIST` | `14.0` | зона отряда, м: дальше — отставший |
+| 2159 | `SQUAD_COHESION_COOLDOWN_MS` | `2500` | Как часто отряду разрешено подзывать отставших, мс |
+| 2162 | `COHESION_FIGHT_ZONES` | `1.25` | Суровая сплочённость (ручка perf_config.cohesion_strict): дерущийся по инициативе дальше FIGHT_ZONES зон от ме |
+| 2163 | `COHESION_FORCED_ZONES` | `2.0` |  |
+| 2164 | `COHESION_STRICT_CD_MS` | `1200` | период проверки, мс |
+| 2167 | `BONUS_KEYS` | `[…` | Все ключи бонусов — по ним GameManager копит суммы, а панель рисует строки |
 
 ### ОБЗОР (ТУМАН ВОЙНЫ)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 2154 | `VISION_MULT` | `1.6` | обзор бойца = дальность атаки × это |
-| 2155 | `VISION_MIN` | `15.0` | нижний предел обзора бойца, м |
-| 2156 | `BUILDING_VISION` | `34.0` | обзор здания, м |
-| 2158 | `CASTLE_VISION` | `62.0` | Крепость видит дальше любого дома, м |
+| 2223 | `VISION_MULT` | `1.6` | обзор бойца = дальность атаки × это |
+| 2224 | `VISION_MIN` | `15.0` | нижний предел обзора бойца, м |
+| 2225 | `BUILDING_VISION` | `34.0` | обзор здания, м |
+| 2226 | `STOREHOUSE_VISION` | `10.0` | обзор склада и его стройплощадки, м |
+| 2228 | `CASTLE_VISION` | `62.0` | Крепость видит дальше любого дома, м |
 
 ### ЭЛИТА КРЕПОСТИ: МЕЧНИКИ С ЛЫЧКАМИ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 2199 | `KEEP_WARRIOR_VET` | `1` | с чего начинает Крепость без улучшений |
-| 2200 | `KEEP_WARRIOR_VET_MAX` | `4` | потолок ранга: I..IV |
-| 2201 | `KEEP_WARRIOR_PICKS_PER_VET` | `1` | наград за каждую лычку |
-| 2204 | `KNIGHT_UPGRADE_COST` | `7000.0` | Исследование ранга рыцарей: золото и время по ступеням |
-| 2205 | `KNIGHT_UPGRADE_COST_MULT` | `2.0` | × за каждую следующую |
-| 2207 | `KNIGHT_UPGRADE_TIME` | `60.0` | Секунд исследования на ступень |
-| 2208 | `KNIGHT_UPGRADE_TIME_STEP` | `30.0` | +30 с на каждую следующую ступень |
-| 2210 | `KEEP_VET_UPGRADES` | `{…` |  |
-| 2221 | `ROMAN` | `[…]` | Римская запись ранга для интерфейса («Мечники [ I ]») |
-| 2229 | `KEEP_UPKEEP_FOOD_PER_VET` | `0.25` | Содержание элиты: еда и золото по рангу |
-| 2230 | `KEEP_UPKEEP_GOLD_PER_VET` | `0.05` | золота в секунду за лычку, на отряд |
+| 2269 | `KEEP_WARRIOR_VET` | `1` | с чего начинает Крепость без улучшений |
+| 2270 | `KEEP_WARRIOR_VET_MAX` | `4` | потолок ранга: I..IV |
+| 2271 | `KEEP_WARRIOR_PICKS_PER_VET` | `1` | наград за каждую лычку |
+| 2274 | `KNIGHT_UPGRADE_COST` | `7000.0` | Исследование ранга рыцарей: золото и время по ступеням |
+| 2275 | `KNIGHT_UPGRADE_COST_MULT` | `2.0` | × за каждую следующую |
+| 2277 | `KNIGHT_UPGRADE_TIME` | `60.0` | Секунд исследования на ступень |
+| 2278 | `KNIGHT_UPGRADE_TIME_STEP` | `30.0` | +30 с на каждую следующую ступень |
+| 2280 | `KEEP_VET_UPGRADES` | `{…` |  |
+| 2291 | `ROMAN` | `[…]` | Римская запись ранга для интерфейса («Мечники [ I ]») |
+| 2299 | `KEEP_UPKEEP_FOOD_PER_VET` | `0.25` | Содержание элиты: еда и золото по рангу |
+| 2300 | `KEEP_UPKEEP_GOLD_PER_VET` | `0.05` | золота в секунду за лычку, на отряд |
 
 ## `scripts/goblin/goblin_config.gd`
 
@@ -1339,574 +1412,606 @@
 | 62 | `TROLL_SIZE_SCALE` | `3.4` | Во сколько раз шире пехотинца личный круг тролля (Unit.sep_radius) |
 | 64 | `TROLL_SWINGS` | `3` | Ударов дубиной в серии до одышки и длительность одышки, с (лента Recovery) |
 | 65 | `TROLL_REST_SEC` | `2.75` |  |
-| 66 | `TROLL_SPLASH_FRAC` | `0.6` |  |
+
+### ЦИКЛ ДУБИНЫ (01.12.2026, ручка perf_config.troll_windup_cycle)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 69 | `TROLL_WINDUP_SEC` | `0.625` | Замах (лента Windup, 5 кадров × 8 к/с) перед КАЖДЫМ ударом; удар после него. Замах вычитается из паузы между у |
+| 71 | `TROLL_WINDUP_HOLD_SEC` | `0.8` | Готовый замах держится столько, пока цель не в досягаемости; дольше — заново |
+| 74 | `TROLL_ATTACK_ANIM_SEC` | `0.6` | Длина ленты удара (Attack, 6 кадров × 10 к/с): одышка начинается ПОСЛЕ неё, а не поверх последнего удара серии |
+| 75 | `TROLL_SPLASH_FRAC` | `0.6` |  |
 
 ### ГНОЛЛ: СПРАЙТ И БРОСОК КОСТИ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 70 | `GNOLL_PIXEL_SIZE` | `0.0125` | Размер пикселя гнолла, м (кадр 192×192, как у людей) |
-| 72 | `GNOLL_THROW_Y` | `1.05` | Высота вылета кости над землёй, м (от плеча, не от ступней) |
-| 74 | `GNOLL_BONE_SPEED` | `7.0` | Скорость кости, м/с |
-| 76 | `GNOLL_BONE_ARC` | `0.18` | Подъём дуги в долях дальности (бросок от руки — почти прямой) |
-| 78 | `GNOLL_BONE_AXIS_K` | `0.4` | Длина упакованной оси = признак «кручусь» для mm_arrow.gdshader (летит — крутится, воткнулась — нет) |
-| 80 | `GNOLL_BONE_SPIN` | `2.2` | Оборотов в секунду у летящей кости |
-| 82 | `GNOLL_THROW_FRAME` | `4` | Кадр ленты Gnoll_Throw (8 кадров), на котором кость вылетает |
-| 84 | `GNOLL_SCATTER` | `1.5` | Разброс обычного броска, м; доля явных промахов и их разброс, м (кость в землю рядом) |
-| 85 | `GNOLL_MISS_CHANCE` | `0.3` |  |
-| 86 | `GNOLL_MISS_SPREAD` | `3.2` |  |
+| 79 | `GNOLL_PIXEL_SIZE` | `0.0125` | Размер пикселя гнолла, м (кадр 192×192, как у людей) |
+| 81 | `GNOLL_THROW_Y` | `1.05` | Высота вылета кости над землёй, м (от плеча, не от ступней) |
+| 83 | `GNOLL_BONE_SPEED` | `7.0` | Скорость кости, м/с |
+| 85 | `GNOLL_BONE_ARC` | `0.18` | Подъём дуги в долях дальности (бросок от руки — почти прямой) |
+| 87 | `GNOLL_BONE_AXIS_K` | `0.4` | Длина упакованной оси = признак «кручусь» для mm_arrow.gdshader (летит — крутится, воткнулась — нет) |
+| 89 | `GNOLL_BONE_SPIN` | `2.2` | Оборотов в секунду у летящей кости |
+| 94 | `GNOLL_BONE_FRAMES` | `4` | 01.12.2026 (ручка perf_config.bone_sheet_anim): лист Gnoll_Bone (4 кадра поворота) листается в шейдере по ходу |
+| 95 | `GNOLL_BONE_FRAME_FPS` | `16.0` |  |
+| 98 | `GNOLL_BONE_FRAME_SIZE` | `0.68` | Сторона квадратного кадра, м: кость лежит по диагонали кадра (~56 из 64 px), и в 0.68 м она той же длины, что  |
+| 100 | `GNOLL_THROW_FRAME` | `4` | Кадр ленты Gnoll_Throw (8 кадров), на котором кость вылетает |
+| 102 | `GNOLL_SCATTER` | `1.5` | Разброс обычного броска, м; доля явных промахов и их разброс, м (кость в землю рядом) |
+| 103 | `GNOLL_MISS_CHANCE` | `0.3` |  |
+| 104 | `GNOLL_MISS_SPREAD` | `3.2` |  |
 
 ### ГНОЛЛ: КАЙТ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 90 | `GNOLL_KITE_IN` | `6.0` | Пехота ближе KITE_IN м — отбежать на KITE_OUT м, не чаще раза в KITE_SEC с |
-| 91 | `GNOLL_KITE_OUT` | `9.0` |  |
-| 92 | `GNOLL_KITE_SEC` | `1.1` |  |
-| 94 | `GNOLL_MELEE_RANGE_MAX` | `5.0` | Враг с attack_range не больше этого, м, считается ближним боем (от стрелков не кайтим) |
-| 96 | `GNOLL_KITE_GIVEUP` | `1.0` | Кайт глушится, если за GIVEUP с не сдвинулся дальше MIN_GAIN м: BLOCK_SEC с гнолл стоит и метает |
-| 97 | `GNOLL_KITE_MIN_GAIN` | `0.8` |  |
-| 98 | `GNOLL_KITE_BLOCK_SEC` | `4.0` |  |
+| 108 | `GNOLL_KITE_IN` | `6.0` | Пехота ближе KITE_IN м — отбежать на KITE_OUT м, не чаще раза в KITE_SEC с |
+| 109 | `GNOLL_KITE_OUT` | `9.0` |  |
+| 110 | `GNOLL_KITE_SEC` | `1.1` |  |
+| 112 | `GNOLL_MELEE_RANGE_MAX` | `5.0` | Враг с attack_range не больше этого, м, считается ближним боем (от стрелков не кайтим) |
+| 114 | `GNOLL_KITE_GIVEUP` | `1.0` | Кайт глушится, если за GIVEUP с не сдвинулся дальше MIN_GAIN м: BLOCK_SEC с гнолл стоит и метает |
+| 115 | `GNOLL_KITE_MIN_GAIN` | `0.8` |  |
+| 116 | `GNOLL_KITE_BLOCK_SEC` | `4.0` |  |
 
 ### ГНОЛЛ: ПАТРУЛЬ, ПОВОДОК, ОБОРОНА ПНЯ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 102 | `GNOLL_PATROL_RADIUS` | `26.0` | Радиус патруля вокруг пня, м, и период смены точки, с |
-| 103 | `GNOLL_PATROL_SEC` | `7.0` |  |
-| 105 | `GNOLL_AGGRO_LEASH` | `10.0` | Поводок инициативы (Unit.aggro_leash), м: ближе — берёт цель сам |
-| 107 | `GNOLL_THROW_RANGE` | `8.5` | Дальность броска, м (attack_range гнолла срезается до неё ради видимой дуги) |
-| 109 | `GNOLL_DEFEND_RANGE` | `34.0` | Оборона пня: враг ближе этого, м — гнолл встаёт сбоку от линии «пень → враг» |
-| 110 | `GNOLL_FLANK_SIDE` | `13.0` | в сторону от линии, м |
-| 111 | `GNOLL_FLANK_BACK` | `8.0` | назад от врага, м |
-| 112 | `GNOLL_FLANK_SEC` | `4.0` | не чаще раза в столько с |
-| 114 | `GNOLL_FLANK_MISS_SEC` | `2.0` | Повтор скана после промаха (никого не найдено), с: фланг и кайт; фазы бойцов разнесены по номеру узла |
-| 115 | `GNOLL_KITE_MISS_SEC` | `0.3` |  |
-| 116 | `GNOLL_SCAN_PHASES` | `17` |  |
+| 120 | `GNOLL_PATROL_RADIUS` | `26.0` | Радиус патруля вокруг пня, м, и период смены точки, с |
+| 121 | `GNOLL_PATROL_SEC` | `7.0` |  |
+| 123 | `GNOLL_AGGRO_LEASH` | `10.0` | Поводок инициативы (Unit.aggro_leash), м: ближе — берёт цель сам |
+| 125 | `GNOLL_THROW_RANGE` | `8.5` | Дальность броска, м (attack_range гнолла срезается до неё ради видимой дуги) |
+| 127 | `GNOLL_DEFEND_RANGE` | `34.0` | Оборона пня: враг ближе этого, м — гнолл встаёт сбоку от линии «пень → враг» |
+| 128 | `GNOLL_FLANK_SIDE` | `13.0` | в сторону от линии, м |
+| 129 | `GNOLL_FLANK_BACK` | `8.0` | назад от врага, м |
+| 130 | `GNOLL_FLANK_SEC` | `4.0` | не чаще раза в столько с |
+| 132 | `GNOLL_FLANK_MISS_SEC` | `2.0` | Повтор скана после промаха (никого не найдено), с: фланг и кайт; фазы бойцов разнесены по номеру узла |
+| 133 | `GNOLL_KITE_MISS_SEC` | `0.3` |  |
+| 134 | `GNOLL_SCAN_PHASES` | `17` |  |
 
 ### ГНОЛЛ: ПОД УРОНОМ И СПАВН
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 120 | `GNOLL_RUN_BACK` | `5.0` | Метнул — отходит на столько м к пню |
-| 122 | `GNOLL_HIDE_HP` | `0.45` | Ниже этой доли запаса бежит прятаться в пень (как гарнизон): вход с этого расстояния, м; лечение, доля запаса  |
-| 123 | `GNOLL_HIDE_RANGE` | `4.5` |  |
-| 124 | `GNOLL_HIDE_HEAL_FRAC` | `0.12` |  |
-| 126 | `GNOLL_START_SQUADS` | `_Spawn.GNOLL_START_SQUADS` | Стартовая стая на пень (из spawn_config) |
-| 128 | `GNOLL_SPAWN_SEC` | `_Spawn.GNOLL_SPAWN_SEC` | Спавн по часам: период, с; отрядов за раз (мин/макс); перепроверка места, с; потолок отрядов от всех пней (из  |
-| 129 | `GNOLL_SPAWN_MIN` | `_Spawn.GNOLL_SPAWN_MIN` |  |
-| 130 | `GNOLL_SPAWN_MAX` | `_Spawn.GNOLL_SPAWN_MAX` |  |
-| 131 | `GNOLL_SPAWN_RECHECK_SEC` | `_Spawn.GNOLL_SPAWN_RECHECK_SEC` |  |
-| 132 | `MAX_STUMP_GNOLLS` | `_Spawn.MAX_STUMP_GNOLLS` |  |
-| 134 | `GNOLL_WAVE_SQUADS` | `_Spawn.GNOLL_WAVE_SQUADS` | Прежние волны по удару по пню — ручки отката (из spawn_config) |
-| 135 | `GNOLL_WAVE_SEC` | `_Spawn.GNOLL_WAVE_SEC` |  |
-| 136 | `GNOLL_WAVES_MAX` | `_Spawn.GNOLL_WAVES_MAX` |  |
-| 137 | `GNOLL_COOLDOWN_SEC` | `_Spawn.GNOLL_COOLDOWN_SEC` |  |
-| 139 | `GNOLL_MAX_ALIVE` | `_Spawn.GNOLL_MAX_ALIVE` | Потолок живых гноллов на пень (из spawn_config) |
+| 138 | `GNOLL_RUN_BACK` | `5.0` | Метнул — отходит на столько м к пню |
+| 140 | `GNOLL_HIDE_HP` | `0.45` | Ниже этой доли запаса бежит прятаться в пень (как гарнизон): вход с этого расстояния, м; лечение, доля запаса  |
+| 141 | `GNOLL_HIDE_RANGE` | `4.5` |  |
+| 142 | `GNOLL_HIDE_HEAL_FRAC` | `0.12` |  |
+| 144 | `GNOLL_START_SQUADS` | `_Spawn.GNOLL_START_SQUADS` | Стартовая стая на пень (из spawn_config) |
+| 146 | `GNOLL_SPAWN_SEC` | `_Spawn.GNOLL_SPAWN_SEC` | Спавн по часам: период, с; отрядов за раз (мин/макс); перепроверка места, с; потолок отрядов от всех пней (из  |
+| 147 | `GNOLL_SPAWN_MIN` | `_Spawn.GNOLL_SPAWN_MIN` |  |
+| 148 | `GNOLL_SPAWN_MAX` | `_Spawn.GNOLL_SPAWN_MAX` |  |
+| 149 | `GNOLL_SPAWN_RECHECK_SEC` | `_Spawn.GNOLL_SPAWN_RECHECK_SEC` |  |
+| 150 | `MAX_STUMP_GNOLLS` | `_Spawn.MAX_STUMP_GNOLLS` |  |
+| 152 | `GNOLL_WAVE_SQUADS` | `_Spawn.GNOLL_WAVE_SQUADS` | Прежние волны по удару по пню — ручки отката (из spawn_config) |
+| 153 | `GNOLL_WAVE_SEC` | `_Spawn.GNOLL_WAVE_SEC` |  |
+| 154 | `GNOLL_WAVES_MAX` | `_Spawn.GNOLL_WAVES_MAX` |  |
+| 155 | `GNOLL_COOLDOWN_SEC` | `_Spawn.GNOLL_COOLDOWN_SEC` |  |
+| 157 | `GNOLL_MAX_ALIVE` | `_Spawn.GNOLL_MAX_ALIVE` | Потолок живых гноллов на пень (из spawn_config) |
 
 ### ТРОЛЛЬ: ПАТРУЛЬ, ТАРАН И ДУБИНА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 143 | `TROLL_PATROL_RADIUS` | `23.4` | Патруль: радиус кольца вокруг логова, м, и период смены точки, с |
-| 144 | `TROLL_PATROL_SEC` | `9.0` |  |
-| 146 | `TROLL_TRAMPLE_COUNT` | `3` | Топтание с разгона: сколько бойцов перед троллем гибнет на месте |
-| 148 | `TROLL_SWEEP_COUNT` | `6` | Дубина бьёт дугой перед спрайтом: не больше стольких бойцов за удар |
-| 149 | `TROLL_SWEEP_ARC_COS` | `0.5` | косинус полуугла сектора (±60°) |
-| 150 | `TROLL_SWEEP_REACH_PAD` | `0.8` | не дальше attack_range + столько м |
-| 152 | `TROLL_SWEEP_KNOCKBACK` | `2.6` | Накрытые отлетают на столько м и лежат сбитыми столько с |
-| 153 | `TROLL_KNOCKDOWN_SEC` | `2.5` |  |
-| 155 | `TROLL_FLASH_PEAK` | `0.07` | Сила вспышки попадания (общая Unit.HIT_FLASH_PEAK 0.85 держала бы тушу засвеченной) |
-| 157 | `TROLL_BLOOD_SPOTS` | `0.0` | Процедурные пятна крови (mm_unit_sprite.blood_spots); 0 — выключены, остаётся подкраска по доле запаса |
-| 159 | `TROLL_REINFORCE_AT` | `0.35` | Доля запаса, на которой логово выпускает подмогу, и её численность (из spawn_config) |
-| 160 | `TROLL_REINFORCE_COUNT` | `_Spawn.TROLL_REINFORCE_COUNT` |  |
-| 162 | `TROLL_AGGRO_HELPERS` | `_Spawn.TROLL_AGGRO_HELPERS` | Агро-цепочка логова: помощников по первому удару и бонусная группа после их гибели (0 — снято; из spawn_config |
-| 163 | `TROLL_AGGRO_BONUS` | `_Spawn.TROLL_AGGRO_BONUS` |  |
-| 165 | `TROLL_SOLIDARITY_SEC` | `10.0` | Окно солидарности, с: второй страж задет в окне — все тролли логова идут на обидчика |
-| 167 | `TROLL_AGGRO_RADIUS` | `12.0` | Радиус агро, м; погоня без удара дольше этого, с — цель брошена; множитель скорости в бою |
-| 168 | `TROLL_CHASE_SEC` | `10.0` |  |
-| 169 | `TROLL_COMBAT_SPEED_MULT` | `1.2` |  |
-| 171 | `TROLL_VICTORY_CHANCE` | `0.34` | Вероятность клича за убийство (жребий из AudioManager.rng) |
+| 161 | `TROLL_PATROL_RADIUS` | `23.4` | Патруль: радиус кольца вокруг логова, м, и период смены точки, с |
+| 162 | `TROLL_PATROL_SEC` | `9.0` |  |
+| 164 | `TROLL_TRAMPLE_COUNT` | `3` | Топтание с разгона: сколько бойцов перед троллем гибнет на месте |
+| 166 | `TROLL_SWEEP_COUNT` | `6` | Дубина бьёт дугой перед спрайтом: не больше стольких бойцов за удар |
+| 167 | `TROLL_SWEEP_ARC_COS` | `0.5` | косинус полуугла сектора (±60°) |
+| 168 | `TROLL_SWEEP_REACH_PAD` | `0.8` | не дальше attack_range + столько м |
+| 170 | `TROLL_SWEEP_KNOCKBACK` | `2.6` | Накрытые отлетают на столько м и лежат сбитыми столько с |
+| 171 | `TROLL_KNOCKDOWN_SEC` | `2.5` |  |
+| 173 | `TROLL_FLASH_PEAK` | `0.07` | Сила вспышки попадания (общая Unit.HIT_FLASH_PEAK 0.85 держала бы тушу засвеченной) |
+| 175 | `TROLL_BLOOD_SPOTS` | `0.0` | Процедурные пятна крови (mm_unit_sprite.blood_spots); 0 — выключены, остаётся подкраска по доле запаса |
+| 177 | `TROLL_REINFORCE_AT` | `0.35` | Доля запаса, на которой логово выпускает подмогу, и её численность (из spawn_config) |
+| 178 | `TROLL_REINFORCE_COUNT` | `_Spawn.TROLL_REINFORCE_COUNT` |  |
+| 180 | `TROLL_AGGRO_HELPERS` | `_Spawn.TROLL_AGGRO_HELPERS` | Агро-цепочка логова: помощников по первому удару и бонусная группа после их гибели (0 — снято; из spawn_config |
+| 181 | `TROLL_AGGRO_BONUS` | `_Spawn.TROLL_AGGRO_BONUS` |  |
+| 183 | `TROLL_SOLIDARITY_SEC` | `10.0` | Окно солидарности, с: второй страж задет в окне — все тролли логова идут на обидчика |
+| 185 | `TROLL_AGGRO_RADIUS` | `12.0` | Радиус агро, м; погоня без удара дольше этого, с — цель брошена; множитель скорости в бою |
+| 186 | `TROLL_CHASE_SEC` | `10.0` |  |
+| 187 | `TROLL_COMBAT_SPEED_MULT` | `1.2` |  |
+| 189 | `TROLL_VICTORY_CHANCE` | `0.34` | Вероятность клича за убийство (жребий из AudioManager.rng) |
 
 ### ТРОЛЛЬ: КЛИК, КОЛЬЦО, ПРИЦЕЛ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 175 | `TROLL_PICK_BODY_H` | `2.55` | Зона клика: половина высоты рисунка, м, и круг у ног, м |
-| 176 | `TROLL_PICK_RADIUS` | `1.45` |  |
-| 178 | `TROLL_RING_SCALE` | `3.57` | Кольцо выделения и тень — во столько раз крупнее пехотного (Unit.ring_scale) |
-| 180 | `TROLL_RING_OVAL` | `Vector2(1.45, 0.9)` | Овал кольца: растяжение по осям поверх TROLL_RING_SCALE (тени под троллем нет) |
-| 182 | `TROLL_FINE_RING_R` | `1.32` | Радиус тонкого красного обвода, м (64-сегментный меш, как у здания; мимо RING_SCALE) |
-| 184 | `TROLL_AIM_HEIGHT` | `2.3` | Куда целится стрелок: центр массы туши над землёй, м |
-| 186 | `TROLL_AIM_MISS_CHANCE` | `0.22` | Доля стрел, намеренно уходящих в землю рядом с тушей, и их разброс, м |
-| 187 | `TROLL_AIM_MISS_SPREAD` | `2.4` |  |
-| 189 | `TROLL_SURROUND_FOES` | `4` | Окружение: столько чужих в пределах дубины — кольцо; раз в SHOVE_SEC с расталкивает всех на SHOVE_PUSH м |
-| 190 | `TROLL_SHOVE_SEC` | `0.6` |  |
-| 191 | `TROLL_SHOVE_PUSH` | `0.55` |  |
-| 193 | `TROLL_DEATH_TILT` | `34.0` | Разброс угла падения туши, градусы (в обе стороны от вертикали) |
-| 195 | `TROLL_KILL_WORTH` | `180` | Цена смерти тролля нападавшим, в убийствах (три полных отряда копейщиков) |
-| 198 | `TROLL_SWING_HIT_SEC` | `0.3` | Касание дубины — доля длины ленты удара (урон и разлёт списываются отложенно) |
-| 200 | `TROLL_SWEEP_DMG_MULT` | `1.2` | Множитель урона дубины по всем накрытым (и цели, и дуге) |
-| 202 | `TROLL_SWING_STEP` | `0.6` | Продвижение к цели на каждый удар серии, м |
-| 204 | `TROLL_DEATH_TINT` | `Color(1.0, 0.55, 0.55)` | Подкраска туши на смерти (краснеет) |
+| 193 | `TROLL_PICK_BODY_H` | `2.55` | Зона клика: половина высоты рисунка, м, и круг у ног, м |
+| 194 | `TROLL_PICK_RADIUS` | `1.45` |  |
+| 196 | `TROLL_RING_SCALE` | `3.57` | Кольцо выделения и тень — во столько раз крупнее пехотного (Unit.ring_scale) |
+| 198 | `TROLL_RING_OVAL` | `Vector2(1.45, 0.9)` | Овал кольца: растяжение по осям поверх TROLL_RING_SCALE (тени под троллем нет) |
+| 200 | `TROLL_FINE_RING_R` | `1.32` | Радиус тонкого красного обвода, м (64-сегментный меш, как у здания; мимо RING_SCALE) |
+| 202 | `TROLL_AIM_HEIGHT` | `2.3` | Куда целится стрелок: центр массы туши над землёй, м |
+| 204 | `TROLL_AIM_MISS_CHANCE` | `0.22` | Доля стрел, намеренно уходящих в землю рядом с тушей, и их разброс, м |
+| 205 | `TROLL_AIM_MISS_SPREAD` | `2.4` |  |
+| 207 | `TROLL_SURROUND_FOES` | `4` | Окружение: столько чужих в пределах дубины — кольцо; раз в SHOVE_SEC с расталкивает всех на SHOVE_PUSH м |
+| 208 | `TROLL_SHOVE_SEC` | `0.6` |  |
+| 209 | `TROLL_SHOVE_PUSH` | `0.55` |  |
+| 211 | `TROLL_DEATH_TILT` | `34.0` | Разброс угла падения туши, градусы (в обе стороны от вертикали) |
+| 213 | `TROLL_KILL_WORTH` | `180` | Цена смерти тролля нападавшим, в убийствах (три полных отряда копейщиков) |
+| 216 | `TROLL_SWING_HIT_SEC` | `0.3` | Касание дубины — доля длины ленты удара (урон и разлёт списываются отложенно) |
+| 218 | `TROLL_SWEEP_DMG_MULT` | `1.2` | Множитель урона дубины по всем накрытым (и цели, и дуге) |
+| 220 | `TROLL_SWING_STEP` | `0.6` | Продвижение к цели на каждый удар серии, м |
+| 222 | `TROLL_DEATH_TINT` | `Color(1.0, 0.55, 0.55)` | Подкраска туши на смерти (краснеет) |
 
 ### ЛОГОВО (ПЕНЬ): СТРАЖИ, РИСУНОК, ГЛУШЬ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 208 | `TROLL_RESPAWN_SEC` | `_Spawn.TROLL_RESPAWN_SEC` | Стражи восполняются раз в столько секунд до потолка, пока пень жив (из spawn_config) |
-| 209 | `TROLL_GUARDS_MAX` | `_Spawn.TROLL_GUARDS_MAX` |  |
-| 211 | `TROLL_DEFENSE_WAVE` | `_Spawn.TROLL_DEFENSE_WAVE` | Волна защиты пня: троллей сверх охраны и её откат, с (из spawn_config) |
-| 212 | `TROLL_DEFENSE_WAVE_CD` | `_Spawn.TROLL_DEFENSE_WAVE_CD` |  |
-| 214 | `TROLL_LAIR_AIM_HEIGHT` | `1.8` | Прицел стрелка по пню: центр пня над землёй, м |
-| 216 | `ARROW_BUILDING_FADE` | `0.6` | Стрела, долетевшая до здания, не торчит, а растворяется за столько секунд |
-| 218 | `TROLL_FLASH_COLOR` | `Color(1.0, 0.22, 0.18)` | Цвет вспышки удара у тролля (общая вспышка — белая) |
-| 221 | `TROLL_LAIR_RING_OVAL` | `Vector2(1.35, 0.80)` | Овал кольца пня: растяжение по осям и сдвиг центра в долях радиуса (+ к камере, − от неё; TrollLair.ring_cente |
-| 222 | `TROLL_LAIR_RING_SHIFT` | `-0.30` |  |
-| 224 | `LAIR_START_TROLLS` | `_Spawn.LAIR_START_TROLLS` | Стартовых стражей у пня (из spawn_config) |
-| 226 | `LAIR_SPIKES` | `6` | Декор логова: колья с черепами; кости; кольцо кольев от края коробки дерева, м |
-| 227 | `LAIR_BONES` | `8` |  |
-| 228 | `LAIR_DECOR_RING` | `4.0` |  |
-| 230 | `LAIR_RUIN_TINT` | `Color(0.42, 0.40, 0.46)` | Подкраска руины пня (тот же рисунок, «заглохший») |
-| 232 | `LAIR_GLADE_R0` | `9.0` | Глушь вокруг пня: кольцо R0…R1 м — грибы, камни, кости, кусты; рощицы дальше TREES_R м, кластеров и деревьев в |
-| 233 | `LAIR_GLADE_R1` | `22.0` |  |
-| 234 | `LAIR_GLADE_MUSHROOMS` | `10` |  |
-| 235 | `LAIR_GLADE_STONES` | `8` |  |
-| 236 | `LAIR_GLADE_BONES` | `12` |  |
-| 237 | `LAIR_GLADE_BUSHES` | `6` |  |
-| 238 | `LAIR_GLADE_TREES_R` | `26.0` |  |
-| 239 | `LAIR_GLADE_TREE_CLUSTERS` | `3` |  |
-| 240 | `LAIR_GLADE_TREES_PER` | `5` |  |
-| 242 | `LAIR_REGEN_SEC` | `_Spawn.LAIR_REGEN_SEC` | Снесённый пень восстанавливается не раньше чем через столько секунд (из spawn_config) |
-| 244 | `LAIR_FREEZE_ENABLED` | `_Spawn.LAIR_FREEZE_ENABLED` | Заморозка пня за рекой: ничего не рождает, пока игрок не перешёл брод; потом разморозка порциями (из spawn_con |
-| 245 | `LAIR_THAW_STEP_SEC` | `_Spawn.LAIR_THAW_STEP_SEC` | одна порция в столько с |
-| 246 | `LAIR_THAW_CHECK_SEC` | `_Spawn.LAIR_THAW_CHECK_SEC` | поиск игрока на том берегу, с |
-| 247 | `LAIR_THAW_BANK_MARGIN` | `_Spawn.LAIR_THAW_BANK_MARGIN` | м за сухой кромкой русла = «перешёл» |
-| 249 | `LAIR_SPIKE_H` | `3.2` | Высота кола, м; сторона квада костей, м |
-| 250 | `LAIR_BONES_M` | `2.0` |  |
-| 252 | `LAIR_CLEAR` | `36.0` | Расчищенная площадка под логово, м (лес и руда не сажаются) |
+| 226 | `TROLL_RESPAWN_SEC` | `_Spawn.TROLL_RESPAWN_SEC` | Стражи восполняются раз в столько секунд до потолка, пока пень жив (из spawn_config) |
+| 227 | `TROLL_GUARDS_MAX` | `_Spawn.TROLL_GUARDS_MAX` |  |
+| 229 | `TROLL_DEFENSE_WAVE` | `_Spawn.TROLL_DEFENSE_WAVE` | Волна защиты пня: троллей сверх охраны и её откат, с (из spawn_config) |
+| 230 | `TROLL_DEFENSE_WAVE_CD` | `_Spawn.TROLL_DEFENSE_WAVE_CD` |  |
+| 232 | `TROLL_LAIR_AIM_HEIGHT` | `1.8` | Прицел стрелка по пню: центр пня над землёй, м |
+| 234 | `ARROW_BUILDING_FADE` | `0.6` | Стрела, долетевшая до здания, не торчит, а растворяется за столько секунд |
+| 236 | `TROLL_FLASH_COLOR` | `Color(1.0, 0.22, 0.18)` | Цвет вспышки удара у тролля (общая вспышка — белая) |
+| 239 | `TROLL_LAIR_RING_OVAL` | `Vector2(1.35, 0.80)` | Овал кольца пня: растяжение по осям и сдвиг центра в долях радиуса (+ к камере, − от неё; TrollLair.ring_cente |
+| 240 | `TROLL_LAIR_RING_SHIFT` | `-0.30` |  |
+| 242 | `LAIR_START_TROLLS` | `_Spawn.LAIR_START_TROLLS` | Стартовых стражей у пня (из spawn_config) |
+| 244 | `LAIR_SPIKES` | `6` | Декор логова: колья с черепами; кости; кольцо кольев от края коробки дерева, м |
+| 245 | `LAIR_BONES` | `8` |  |
+| 246 | `LAIR_DECOR_RING` | `4.0` |  |
+| 248 | `LAIR_RUIN_TINT` | `Color(0.42, 0.40, 0.46)` | Подкраска руины пня (тот же рисунок, «заглохший») |
+| 250 | `LAIR_GLADE_R0` | `9.0` | Глушь вокруг пня: кольцо R0…R1 м — грибы, камни, кости, кусты; рощицы дальше TREES_R м, кластеров и деревьев в |
+| 251 | `LAIR_GLADE_R1` | `22.0` |  |
+| 252 | `LAIR_GLADE_MUSHROOMS` | `10` |  |
+| 253 | `LAIR_GLADE_STONES` | `8` |  |
+| 254 | `LAIR_GLADE_BONES` | `12` |  |
+| 255 | `LAIR_GLADE_BUSHES` | `6` |  |
+| 256 | `LAIR_GLADE_TREES_R` | `26.0` |  |
+| 257 | `LAIR_GLADE_TREE_CLUSTERS` | `3` |  |
+| 258 | `LAIR_GLADE_TREES_PER` | `5` |  |
+| 260 | `LAIR_REGEN_SEC` | `_Spawn.LAIR_REGEN_SEC` | Снесённый пень восстанавливается не раньше чем через столько секунд (из spawn_config) |
+| 262 | `LAIR_FREEZE_ENABLED` | `_Spawn.LAIR_FREEZE_ENABLED` | Заморозка пня за рекой: ничего не рождает, пока игрок не перешёл брод; потом разморозка порциями (из spawn_con |
+| 263 | `LAIR_THAW_STEP_SEC` | `_Spawn.LAIR_THAW_STEP_SEC` | одна порция в столько с |
+| 264 | `LAIR_THAW_CHECK_SEC` | `_Spawn.LAIR_THAW_CHECK_SEC` | поиск игрока на том берегу, с |
+| 265 | `LAIR_THAW_BANK_MARGIN` | `_Spawn.LAIR_THAW_BANK_MARGIN` | м за сухой кромкой русла = «перешёл» |
+| 267 | `LAIR_SPIKE_H` | `3.2` | Высота кола, м; сторона квада костей, м |
+| 268 | `LAIR_BONES_M` | `2.0` |  |
+| 270 | `LAIR_CLEAR` | `36.0` | Расчищенная площадка под логово, м (лес и руда не сажаются) |
 
 ### РАСКЛАДКА ПНЕЙ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 256 | `LAIR_SPOT` | `Vector2(105.0, 85.0)` | Первый пень — абсолютная точка на правом берегу, м |
-| 258 | `LAIR_OFFSET` | `Vector2(28.0, 104.0)` | Прежнее смещение пня от якоря базы игрока — история, не читается |
-| 260 | `LAIR_AI_SPOT` | `Vector2(30.0, 0.0)` | «Красный пень»: смещение от середины между якорями игрока и ИИ, м (X — от кромки к реке, Z 0 — напротив брода) |
-| 262 | `LAIR_AI_SPOT_V2` | `Vector2(-15.0, 0.0)` | ТЗ 31.10.2026 (lair_layout_v2): пень в секции у левой кромки — смещение от середины якорей, м |
-| 264 | `LAIR_MIRROR_SPOT` | `Vector2(196.0, 0.0)` | Зеркальный пень на правом берегу — абсолютная точка, м |
-| 266 | `LAIR_CLEAR_V2` | `16.0` | Площадка пня в секции — уже прежней: лесные стены секции не вырубаются, м |
-| 268 | `LAIR_PILE_GOLD` | `Vector2(-15.0, -9.0)` | Гора за левым пнём: золото и камень — смещения от пня к кромке, м |
-| 269 | `LAIR_PILE_STONE` | `Vector2(-15.0, 9.0)` |  |
-| 271 | `HILL_OFFSET` | `Vector2(24.0, 52.0)` | Центр горы от якоря базы игрока, м |
+| 274 | `LAIR_SPOT` | `Vector2(105.0, 85.0)` | Первый пень — абсолютная точка на правом берегу, м |
+| 276 | `LAIR_OFFSET` | `Vector2(28.0, 104.0)` | Прежнее смещение пня от якоря базы игрока — история, не читается |
+| 278 | `LAIR_AI_SPOT` | `Vector2(30.0, 0.0)` | «Красный пень»: смещение от середины между якорями игрока и ИИ, м (X — от кромки к реке, Z 0 — напротив брода) |
+| 280 | `LAIR_AI_SPOT_V2` | `Vector2(-15.0, 0.0)` | ТЗ 31.10.2026 (lair_layout_v2): пень в секции у левой кромки — смещение от середины якорей, м |
+| 282 | `LAIR_MIRROR_SPOT` | `Vector2(196.0, 0.0)` | Зеркальный пень на правом берегу — абсолютная точка, м |
+| 284 | `LAIR_CLEAR_V2` | `16.0` | Площадка пня в секции — уже прежней: лесные стены секции не вырубаются, м |
+| 286 | `LAIR_PILE_GOLD` | `Vector2(-15.0, -9.0)` | Гора за левым пнём: золото и камень — смещения от пня к кромке, м |
+| 287 | `LAIR_PILE_STONE` | `Vector2(-15.0, 9.0)` |  |
+| 289 | `HILL_OFFSET` | `Vector2(24.0, 52.0)` | Центр горы от якоря базы игрока, м |
 
 ### МЕСТЬ ГОБЛИНОВ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 275 | `REVENGE_INTERVAL_SEC` | `_Spawn.REVENGE_INTERVAL_SEC` | Пень зачищен — раз в интервал, с, из деревни выходят столько отрядов этого рода окружать дерево (из spawn_conf |
-| 276 | `REVENGE_SQUADS` | `_Spawn.REVENGE_SQUADS` |  |
-| 277 | `REVENGE_UNIT` | `_Spawn.REVENGE_UNIT` |  |
-| 279 | `REVENGE_RING` | `22.0` | Радиус кольца, которым отряды мести встают вокруг дерева, м |
+| 293 | `REVENGE_INTERVAL_SEC` | `_Spawn.REVENGE_INTERVAL_SEC` | Пень зачищен — раз в интервал, с, из деревни выходят столько отрядов этого рода окружать дерево (из spawn_conf |
+| 294 | `REVENGE_SQUADS` | `_Spawn.REVENGE_SQUADS` |  |
+| 295 | `REVENGE_UNIT` | `_Spawn.REVENGE_UNIT` |  |
+| 297 | `REVENGE_RING` | `22.0` | Радиус кольца, которым отряды мести встают вокруг дерева, м |
 
 ### СТРОЙ ОРДЫ: ТОЛПА, А НЕ КАРЕ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 283 | `HORDE_SPOT` | `1.23` | Шаг толпы — корень из площади на бойца, м (0.85 × SIZE_SCALE); разброс места в долях шага |
-| 284 | `HORDE_JITTER` | `0.45` |  |
+| 301 | `HORDE_SPOT` | `1.23` | Шаг толпы — корень из площади на бойца, м (0.85 × SIZE_SCALE); разброс места в долях шага |
+| 302 | `HORDE_JITTER` | `0.45` |  |
 
 ### СТАРТОВАЯ ОРДА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 288 | `START_SQUADS` | `_Spawn.GOBLIN_START_SQUADS` | Что стоит у деревни в первую секунду: строки {unit, count (0 — уставной), vet, picks} (из spawn_config) |
-| 290 | `HORDE_CAP` | `_Spawn.HORDE_CAP` | Потолок живых бойцов орды на карту (живое значение по часам — spawn_config.horde_cap()) |
-| 293 | `VETERAN_PREFERENCE` | `[…` | Порядок предпочтений при авто-выборе наград ветеранства (чего нет на уровне — пропускается) |
+| 306 | `START_SQUADS` | `_Spawn.GOBLIN_START_SQUADS` | Что стоит у деревни в первую секунду: строки {unit, count (0 — уставной), vet, picks} (из spawn_config) |
+| 308 | `HORDE_CAP` | `_Spawn.HORDE_CAP` | Потолок живых бойцов орды на карту (живое значение по часам — spawn_config.horde_cap()) |
+| 311 | `VETERAN_PREFERENCE` | `[…` | Порядок предпочтений при авто-выборе наград ветеранства (чего нет на уровне — пропускается) |
 
 ### РАСПИСАНИЕ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 326 | `DORMANT_UNTIL_SEC` | `0.0` | До этой секунды орда спит (0 — спячки нет; механизм сна оставлен под стенды и сложность) ⚠ Менять только по яв |
-| 328 | `THINK_INTERVAL` | `2.0` | Такт мышления вожака орды, с |
+| 344 | `DORMANT_UNTIL_SEC` | `0.0` | До этой секунды орда спит (0 — спячки нет; механизм сна оставлен под стенды и сложность) ⚠ Менять только по яв |
+| 346 | `THINK_INTERVAL` | `2.0` | Такт мышления вожака орды, с |
 
 ### ГЛАВНЫЙ ЦИКЛ ОРДЫ: ГАРНИЗОН, РУДНИК, РАЗВЕДКА, РЕЙДЫ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 332 | `GARRISON_SQUADS` | `_Spawn.GOBLIN_GARRISON_SQUADS` | Элитный гарнизон деревни: столько первых ветеранских отрядов из деревни не выходят (из spawn_config) |
-| 334 | `MINE_OFFSET` | `25.0` | Рудник орды: м от деревни к центру карты; его охрана — список отрядов (из spawn_config) |
-| 335 | `MINE_GUARD` | `_Spawn.GOBLIN_MINE_GUARD` |  |
-| 337 | `EXPAND_MINE_SQUADS` | `1` | Отрядов резервом на захваченном руднике холма |
-| 339 | `RAID_INTERVAL_SEC` | `_Spawn.GOBLIN_RAID_INTERVAL_SEC` | Рейды по экономике: интервал, с (из spawn_config); отрядов в малом и крупном рейде (чередуются) |
-| 340 | `RAID_SQUADS_SMALL` | `1` |  |
-| 341 | `RAID_SQUADS_BIG` | `3` |  |
-| 343 | `RAID_HUNT_RADIUS` | `70.0` | Рейд: поиск целей вокруг известной базы, м; отход по доле запаса; потолок рейда, с |
-| 344 | `RAID_RETREAT_HP` | `0.55` |  |
-| 345 | `RAID_FLEE_FOES` | `12` | столько боевых чужих в FLEE_RADIUS — «сильное сопротивление», уходим |
-| 346 | `RAID_FLEE_RADIUS` | `18.0` |  |
-| 347 | `RAID_MAX_SEC` | `70.0` |  |
-| 349 | `RAID_IDLE_SEC` | `12.0` | Рейд без добычи у известной базы дольше этого, с — домой |
-| 351 | `HARASS_MIN_SEC` | `90.0` | Фаза беспокойства (рейды и разведка): не короче MIN с; после MAX с — наступление тем, что есть (из spawn_confi |
-| 352 | `HARASS_MAX_SEC` | `_Spawn.GOBLIN_HARASS_MAX_SEC` |  |
-| 353 | `ASSAULT_MIN_SQUADS` | `_Spawn.GOBLIN_ASSAULT_MIN_SQUADS` | но не меньше стольких отрядов |
-| 355 | `PEACE_SEC` | `_Spawn.GOBLIN_PEACE_SEC` | Мирная фаза, с (из spawn_config): отстройка и патруль границы; ответ на нападение и тревога рудника действуют  |
-| 357 | `TRUCE_SEC` | `PEACE_SEC` | Перемирие партии (красный ИИ и орда не нападают) — одно число с мирной фазой |
-| 359 | `AI_PROTECT_SEC` | `1800.0` | Орда не трогает красного ИИ раньше этого, с, и пока у него нет крепости |
-| 361 | `PATROL_BORDER_R` | `26.0` | Патруль границы деревни: радиус кольца, м; точек на кольце; смена точки, с |
-| 363 | `ASSAULT_EARLIEST_SEC` | `_Spawn.GOBLIN_ASSAULT_EARLIEST_SEC` | Генеральный штурм базы — не раньше этой секунды (из spawn_config) |
-| 365 | `SCOUT_UNITS` | `_Spawn.SCOUT_UNITS` | Конные налётчики — веер вокруг базы, охота на рабочих и одинокие стрелковые отряды, налёт и отход (из spawn_co |
-| 366 | `SCOUT_HARASS_SEC` | `_Spawn.SCOUT_HARASS_SEC` | налёт на добычу, с |
-| 367 | `SCOUT_SORTIE_SEC` | `_Spawn.SCOUT_SORTIE_SEC` | передышка дома между вылазками, с |
-| 368 | `SCOUT_MAX_SQUADS` | `_Spawn.SCOUT_MAX_SQUADS` | потолок пула отрядов |
-| 369 | `SCOUT_SORTIE_WEIGHTS` | `_Spawn.SCOUT_SORTIE_WEIGHTS` | веса вылазки 1 / 2 / 3 отрядами |
-| 370 | `SCOUT_RUN_SEC` | `_Spawn.SCOUT_RUN_SEC` | отход после налёта, с |
-| 371 | `SCOUT_SORTIE_MAX_SEC` | `_Spawn.SCOUT_SORTIE_MAX_SEC` | потолок одной вылазки, с |
-| 372 | `SCOUT_ORBIT_R` | `_Spawn.SCOUT_ORBIT_R` | радиус орбиты вокруг базы, м |
-| 373 | `SCOUT_ORBIT_POINTS` | `_Spawn.SCOUT_ORBIT_POINTS` | точек орбиты |
-| 374 | `SCOUT_HUNT_R` | `_Spawn.SCOUT_HUNT_R` | поиск добычи от центра отряда, м |
-| 375 | `SCOUT_LONE_R` | `_Spawn.SCOUT_LONE_R` | «одинокий» стрелковый отряд: без пехоты в стольких м |
+| 350 | `GARRISON_SQUADS` | `_Spawn.GOBLIN_GARRISON_SQUADS` | Элитный гарнизон деревни: столько первых ветеранских отрядов из деревни не выходят (из spawn_config) |
+| 352 | `MINE_OFFSET` | `25.0` | Рудник орды: м от деревни к центру карты; его охрана — список отрядов (из spawn_config) |
+| 353 | `MINE_GUARD` | `_Spawn.GOBLIN_MINE_GUARD` |  |
+| 355 | `EXPAND_MINE_SQUADS` | `1` | Отрядов резервом на захваченном руднике холма |
+| 357 | `RAID_INTERVAL_SEC` | `_Spawn.GOBLIN_RAID_INTERVAL_SEC` | Рейды по экономике: интервал, с (из spawn_config); отрядов в малом и крупном рейде (чередуются) |
+| 358 | `RAID_SQUADS_SMALL` | `1` |  |
+| 359 | `RAID_SQUADS_BIG` | `3` |  |
+| 361 | `RAID_HUNT_RADIUS` | `70.0` | Рейд: поиск целей вокруг известной базы, м; отход по доле запаса; потолок рейда, с |
+| 362 | `RAID_RETREAT_HP` | `0.55` |  |
+| 363 | `RAID_FLEE_FOES` | `12` | столько боевых чужих в FLEE_RADIUS — «сильное сопротивление», уходим |
+| 364 | `RAID_FLEE_RADIUS` | `18.0` |  |
+| 365 | `RAID_MAX_SEC` | `70.0` |  |
+| 367 | `RAID_IDLE_SEC` | `12.0` | Рейд без добычи у известной базы дольше этого, с — домой |
+| 369 | `HARASS_MIN_SEC` | `90.0` | Фаза беспокойства (рейды и разведка): не короче MIN с; после MAX с — наступление тем, что есть (из spawn_confi |
+| 370 | `HARASS_MAX_SEC` | `_Spawn.GOBLIN_HARASS_MAX_SEC` |  |
+| 371 | `ASSAULT_MIN_SQUADS` | `_Spawn.GOBLIN_ASSAULT_MIN_SQUADS` | но не меньше стольких отрядов |
+| 373 | `PEACE_SEC` | `_Spawn.GOBLIN_PEACE_SEC` | Мирная фаза, с (из spawn_config): отстройка и патруль границы; ответ на нападение и тревога рудника действуют  |
+| 375 | `TRUCE_SEC` | `PEACE_SEC` | Перемирие партии (красный ИИ и орда не нападают) — одно число с мирной фазой |
+| 377 | `AI_PROTECT_SEC` | `1800.0` | Орда не трогает красного ИИ раньше этого, с, и пока у него нет крепости |
+| 379 | `PATROL_BORDER_R` | `26.0` | Патруль границы деревни: радиус кольца, м; точек на кольце; смена точки, с |
+| 381 | `ASSAULT_EARLIEST_SEC` | `_Spawn.GOBLIN_ASSAULT_EARLIEST_SEC` | Генеральный штурм базы — не раньше этой секунды (из spawn_config) |
+| 383 | `SCOUT_UNITS` | `_Spawn.SCOUT_UNITS` | Конные налётчики — веер вокруг базы, охота на рабочих и одинокие стрелковые отряды, налёт и отход (из spawn_co |
+| 384 | `SCOUT_HARASS_SEC` | `_Spawn.SCOUT_HARASS_SEC` | налёт на добычу, с |
+| 385 | `SCOUT_SORTIE_SEC` | `_Spawn.SCOUT_SORTIE_SEC` | передышка дома между вылазками, с |
+| 386 | `SCOUT_MAX_SQUADS` | `_Spawn.SCOUT_MAX_SQUADS` | потолок пула отрядов |
+| 387 | `SCOUT_SORTIE_WEIGHTS` | `_Spawn.SCOUT_SORTIE_WEIGHTS` | веса вылазки 1 / 2 / 3 отрядами |
+| 388 | `SCOUT_RUN_SEC` | `_Spawn.SCOUT_RUN_SEC` | отход после налёта, с |
+| 389 | `SCOUT_SORTIE_MAX_SEC` | `_Spawn.SCOUT_SORTIE_MAX_SEC` | потолок одной вылазки, с |
+| 390 | `SCOUT_ORBIT_R` | `_Spawn.SCOUT_ORBIT_R` | радиус орбиты вокруг базы, м |
+| 391 | `SCOUT_ORBIT_POINTS` | `_Spawn.SCOUT_ORBIT_POINTS` | точек орбиты |
+| 392 | `SCOUT_HUNT_R` | `_Spawn.SCOUT_HUNT_R` | поиск добычи от центра отряда, м |
+| 393 | `SCOUT_LONE_R` | `_Spawn.SCOUT_LONE_R` | «одинокий» стрелковый отряд: без пехоты в стольких м |
 
 ### ТАКТИКА ШТУРМА БАЗЫ (GoblinAttackCommander)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 382 | `ASSAULT_STANDOFF` | `30.0` | Линия сбора: м от ближайшей чужой постройки (вне полёта стрелы и башни, внутри обзора построек) |
-| 384 | `ASSAULT_BASE_RADIUS` | `90.0` | Постройки дальше этого от точки базы к «этой базе» не относятся, м |
-| 386 | `ASSAULT_LINE_STEP` | `9.0` | Шаг между отрядами на линии сбора, м |
-| 388 | `ASSAULT_ASSEMBLE_RADIUS` | `12.0` | Сбор состоялся: доля отрядов не дальше радиуса, м, от своих мест; иначе — по таймауту, с |
-| 389 | `ASSAULT_ASSEMBLE_FRAC` | `0.7` |  |
-| 390 | `ASSAULT_ASSEMBLE_TIMEOUT` | `45.0` |  |
-| 392 | `PROBE_FLANK_OFFSET` | `22.0` | Паттерн А «провокатор» |
-| 393 | `PROBE_INFANTRY_SEC` | `8.0` | пехота щупает, с |
-| 394 | `PROBE_CAVALRY_SEC` | `5.0` | конница колет, с |
-| 395 | `PROBE_RECOVER_SEC` | `5.0` | пауза на линии между уколами, с |
-| 396 | `PROBE_CYCLES` | `2` | векторов прощупать до общего навала |
-| 398 | `HR_CAVALRY_SEC` | `6.0` | Паттерн Б «откатные волны» |
-| 399 | `HR_CAVALRY_BACK_SEC` | `6.0` | откат к линии, с (пехота заходит в брешь) |
-| 400 | `HR_BRAWL_SEC` | `20.0` | замес дольше этого, с… |
-| 401 | `HR_LOSING_DROP` | `0.25` | …с потерей этой доли запаса — отход всей армии |
-| 403 | `FAN_OFFSET` | `24.0` | Паттерн В «веер»: сдвиг фланговых групп от центра, м; каскад между группами, с |
-| 404 | `FAN_CASCADE_SEC` | `1.5` |  |
-| 406 | `ASSAULT_RETREAT_HP` | `0.5` | Отход и лечение: запас армии ниже RETREAT_HP — все в лагерь; восстановились до REARM_HP — новая волна другим п |
-| 407 | `ASSAULT_REARM_HP` | `0.9` |  |
-| 409 | `ASSAULT_CAMP_FAR` | `120.0` | Лагерь — деревня, если она ближе CAMP_FAR м от базы, иначе точка на оси отхода в CAMP_DIST м от края базы (вне |
-| 410 | `ASSAULT_CAMP_DIST` | `70.0` |  |
-| 412 | `CAMP_HEAL_RADIUS` | `30.0` | Лечение у костров: радиус, м, и запаса в секунду |
-| 413 | `CAMP_HEAL_PER_SEC` | `2.0` |  |
-| 415 | `VANGUARD_LEAD` | `25.0` | Марш в центр с дозором: конница впереди тела, замечает чужих и отходит к телу — тело переходит в штурм |
-| 416 | `VANGUARD_SIGHT` | `30.0` | обзор дозора, м |
-| 417 | `VANGUARD_REISSUE_DIST` | `8.0` | цель дозора переиздаётся, уехав дальше, м |
-| 419 | `DEFEND_ALERT_PAD` | `20.0` | Оборона деревни: пехота держит рубеж у костров, конница колет с фланга (сторона чередуется) |
-| 420 | `DEFEND_LINE_DIST` | `18.0` | рубеж пехоты от центра деревни к угрозе, м |
-| 421 | `DEFEND_ENGAGE` | `16.0` | пехота бьёт не дальше этого от своего места, м |
-| 422 | `DEFEND_CAV_FLANK` | `20.0` | заход конницы поперёк угрозы, м |
-| 423 | `DEFEND_CAV_STRIKE_SEC` | `6.0` | конница колет, с |
-| 424 | `DEFEND_CAV_BACK_SEC` | `5.0` | и отходит к деревне, с |
+| 400 | `ASSAULT_STANDOFF` | `30.0` | Линия сбора: м от ближайшей чужой постройки (вне полёта стрелы и башни, внутри обзора построек) |
+| 402 | `ASSAULT_BASE_RADIUS` | `90.0` | Постройки дальше этого от точки базы к «этой базе» не относятся, м |
+| 404 | `ASSAULT_LINE_STEP` | `9.0` | Шаг между отрядами на линии сбора, м |
+| 406 | `ASSAULT_ASSEMBLE_RADIUS` | `12.0` | Сбор состоялся: доля отрядов не дальше радиуса, м, от своих мест; иначе — по таймауту, с |
+| 407 | `ASSAULT_ASSEMBLE_FRAC` | `0.7` |  |
+| 408 | `ASSAULT_ASSEMBLE_TIMEOUT` | `45.0` |  |
+| 410 | `PROBE_FLANK_OFFSET` | `22.0` | Паттерн А «провокатор» |
+| 411 | `PROBE_INFANTRY_SEC` | `8.0` | пехота щупает, с |
+| 412 | `PROBE_CAVALRY_SEC` | `5.0` | конница колет, с |
+| 413 | `PROBE_RECOVER_SEC` | `5.0` | пауза на линии между уколами, с |
+| 414 | `PROBE_CYCLES` | `2` | векторов прощупать до общего навала |
+| 416 | `HR_CAVALRY_SEC` | `6.0` | Паттерн Б «откатные волны» |
+| 417 | `HR_CAVALRY_BACK_SEC` | `6.0` | откат к линии, с (пехота заходит в брешь) |
+| 418 | `HR_BRAWL_SEC` | `20.0` | замес дольше этого, с… |
+| 419 | `HR_LOSING_DROP` | `0.25` | …с потерей этой доли запаса — отход всей армии |
+| 421 | `FAN_OFFSET` | `24.0` | Паттерн В «веер»: сдвиг фланговых групп от центра, м; каскад между группами, с |
+| 422 | `FAN_CASCADE_SEC` | `1.5` |  |
+| 424 | `ASSAULT_RETREAT_HP` | `0.5` | Отход и лечение: запас армии ниже RETREAT_HP — все в лагерь; восстановились до REARM_HP — новая волна другим п |
+| 425 | `ASSAULT_REARM_HP` | `0.9` |  |
+| 427 | `ASSAULT_CAMP_FAR` | `120.0` | Лагерь — деревня, если она ближе CAMP_FAR м от базы, иначе точка на оси отхода в CAMP_DIST м от края базы (вне |
+| 428 | `ASSAULT_CAMP_DIST` | `70.0` |  |
+| 430 | `CAMP_HEAL_RADIUS` | `30.0` | Лечение у костров: радиус, м, и запаса в секунду |
+| 431 | `CAMP_HEAL_PER_SEC` | `2.0` |  |
+| 433 | `VANGUARD_LEAD` | `25.0` | Марш в центр с дозором: конница впереди тела, замечает чужих и отходит к телу — тело переходит в штурм |
+| 434 | `VANGUARD_SIGHT` | `30.0` | обзор дозора, м |
+| 435 | `VANGUARD_REISSUE_DIST` | `8.0` | цель дозора переиздаётся, уехав дальше, м |
+| 437 | `DEFEND_ALERT_PAD` | `20.0` | Оборона деревни: пехота держит рубеж у костров, конница колет с фланга (сторона чередуется) |
+| 438 | `DEFEND_LINE_DIST` | `18.0` | рубеж пехоты от центра деревни к угрозе, м |
+| 439 | `DEFEND_ENGAGE` | `16.0` | пехота бьёт не дальше этого от своего места, м |
+| 440 | `DEFEND_CAV_FLANK` | `20.0` | заход конницы поперёк угрозы, м |
+| 441 | `DEFEND_CAV_STRIKE_SEC` | `6.0` | конница колет, с |
+| 442 | `DEFEND_CAV_BACK_SEC` | `5.0` | и отходит к деревне, с |
 
 ### ОВЦЫ У ЛОГОВА И ГОЛОД ТРОЛЛЯ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 428 | `SHEEP_START` | `_Spawn.SHEEP_START` | Стартовое стадо; прирост — штук раз в BREED_SEC с (из spawn_config); потолок стада логова |
-| 429 | `SHEEP_BREED_SEC` | `_Spawn.SHEEP_BREED_SEC` |  |
-| 430 | `SHEEP_BREED_COUNT` | `_Spawn.SHEEP_BREED_COUNT` |  |
-| 431 | `SHEEP_MAX` | `10` |  |
-| 433 | `SHEEP_GRAZE_RADIUS` | `26.0` | Выпас: дальше этого от логова овца не уходит, м |
-| 435 | `SHEEP_BREED_CASTLE_SEC` | `300.0` | Личный период размножения спокойной овцы, с: у замка и в загоне (стадо удваивается за период до потолка привяз |
-| 436 | `SHEEP_BREED_PEN_SEC` | `150.0` |  |
-| 439 | `SHEEP_SELF_BREED_SEC` | `150.0` | Овца логова, которую CALM_SEC с никто не трогал, раз в SELF_BREED_SEC с приводит ещё одну (в пределах SHEEP_MA |
-| 440 | `SHEEP_CALM_SEC` | `25.0` |  |
-| 442 | `SHEEP_HOP_SEC` | `10.0` | Перебежка раз в HOP_SEC с на HOP_MIN…HOP_MAX м; скорость перехода, м/с |
-| 443 | `SHEEP_HOP_MIN` | `5.0` |  |
-| 444 | `SHEEP_HOP_MAX` | `10.0` |  |
-| 445 | `SHEEP_SPEED` | `1.1` |  |
-| 447 | `SHEEP_PIXEL_SIZE` | `0.0192` | Пиксель овцы, м: рисунок 38 px в кадре 128 → ~0.9 м ростом |
-| 449 | `TROLL_HUNGER_SEC` | `150.0` | Тролль голодает раз в столько секунд (±20 %) или когда стадо больше TROLL_HUNGRY_FLOCK |
-| 451 | `TROLL_GROWL_MIN_SEC` | `12.0` | Голос тролля: окно между попытками рыкнуть на марше, с, и шанс попытки; вероятность рыка на удар в бою |
-| 452 | `TROLL_GROWL_MAX_SEC` | `20.0` |  |
-| 453 | `TROLL_GROWL_MARCH_P` | `0.35` |  |
-| 454 | `TROLL_GROWL_FIGHT_P` | `0.12` |  |
-| 456 | `LAUGH_SIGHT` | `18.0` | Смех орды над выбитым отрядом: последний чужой погиб не дальше этого от какого-нибудь гоблина, м |
-| 458 | `LAUGH_ENABLED` | `false` | Смех при убийствах выключен (заказ владельца) |
-| 460 | `LAUGH_MAX_SQUADS` | `3` | Хор смеха только в малой стычке: отрядов орды в LAUGH_SIGHT не больше |
-| 462 | `TROLL_HUNGRY_FLOCK` | `5` | Стадо больше этого — тролль голоден вне очереди |
-| 464 | `SHEEP_RESPAWN_SEC` | `_Spawn.SHEEP_RESPAWN_SEC` | Отара заново: стадо вырезано или съедено целиком — пень ждёт RESPAWN_SEC с и выпускает RESPAWN_COUNT овец (из  |
-| 465 | `SHEEP_RESPAWN_COUNT` | `_Spawn.SHEEP_RESPAWN_COUNT` |  |
-| 467 | `TROLL_RAID_SHEEP` | `30` | Рейд тролля за овцами: у стороны (игрок или красный ИИ) больше стольких овец — свободный тролль идёт к стаду |
-| 468 | `TROLL_RAID_EAT` | `3` | съедает |
-| 469 | `TROLL_RAID_HERD` | `5` | уводит к своему пню |
-| 471 | `TROLL_RAID_SMASH_R` | `14.0` | По дороге ломает постройки (крепость — никогда): радиус, м; наевшись, ищет хотя бы одну в стольких м от стада; |
-| 472 | `TROLL_RAID_SMASH_SEEK` | `45.0` |  |
-| 473 | `TROLL_RAID_SMASH_SEC` | `60.0` |  |
-| 475 | `TROLL_RAID_COOLDOWN_SEC` | `300.0` | Откат рейда на тролля, с; период проверки, с; радиус «дома» у пня, м |
-| 476 | `TROLL_RAID_CHECK_SEC` | `6.0` |  |
-| 477 | `TROLL_RAID_HOME_R` | `10.0` |  |
-| 479 | `LAIR_AI_ENABLED` | `_Spawn.LAIR_AI_ENABLED` | Второй («красный») пень у базы красного ИИ (из spawn_config) |
-| 481 | `TROLL_RAID_SPAWN` | `_Spawn.TROLL_RAID_SPAWN` | Овцы — возобновляемый ресурс: снесённый пень восстаёт и выпускает столько троллей-воров; удачный рейд — ещё ст |
-| 482 | `TROLL_RAID_REWARD` | `_Spawn.TROLL_RAID_REWARD` |  |
-| 484 | `SHEEP_PRESSURE_CHECK_SEC` | `6.0` | Период проверки «у стороны много овец», с |
-| 486 | `TROLL_EAT_RANGE` | `2.8` | Тролль ест с этого расстояния, м; съеденная овца лечит долю полного запаса |
-| 487 | `TROLL_EAT_HEAL` | `0.2` |  |
-| 489 | `DEFEND_RADIUS` | `40.0` | Дальше этого от деревни отряды в обороне не отходят, м |
+| 446 | `SHEEP_START` | `_Spawn.SHEEP_START` | Стартовое стадо; прирост — штук раз в BREED_SEC с (из spawn_config); потолок стада логова |
+| 447 | `SHEEP_BREED_SEC` | `_Spawn.SHEEP_BREED_SEC` |  |
+| 448 | `SHEEP_BREED_COUNT` | `_Spawn.SHEEP_BREED_COUNT` |  |
+| 449 | `SHEEP_MAX` | `10` |  |
+| 451 | `SHEEP_GRAZE_RADIUS` | `26.0` | Выпас: дальше этого от логова овца не уходит, м |
+| 453 | `SHEEP_BREED_CASTLE_SEC` | `300.0` | Личный период размножения спокойной овцы, с: у замка и в загоне (стадо удваивается за период до потолка привяз |
+| 454 | `SHEEP_BREED_PEN_SEC` | `150.0` |  |
+| 457 | `SHEEP_SELF_BREED_SEC` | `150.0` | Овца логова, которую CALM_SEC с никто не трогал, раз в SELF_BREED_SEC с приводит ещё одну (в пределах SHEEP_MA |
+| 458 | `SHEEP_CALM_SEC` | `25.0` |  |
+| 460 | `SHEEP_HOP_SEC` | `10.0` | Перебежка раз в HOP_SEC с на HOP_MIN…HOP_MAX м; скорость перехода, м/с |
+| 461 | `SHEEP_HOP_MIN` | `5.0` |  |
+| 462 | `SHEEP_HOP_MAX` | `10.0` |  |
+| 463 | `SHEEP_SPEED` | `1.1` |  |
+| 465 | `SHEEP_PIXEL_SIZE` | `0.0192` | Пиксель овцы, м: рисунок 38 px в кадре 128 → ~0.9 м ростом |
+| 467 | `TROLL_HUNGER_SEC` | `150.0` | Тролль голодает раз в столько секунд (±20 %) или когда стадо больше TROLL_HUNGRY_FLOCK |
+| 469 | `TROLL_GROWL_MIN_SEC` | `12.0` | Голос тролля: окно между попытками рыкнуть на марше, с, и шанс попытки; вероятность рыка на удар в бою |
+| 470 | `TROLL_GROWL_MAX_SEC` | `20.0` |  |
+| 471 | `TROLL_GROWL_MARCH_P` | `0.35` |  |
+| 472 | `TROLL_GROWL_FIGHT_P` | `0.12` |  |
+| 474 | `LAUGH_SIGHT` | `18.0` | Смех орды над выбитым отрядом: последний чужой погиб не дальше этого от какого-нибудь гоблина, м |
+| 476 | `LAUGH_ENABLED` | `false` | Смех при убийствах выключен (заказ владельца) |
+| 478 | `LAUGH_MAX_SQUADS` | `3` | Хор смеха только в малой стычке: отрядов орды в LAUGH_SIGHT не больше |
+| 480 | `TROLL_HUNGRY_FLOCK` | `5` | Стадо больше этого — тролль голоден вне очереди |
+| 482 | `SHEEP_RESPAWN_SEC` | `_Spawn.SHEEP_RESPAWN_SEC` | Отара заново: стадо вырезано или съедено целиком — пень ждёт RESPAWN_SEC с и выпускает RESPAWN_COUNT овец (из  |
+| 483 | `SHEEP_RESPAWN_COUNT` | `_Spawn.SHEEP_RESPAWN_COUNT` |  |
+| 485 | `TROLL_RAID_SHEEP` | `30` | Рейд тролля за овцами: у стороны (игрок или красный ИИ) больше стольких овец — свободный тролль идёт к стаду |
+| 486 | `TROLL_RAID_EAT` | `3` | съедает |
+| 487 | `TROLL_RAID_HERD` | `5` | уводит к своему пню |
+| 489 | `TROLL_RAID_SMASH_R` | `14.0` | По дороге ломает постройки (крепость — никогда): радиус, м; наевшись, ищет хотя бы одну в стольких м от стада; |
+| 490 | `TROLL_RAID_SMASH_SEEK` | `45.0` |  |
+| 491 | `TROLL_RAID_SMASH_SEC` | `60.0` |  |
+| 493 | `TROLL_RAID_COOLDOWN_SEC` | `300.0` | Откат рейда на тролля, с; период проверки, с; радиус «дома» у пня, м |
+| 494 | `TROLL_RAID_CHECK_SEC` | `6.0` |  |
+| 495 | `TROLL_RAID_HOME_R` | `10.0` |  |
+| 497 | `LAIR_AI_ENABLED` | `_Spawn.LAIR_AI_ENABLED` | Второй («красный») пень у базы красного ИИ (из spawn_config) |
+| 499 | `TROLL_RAID_SPAWN` | `_Spawn.TROLL_RAID_SPAWN` | Овцы — возобновляемый ресурс: снесённый пень восстаёт и выпускает столько троллей-воров; удачный рейд — ещё ст |
+| 500 | `TROLL_RAID_REWARD` | `_Spawn.TROLL_RAID_REWARD` |  |
+| 502 | `SHEEP_PRESSURE_CHECK_SEC` | `6.0` | Период проверки «у стороны много овец», с |
+| 504 | `TROLL_EAT_RANGE` | `2.8` | Тролль ест с этого расстояния, м; съеденная овца лечит долю полного запаса |
+| 505 | `TROLL_EAT_HEAL` | `0.2` |  |
+| 507 | `DEFEND_RADIUS` | `40.0` | Дальше этого от деревни отряды в обороне не отходят, м |
 
 ### ОТХОД В ХИЖИНУ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 493 | `RETREAT_STRENGTH` | `0.15` | Разбитый отряд уходит лечиться: порог — доля от ПИКОВОЙ численности отряда (не от уставной) |
+| 511 | `RETREAT_STRENGTH` | `0.15` | Разбитый отряд уходит лечиться: порог — доля от ПИКОВОЙ численности отряда (не от уставной) |
 
 ### МЕСТО БОЙЦА В ТОЛПЕ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 499 | `HORDE_SPREAD` | `1.2` | Россыпью, а не кучей: места толпы раздвинуты на эту долю (шаг шире, отряды идут реже) |
-| 502 | `HORDE_DENSE_SPREAD` | `0.9` | Плотная толпа (ручка horde_dense): шаг 1.23 × 0.9 = 1.1 м — вдвое шире личного круга гоблина (0.60 м), и разбр |
-| 503 | `HORDE_DENSE_JITTER` | `0.3` |  |
-| 505 | `BIG_WIDE_MULT` | `1.5` | Туши шире своей прежней толпы (ручка horde_dense): множитель к шагу |
-| 506 | `_OptGC` | `preload("res://scripts/perf_config.gd…` |  |
+| 517 | `HORDE_SPREAD` | `1.2` | Россыпью, а не кучей: места толпы раздвинуты на эту долю (шаг шире, отряды идут реже) |
+| 520 | `HORDE_DENSE_SPREAD` | `0.9` | Плотная толпа (ручка horde_dense): шаг 1.23 × 0.9 = 1.1 м — вдвое шире личного круга гоблина (0.60 м), и разбр |
+| 521 | `HORDE_DENSE_JITTER` | `0.3` |  |
+| 523 | `BIG_WIDE_MULT` | `1.5` | Туши шире своей прежней толпы (ручка horde_dense): множитель к шагу |
+| 524 | `_OptGC` | `preload("res://scripts/perf_config.gd…` |  |
 
 ### БОЛЬШОЙ ГОБЛИН (ТУША)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 551 | `BIG_SIZE_SCALE` | `2.4` | Во сколько раз туша крупнее людского наброска («клетка» в заказах = метр); пиксель спрайта, м |
-| 552 | `BIG_PIXEL_SIZE` | `0.0108 * BIG_SIZE_SCALE` |  |
-| 554 | `BIG_SWEEP_ARC_COS` | `0.5` | Свип дубины: косинус полуугла сектора перед взглядом (±60°); полуширина полосы, м («3 клетки») |
-| 555 | `BIG_SWEEP_HALF_W` | `1.5` |  |
-| 557 | `BIG_SWEEP_MAX` | `6` | Скольких накрывает один взмах; отброс накрытых, м («1-2 клетки») |
-| 558 | `BIG_KNOCKBACK` | `1.5` |  |
-| 560 | `BIG_COMBO_EVERY` | `3` | Каждый N-й взмах — двойной; пауза внутри двойного удара, с |
-| 561 | `BIG_COMBO_GAP` | `0.45` |  |
-| 563 | `BIG_SCAN_LEAD` | `0.6` | За столько секунд до готовности удара будится замороженный скан целей (развернуть спрайт, начать замах) |
-| 565 | `BIG_BUILDING_DMG_MULT` | `1.5` | Множитель удара по зданию (отдельная запись BigGoblin._hit_building, в т. ч. второй удар двойного взмаха; свип |
-| 567 | `BIG_SEP_MULT` | `2.2` | Личный радиус расталкивания: множитель к ширине туши |
-| 569 | `BIG_FINE_RING_R` | `0.75` | Тонкий обвод туши: радиус по ступням, м; овал — растяжение по осям (как у тролля) |
-| 570 | `BIG_RING_OVAL` | `Vector2(1.35, 0.9)` |  |
-| 572 | `BIG_FLASH_PEAK` | `0.35` | Вспышка удара — лёгкая красная, как у тролля, а не белая |
-| 573 | `BIG_FLASH_COLOR` | `Color(1.0, 0.22, 0.18)` |  |
-| 575 | `BIG_SQUAD_COLS` | `3` | Строй отряда туш: колонок и шаг, м (их надо разводить) |
-| 576 | `BIG_SQUAD_SPACING` | `2.2` |  |
-| 578 | `BIG_WAVE_SQUADS` | `_Spawn.BIG_WAVE_SQUADS` | Отрядов туш: в волне пня, на базе орды, в защите пня (из spawn_config) |
-| 579 | `BIG_BASE_SQUADS` | `_Spawn.BIG_BASE_SQUADS` |  |
-| 580 | `BIG_DEFENSE_SQUADS` | `_Spawn.BIG_DEFENSE_SQUADS` |  |
-| 582 | `BIG_STEP_SEC` | `1.45` | Тяжёлый шаг: период звука шага, с (своя категория звука, редкий и низкий) |
-| 584 | `BIG_AGGRO_RADIUS` | `18.0` | Перехват на марше: урон или чужой рядом — погоня и добивание отряда, поле чисто — возврат на точку марша |
-| 585 | `BIG_HUNT_RADIUS` | `28.0` | пока здесь есть чужие — ищет следующего, м |
-| 586 | `BIG_PURSUIT_LIMIT` | `60.0` | поводок погони, м |
-| 587 | `BIG_HUNT_TICK` | `0.5` | такт скана, с |
-| 589 | `BIG_ESCORT_RADIUS` | `30.0` | Связка с пехотой орды: без цели берёт цель соседнего отряда гоблинов, м; отстав от своей пехоты дальше, м — ид |
-| 590 | `BIG_ESCORT_FOLLOW` | `22.0` |  |
-| 592 | `BIG_WALK_ANIM_FRAC` | `0.4` | Порог ленты ходьбы туши — доля её шага (общий порог 1.0 м/с срезал ленту при замедлении в толпе) |
-| 594 | `GOBLIN_RUN_MULT` | `1.3` | Гоблин с целью бежит: множитель к ходьбе, пока держит цель |
-| 596 | `RIDER_HUNT_RADIUS` | `30.0` | Охота свино-всадника (веса целей: лучник 2.2, мечник 1.6, рабочий 1.4, копейщик в строю 0.4): скан, м и с; пов |
-| 597 | `RIDER_HUNT_TICK` | `0.5` |  |
-| 598 | `RIDER_PURSUIT_LIMIT` | `40.0` |  |
-| 599 | `RIDER_AGGRO_RADIUS` | `20.0` |  |
-| 601 | `BIG_TARGET_PRIO` | `2.0` | Вес туши как цели у стрелков |
+| 591 | `BIG_SIZE_SCALE` | `2.4` | Во сколько раз туша крупнее людского наброска («клетка» в заказах = метр); пиксель спрайта, м |
+| 592 | `BIG_PIXEL_SIZE` | `0.0108 * BIG_SIZE_SCALE` |  |
+| 594 | `BIG_SWEEP_ARC_COS` | `0.5` | Свип дубины: косинус полуугла сектора перед взглядом (±60°); полуширина полосы, м («3 клетки») |
+| 595 | `BIG_SWEEP_HALF_W` | `1.5` |  |
+| 597 | `BIG_SWEEP_MAX` | `6` | Скольких накрывает один взмах; отброс накрытых, м («1-2 клетки») |
+| 598 | `BIG_KNOCKBACK` | `1.5` |  |
+| 600 | `BIG_COMBO_EVERY` | `3` | Каждый N-й взмах — двойной; пауза внутри двойного удара, с |
+| 601 | `BIG_COMBO_GAP` | `0.45` |  |
+| 603 | `BIG_SCAN_LEAD` | `0.6` | За столько секунд до готовности удара будится замороженный скан целей (развернуть спрайт, начать замах) |
+| 605 | `BIG_BUILDING_DMG_MULT` | `1.5` | Множитель удара по зданию (отдельная запись BigGoblin._hit_building, в т. ч. второй удар двойного взмаха; свип |
+| 607 | `BIG_SEP_MULT` | `2.2` | Личный радиус расталкивания: множитель к ширине туши |
+| 609 | `BIG_FINE_RING_R` | `0.75` | Тонкий обвод туши: радиус по ступням, м; овал — растяжение по осям (как у тролля) |
+| 610 | `BIG_RING_OVAL` | `Vector2(1.35, 0.9)` |  |
+| 612 | `BIG_FLASH_PEAK` | `0.35` | Вспышка удара — лёгкая красная, как у тролля, а не белая |
+| 613 | `BIG_FLASH_COLOR` | `Color(1.0, 0.22, 0.18)` |  |
+| 615 | `BIG_SQUAD_COLS` | `3` | Строй отряда туш: колонок и шаг, м (их надо разводить) |
+| 616 | `BIG_SQUAD_SPACING` | `2.2` |  |
+| 618 | `BIG_WAVE_SQUADS` | `_Spawn.BIG_WAVE_SQUADS` | Отрядов туш: в волне пня, на базе орды, в защите пня (из spawn_config) |
+| 619 | `BIG_BASE_SQUADS` | `_Spawn.BIG_BASE_SQUADS` |  |
+| 620 | `BIG_DEFENSE_SQUADS` | `_Spawn.BIG_DEFENSE_SQUADS` |  |
+| 622 | `BIG_STEP_SEC` | `1.45` | Тяжёлый шаг: период звука шага, с (своя категория звука, редкий и низкий) |
+| 624 | `BIG_AGGRO_RADIUS` | `18.0` | Перехват на марше: урон или чужой рядом — погоня и добивание отряда, поле чисто — возврат на точку марша |
+| 625 | `BIG_HUNT_RADIUS` | `28.0` | пока здесь есть чужие — ищет следующего, м |
+| 626 | `BIG_PURSUIT_LIMIT` | `60.0` | поводок погони, м |
+| 627 | `BIG_HUNT_TICK` | `0.5` | такт скана, с |
+| 629 | `BIG_ESCORT_RADIUS` | `30.0` | Связка с пехотой орды: без цели берёт цель соседнего отряда гоблинов, м; отстав от своей пехоты дальше, м — ид |
+| 630 | `BIG_ESCORT_FOLLOW` | `22.0` |  |
+| 632 | `BIG_WALK_ANIM_FRAC` | `0.4` | Порог ленты ходьбы туши — доля её шага (общий порог 1.0 м/с срезал ленту при замедлении в толпе) |
+| 634 | `GOBLIN_RUN_MULT` | `1.3` | Гоблин с целью бежит: множитель к ходьбе, пока держит цель |
+| 636 | `RIDER_HUNT_RADIUS` | `30.0` | Охота свино-всадника (веса целей: лучник 2.2, мечник 1.6, рабочий 1.4, копейщик в строю 0.4): скан, м и с; пов |
+| 637 | `RIDER_HUNT_TICK` | `0.5` |  |
+| 638 | `RIDER_PURSUIT_LIMIT` | `40.0` |  |
+| 639 | `RIDER_AGGRO_RADIUS` | `20.0` |  |
+| 641 | `BIG_TARGET_PRIO` | `2.0` | Вес туши как цели у стрелков |
 
 ### ДРЕМЛЮЩИЙ РЕЗЕРВ ОРДЫ (DormantReserve.gd)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 605 | `RESERVE_ENABLED` | `_Spawn.GOBLIN_RESERVE_ENABLED` | Одноразовый спящий резерв за лагерем и его состав (из spawn_config); будит только штурм лагеря |
-| 606 | `RESERVE_SQUADS` | `_Spawn.GOBLIN_RESERVE_SQUADS` |  |
-| 608 | `RESERVE_BACK` | `22.0` | Где стоит: за деревней (от центра карты), м от её края; колонн и шаг между отрядами, м |
-| 609 | `RESERVE_COLS` | `5` |  |
-| 610 | `RESERVE_STEP` | `12.0` |  |
-| 612 | `RESERVE_TICK_SEC` | `0.75` | Такт проверки угрозы по сетке ядра, с |
-| 614 | `RESERVE_WAKE_RADIUS` | `44.0` | Штурм лагеря: столько чужих боевых в радиусе, м, от центра деревни (меньше — разведчик) |
-| 615 | `RESERVE_WAKE_FOES` | `6` |  |
-| 617 | `RESERVE_CALM_SEC` | `8.0` | Ушли чужие — возврат на посты и сон |
-| 618 | `RESERVE_HOME_RETRY_SEC` | `20.0` | переиздать приказ домой, если не дошёл, с |
-| 619 | `RESERVE_HOME_RADIUS` | `6.0` | на посту в этом радиусе, м — снова спит |
-| 621 | `RESERVE_HEAL_FRAC` | `0.03` | Лечение на постах, доля запаса в секунду (конница после вылазки лечится здесь, не в хижине) |
-| 623 | `RESERVE_LEND_MAX` | `2` | Конных отрядов взаймы вожаку на одну вылазку, не больше; не даёт, когда в резерве меньше LEND_FLOOR отрядов (и |
-| 624 | `RESERVE_LEND_FLOOR` | `_Spawn.GOBLIN_RESERVE_LEND_FLOOR` |  |
-| 626 | `RESERVE_WAVE_SQUADS` | `_Spawn.RESERVE_WAVE_SQUADS` | Пробуждение волнами: отрядов в волне и пауза между волнами, с (из spawn_config) |
-| 627 | `RESERVE_WAVE_GAP_SEC` | `_Spawn.RESERVE_WAVE_GAP_SEC` |  |
+| 645 | `RESERVE_ENABLED` | `_Spawn.GOBLIN_RESERVE_ENABLED` | Одноразовый спящий резерв за лагерем и его состав (из spawn_config); будит только штурм лагеря |
+| 646 | `RESERVE_SQUADS` | `_Spawn.GOBLIN_RESERVE_SQUADS` |  |
+| 648 | `RESERVE_BACK` | `22.0` | Где стоит: за деревней (от центра карты), м от её края; колонн и шаг между отрядами, м |
+| 649 | `RESERVE_COLS` | `5` |  |
+| 650 | `RESERVE_STEP` | `12.0` |  |
+| 652 | `RESERVE_TICK_SEC` | `0.75` | Такт проверки угрозы по сетке ядра, с |
+| 654 | `RESERVE_WAKE_RADIUS` | `44.0` | Штурм лагеря: столько чужих боевых в радиусе, м, от центра деревни (меньше — разведчик) |
+| 655 | `RESERVE_WAKE_FOES` | `6` |  |
+| 657 | `RESERVE_CALM_SEC` | `8.0` | Ушли чужие — возврат на посты и сон |
+| 658 | `RESERVE_HOME_RETRY_SEC` | `20.0` | переиздать приказ домой, если не дошёл, с |
+| 659 | `RESERVE_HOME_RADIUS` | `6.0` | на посту в этом радиусе, м — снова спит |
+| 661 | `RESERVE_HEAL_FRAC` | `0.03` | Лечение на постах, доля запаса в секунду (конница после вылазки лечится здесь, не в хижине) |
+| 663 | `RESERVE_LEND_MAX` | `2` | Конных отрядов взаймы вожаку на одну вылазку, не больше; не даёт, когда в резерве меньше LEND_FLOOR отрядов (и |
+| 664 | `RESERVE_LEND_FLOOR` | `_Spawn.GOBLIN_RESERVE_LEND_FLOOR` |  |
+| 666 | `RESERVE_WAVE_SQUADS` | `_Spawn.RESERVE_WAVE_SQUADS` | Пробуждение волнами: отрядов в волне и пауза между волнами, с (из spawn_config) |
+| 667 | `RESERVE_WAVE_GAP_SEC` | `_Spawn.RESERVE_WAVE_GAP_SEC` |  |
 
 ### Свинобосс — полководец орды (PigBoss.gd, PigBossCommander.gd; ТЗ 28.10.2026)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 633 | `BOSS_BANNER_BACK` | `0.11` | Модель ×3 наездника: размер пикселя и личные габариты Знамя за спиной босса: назад от взгляда (доля ширины кад |
-| 634 | `BOSS_BANNER_UP` | `0.20` |  |
-| 635 | `BOSS_BANNER_DEPTH` | `0.5` |  |
-| 636 | `BOSS_SIZE_SCALE` | `2.1` | ТЗ 29.10.2026: −30 % (было 3.0) |
-| 637 | `BOSS_PIXEL_SIZE` | `PIXEL_SIZE * BOSS_SIZE_SCALE` |  |
-| 638 | `BOSS_SEP_MULT` | `0.6` | sep_radius = SEP_MIN_DIST × SIZE_SCALE × BOSS_SIZE_SCALE × это |
-| 639 | `BOSS_FINE_RING_R` | `0.9` | тонкий обвод у ног, м (> 0 — тело в ядре) |
-| 640 | `BOSS_RING_OVAL` | `Vector2(1.4, 0.9)` |  |
-| 641 | `BOSS_PICK_BODY_H` | `1.7` | высота кликбокса, м |
-| 642 | `BOSS_PICK_R` | `1.1` | радиус кликбокса у ног, м |
-| 643 | `BOSS_AIM_H` | `1.55` | куда целится стрелок, м |
-| 644 | `BOSS_FLASH_PEAK` | `0.35` |  |
-| 645 | `BOSS_FLASH_COLOR` | `Color(1.0, 0.45, 0.35)` |  |
-| 646 | `BOSS_TARGET_PRIO` | `2.5` | вес как цели стрелков |
-| 647 | `BOSS_AGGRO_RADIUS` | `18.0` | авто-агро в покое, м |
-| 648 | `BOSS_PURSUIT_LIMIT` | `40.0` | поводок погони, м |
-| 650 | `BOSS_ARMOR_TINT` | `Color(0.66, 0.74, 0.90)` | Доспех: подтон перекраски листов и доля смешения (0 — лист наездника как есть) |
-| 651 | `BOSS_TINT_MIX` | `0.55` |  |
-| 653 | `BOSS_SWEEP_ARC_COS` | `0.5` | Свип удара: сектор ±60° (cos), ширина за дальность оружия, накрытых за взмах, отброс, м |
-| 654 | `BOSS_SWEEP_HALF_W` | `1.5` |  |
-| 655 | `BOSS_SWEEP_MAX` | `6` |  |
-| 656 | `BOSS_KNOCKBACK` | `2.0` |  |
-| 657 | `BOSS_BUILDING_DMG_MULT` | `3.0` | удар по постройке-цели × это |
-| 660 | `BOSS_AURA_R` | `20.0` | Аура подавления: радиус, м; такт раздачи, с; срок метки, мс (> такта) ТЗ 02.11.2026: вдвое уже (40 → 20 м) |
-| 661 | `BOSS_AURA_TICK` | `0.5` |  |
-| 662 | `BOSS_AURA_HOLD_MS` | `1200` |  |
-| 664 | `BOSS_SCREECH_CD_SEC` | `300.0` | Варварский клич: откат по игровым часам, с; срок, с; множители урона чужих/своих; замешательство, с; чужих в а |
-| 665 | `BOSS_SCREECH_SEC` | `20.0` |  |
-| 666 | `BOSS_SCREECH_FOE_MULT` | `0.85` |  |
-| 667 | `BOSS_SCREECH_ALLY_MULT` | `1.15` |  |
-| 668 | `BOSS_HESITATE_SEC` | `1.5` |  |
-| 669 | `BOSS_SCREECH_MIN_FOES` | `12` |  |
-| 671 | `BOSS_RING_COLOR` | `Color(0.55, 0.20, 0.75, 0.55)` | Кольцо ауры: цвет, цвет и срок вспышки клича, мс |
-| 672 | `BOSS_RING_FLASH_COLOR` | `Color(1.0, 0.35, 0.25, 0.95)` |  |
-| 673 | `BOSS_RING_FLASH_MS` | `900` |  |
-| 675 | `BOSS_TICK_SEC` | `1.0` | Мозг: такт, с; повтор приказа отряду не чаще, с; радиус оси фронта, м; точки плотности — вперёд/вбок, м, радиу |
-| 676 | `BOSS_REISSUE_SEC` | `8.0` |  |
-| 677 | `BOSS_FRONT_SCAN_R` | `60.0` |  |
-| 678 | `BOSS_PROBE_AHEAD` | `18.0` |  |
-| 679 | `BOSS_PROBE_SIDE` | `22.0` |  |
-| 680 | `BOSS_PROBE_R` | `14.0` |  |
-| 681 | `BOSS_FLANK_ARRIVE` | `8.0` | конница уже на фланге ближе этого, м |
-| 682 | `BOSS_FINISH_STRENGTH` | `0.4` | чужой отряд слабее этой доли штата — добить |
-| 683 | `BOSS_FINISH_R` | `55.0` | искать такие не дальше, м от центра волны |
-| 685 | `BOSS_WITHDRAW_HP` | `0.25` | Самосохранение: отход при доле hp, возврат при доле hp, укрытие за центром волны, м; сектор выхода из окружени |
-| 686 | `BOSS_RETURN_HP` | `0.60` |  |
-| 687 | `BOSS_SHELTER_DIST` | `30.0` |  |
-| 688 | `BOSS_ESCAPE_R` | `12.0` |  |
-| 689 | `BOSS_REGEN_PER_SEC` | `0.004` |  |
-| 691 | `BOSS_ESCORT_VET` | `4` | Отряд босса: ранг свиты (VET_BANNER_TIERS), наград свите; покупка не раньше, с партии; номер на знамени |
-| 692 | `BOSS_ESCORT_PICKS` | `2` |  |
-| 693 | `BOSS_FROM_SEC` | `1800.0` |  |
-| 695 | `BOSS_RESPAWN_SEC` | `300.0` | Павший полководец снова нанимается через столько игровых секунд (ТЗ 02.11.2026) |
-| 697 | `BOSS_CRY_SFX` | `"goblin_attack"` | Клич полководца перед тараном и при кличе ауры — боевой клич гоблинов (ТЗ 02.11.2026) |
-| 698 | `BOSS_BANNER_NUMBER` | `1` |  |
-| 701 | `BOSS_HORN_ALLY_ATK_MULT` | `1.30` | «Гоблинский горн» (ТЗ 29.10.2026; откат и срок — BOSS_SCREECH_CD_SEC / BOSS_SCREECH_SEC): своим в ауре атака × |
-| 702 | `BOSS_HORN_ALLY_FRAIL_MULT` | `1.25` |  |
-| 703 | `BOSS_HORN_FOE_ATK_MULT` | `0.85` |  |
-| 704 | `BOSS_HORN_ROAR_SQUADS` | `6` |  |
-| 706 | `BOSS_RAM_CD_SEC` | `600.0` | «Удар Свинобосса» — таран строя (ТЗ 29.10.2026): откат, с; поиск строя копейщиков, м; живых в нём не меньше |
-| 707 | `BOSS_RAM_SCAN_R` | `40.0` |  |
-| 708 | `BOSS_RAM_MIN_MEN` | `10` |  |
-| 710 | `BOSS_RAM_PREP_SEC` | `2.5` | Подготовка (свита встаёт за спиной), с; скорость тарана × move_speed; дальше этого — таран выдохся, м |
-| 711 | `BOSS_RAM_SPEED_MULT` | `2.0` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 1.9 |
-| 712 | `BOSS_RAM_MAX_DIST` | `30.0` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 45.0 |
-| 714 | `BOSS_RAM_ROW_LANE` | `3.0` | Ряды строя: полоса поиска поперёк хода, м; разрыв по ходу, с которого начинается новый ряд, м |
-| 715 | `BOSS_RAM_ROW_GAP` | `0.32` |  |
-| 717 | `BOSS_RAM_PIERCE_ROWS` | `2` | Пробиваемых рядов (третий — застревает), встаёт перед ним за, м |
-| 718 | `BOSS_RAM_STOP_GAP` | `0.9` |  |
-| 720 | `BOSS_RAM_HIT_R` | `2.4` | Накрытие: радиус у тела, м; полоса гибели поперёк хода, м; погибших за таран не больше |
-| 721 | `BOSS_RAM_KILL_LANE` | `1.6` |  |
-| 722 | `BOSS_RAM_KILL_MAX` | `12` |  |
-| 724 | `BOSS_RAM_SIDE_FRAC` | `0.45` | Раскиданные в стороны: доля макс. запаса, отлёт вбок, м, лежат, с |
-| 725 | `BOSS_RAM_SIDE_KNOCK` | `2.5` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 3.2 |
-| 726 | `BOSS_RAM_KNOCKDOWN_SEC` | `2.0` |  |
-| 728 | `BOSS_RAM_ESCORT_R` | `50.0` | Свита: искать не дальше, м; своя свита в деле, если живых не меньше; подкрепление — всадников |
-| 729 | `BOSS_RAM_ESCORT_MIN` | `5` |  |
-| 730 | `BOSS_RAM_REINF_N` | `12` |  |
-| 732 | `BOSS_RAM_BREACH_BACK` | `2.5` | Свита в прорыв: точка за спиной босса, м; ждать сбора не дольше, с |
-| 733 | `BOSS_RAM_RUSH_SEC` | `3.0` |  |
-| 735 | `BOSS_BRAWL_SEC` | `30.0` | После тарана — бой как у тролля (сбивает с ног, раздвигает кольцо), с |
-| 737 | `BOSS_PROBE_STATUS_SEC` | `15.0` | Зонд босса: сводка состояния раз в, с |
-| 739 | `BOSS_RAGE_HP` | `0.20` | Ярость (ТЗ 29.10.2026, 2В): порог доли hp; скорость ×; перезарядка удара и откаты способностей ×; рык раз в, с |
-| 740 | `BOSS_RAGE_SPEED` | `1.25` |  |
-| 741 | `BOSS_RAGE_CD_MULT` | `0.70` |  |
-| 742 | `BOSS_RAGE_GROWL_SEC` | `5.0` |  |
-| 744 | `BOSS_FRENZY_HP` | `0.05` | Исступление: порог доли hp; скорость ×; перезарядка ×; урон взмаха ×; красный накал — вспышка раз в, с, яркост |
-| 745 | `BOSS_FRENZY_SPEED` | `1.50` |  |
-| 746 | `BOSS_FRENZY_CD_MULT` | `0.45` |  |
-| 747 | `BOSS_FRENZY_DMG_MULT` | `1.5` |  |
-| 748 | `BOSS_FRENZY_GLOW_SEC` | `0.3` |  |
-| 749 | `BOSS_FRENZY_GLOW_PEAK` | `0.75` |  |
-| 752 | `BOSS_FLEE_HP` | `0.12` | Бегство на базу: порог доли hp (и сразу после тарана при hp <= BOSS_RAGE_HP); скорость бегства ×; точка — от г |
-| 753 | `BOSS_FLEE_SPEED_MULT` | `1.3` |  |
-| 754 | `BOSS_BASE_BACK` | `18.0` |  |
-| 755 | `BOSS_BASE_ARRIVE_R` | `10.0` |  |
-| 757 | `BOSS_BASE_REGEN_PER_SEC` | `0.02` | На базе: лечение, доля запаса в с; готов выйти при доле hp |
-| 758 | `BOSS_BASE_READY_HP` | `0.95` |  |
-| 760 | `BOSS_RAM_SURVIVE_SHARE` | `0.5` | Таран (ТЗ 30.10.2026): доля растоптанных в полосе гибели, что выживает; их запас — доля max_health; потолок бе |
-| 761 | `BOSS_RAM_SURVIVE_HP` | `0.5` |  |
-| 762 | `BOSS_RAM_RUN_MAX_SEC` | `5.0` |  |
-| 767 | `BOSS_RAM_SWING_SEC` | `0.9` | УДАРЫ НА БЕГУ (ТЗ 02.11.2026, ручка boss_ram_swing): во время тарана и рывков босс машет оружием каждые BOSS_R |
-| 769 | `BOSS_RAM_SWING_DMG` | `1.0` | Урон взмаха на бегу — доля удара в рукопашной |
-| 772 | `BOSS_SURGE_FIRST_SEC` | `4.0` | Рывки после тарана: первый через, с; дальше раз в, с — если у морды >= TROLL_SURROUND_FOES; длина рывка, м; ры |
-| 773 | `BOSS_SURGE_EVERY_SEC` | `6.0` |  |
-| 774 | `BOSS_SURGE_DIST` | `5.0` |  |
-| 775 | `BOSS_SURGE_MAX` | `3` |  |
-| 776 | `BOSS_SURGE_EXIT_DIST` | `10.0` |  |
-| 777 | `BOSS_SURGE_FRAC` | `0.25` |  |
-| 780 | `BOSS_FLEE_PROBE_AHEAD` | `3.0` | Прорыв в бегстве (ТЗ 31.10.2026): проба чужих впереди на столько м, радиус пробы, м; длина рывка, м; не чаще р |
-| 781 | `BOSS_FLEE_PROBE_R` | `3.0` |  |
-| 782 | `BOSS_FLEE_DASH_DIST` | `9.0` |  |
-| 783 | `BOSS_FLEE_DASH_CD_SEC` | `0.6` |  |
-| 784 | `BOSS_FLEE_DASH_FRAC` | `0.05` |  |
+| 673 | `BOSS_BANNER_BACK` | `0.11` | Модель ×3 наездника: размер пикселя и личные габариты Знамя за спиной босса: назад от взгляда (доля ширины кад |
+| 674 | `BOSS_BANNER_UP` | `0.20` |  |
+| 675 | `BOSS_BANNER_DEPTH` | `0.5` |  |
+| 676 | `BOSS_SIZE_SCALE` | `2.1` | ТЗ 29.10.2026: −30 % (было 3.0) |
+| 677 | `BOSS_PIXEL_SIZE` | `PIXEL_SIZE * BOSS_SIZE_SCALE` |  |
+| 678 | `BOSS_SEP_MULT` | `0.6` | sep_radius = SEP_MIN_DIST × SIZE_SCALE × BOSS_SIZE_SCALE × это |
+| 679 | `BOSS_FINE_RING_R` | `0.9` | тонкий обвод у ног, м (> 0 — тело в ядре) |
+| 680 | `BOSS_RING_OVAL` | `Vector2(1.4, 0.9)` |  |
+| 681 | `BOSS_PICK_BODY_H` | `1.7` | высота кликбокса, м |
+| 682 | `BOSS_PICK_R` | `1.1` | радиус кликбокса у ног, м |
+| 683 | `BOSS_AIM_H` | `1.55` | куда целится стрелок, м |
+| 684 | `BOSS_FLASH_PEAK` | `0.35` |  |
+| 685 | `BOSS_FLASH_COLOR` | `Color(1.0, 0.45, 0.35)` |  |
+| 686 | `BOSS_TARGET_PRIO` | `2.5` | вес как цели стрелков |
+| 687 | `BOSS_AGGRO_RADIUS` | `18.0` | авто-агро в покое, м |
+| 688 | `BOSS_PURSUIT_LIMIT` | `40.0` | поводок погони, м |
+| 690 | `BOSS_ARMOR_TINT` | `Color(0.66, 0.74, 0.90)` | Доспех: подтон перекраски листов и доля смешения (0 — лист наездника как есть) |
+| 691 | `BOSS_TINT_MIX` | `0.55` |  |
+| 693 | `BOSS_SWEEP_ARC_COS` | `0.5` | Свип удара: сектор ±60° (cos), ширина за дальность оружия, накрытых за взмах, отброс, м |
+| 694 | `BOSS_SWEEP_HALF_W` | `1.5` |  |
+| 695 | `BOSS_SWEEP_MAX` | `6` |  |
+| 696 | `BOSS_KNOCKBACK` | `2.0` |  |
+| 697 | `BOSS_BUILDING_DMG_MULT` | `3.0` | удар по постройке-цели × это |
+| 700 | `BOSS_AURA_R` | `20.0` | Аура подавления: радиус, м; такт раздачи, с; срок метки, мс (> такта) ТЗ 02.11.2026: вдвое уже (40 → 20 м) |
+| 701 | `BOSS_AURA_TICK` | `0.5` |  |
+| 702 | `BOSS_AURA_HOLD_MS` | `1200` |  |
+| 704 | `BOSS_SCREECH_CD_SEC` | `300.0` | Варварский клич: откат по игровым часам, с; срок, с; множители урона чужих/своих; замешательство, с; чужих в а |
+| 705 | `BOSS_SCREECH_SEC` | `20.0` |  |
+| 706 | `BOSS_SCREECH_FOE_MULT` | `0.85` |  |
+| 707 | `BOSS_SCREECH_ALLY_MULT` | `1.15` |  |
+| 708 | `BOSS_HESITATE_SEC` | `1.5` |  |
+| 709 | `BOSS_SCREECH_MIN_FOES` | `12` |  |
+| 711 | `BOSS_RING_COLOR` | `Color(0.55, 0.20, 0.75, 0.55)` | Кольцо ауры: цвет, цвет и срок вспышки клича, мс |
+| 712 | `BOSS_RING_FLASH_COLOR` | `Color(1.0, 0.35, 0.25, 0.95)` |  |
+| 713 | `BOSS_RING_FLASH_MS` | `900` |  |
+| 715 | `BOSS_TICK_SEC` | `1.0` | Мозг: такт, с; повтор приказа отряду не чаще, с; радиус оси фронта, м; точки плотности — вперёд/вбок, м, радиу |
+| 716 | `BOSS_REISSUE_SEC` | `8.0` |  |
+| 717 | `BOSS_FRONT_SCAN_R` | `60.0` |  |
+| 718 | `BOSS_PROBE_AHEAD` | `18.0` |  |
+| 719 | `BOSS_PROBE_SIDE` | `22.0` |  |
+| 720 | `BOSS_PROBE_R` | `14.0` |  |
+| 721 | `BOSS_FLANK_ARRIVE` | `8.0` | конница уже на фланге ближе этого, м |
+| 722 | `BOSS_FINISH_STRENGTH` | `0.4` | чужой отряд слабее этой доли штата — добить |
+| 723 | `BOSS_FINISH_R` | `55.0` | искать такие не дальше, м от центра волны |
+| 725 | `BOSS_WITHDRAW_HP` | `0.25` | Самосохранение: отход при доле hp, возврат при доле hp, укрытие за центром волны, м; сектор выхода из окружени |
+| 726 | `BOSS_RETURN_HP` | `0.60` |  |
+| 727 | `BOSS_SHELTER_DIST` | `30.0` |  |
+| 728 | `BOSS_ESCAPE_R` | `12.0` |  |
+| 729 | `BOSS_REGEN_PER_SEC` | `0.004` |  |
+| 731 | `BOSS_ESCORT_VET` | `3` | Отряд босса: ранг свиты (VET_BANNER_TIERS), наград свите; покупка не раньше, с партии; номер на знамени |
+| 732 | `BOSS_ESCORT_PICKS` | `2` |  |
+| 733 | `BOSS_FROM_SEC` | `1800.0` |  |
+
+### РАНГ ВОЛН ПО ЧАСАМ (ТЗ 03.12.2026, ручка perf_config.horde_wave_vet)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 737 | `WAVE_VET_STEPS` | `[…]` | [час партии, с; ранг] по возрастанию: отряд волны/штурма рождается с рангом последней пройденной ступени |
+| 739 | `WAVE_VET_MAX` | `3` | Потолок ранга волн (по часам и с золотом вместе; убийствами отряд растёт дальше сам) |
+
+### ЗОЛОТО ОРДЫ В ДЕЛО (ручка perf_config.horde_gold_use, GoblinForgeAI._gold_tick)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 742 | `GOLD_KEEP` | `2500.0` | Запас золота на кузницу (ряд V — 1300): ниже него золото не тратится ни на ранг, ни на еду |
+| 744 | `GOLD_RANK_FROM_SEC` | `1500.0` | Ранг за золото: +1 к рангу по часам новобранцам волны, не раньше этой секунды; цена за ранг за голову |
+| 745 | `GOLD_RANK_PER_HEAD` | `4.0` |  |
+| 747 | `GOLD_FOOD_FROM_SEC` | `1200.0` | Обмен на еду: не раньше секунды; золота за единицу еды; потолок еды в минуту; копилка золота сверх GOLD_KEEP н |
+| 748 | `GOLD_PER_FOOD` | `2.0` |  |
+| 749 | `GOLD_FOOD_MAX_PER_MIN` | `120.0` |  |
+| 750 | `GOLD_FOOD_BUFFER` | `1500.0` |  |
+| 752 | `GOLD_PER_WOOD` | `3.0` | Докупка недостачи кузнице: золота за единицу дерева (еда — по GOLD_PER_FOOD) |
+| 762 | `BOSS_RESPAWN_SEC` | `300.0` | Павший полководец снова нанимается через столько игровых секунд (ТЗ 02.11.2026) |
+| 764 | `BOSS_CRY_SFX` | `"goblin_attack"` | Клич полководца перед тараном и при кличе ауры — боевой клич гоблинов (ТЗ 02.11.2026) |
+| 765 | `BOSS_BANNER_NUMBER` | `1` |  |
+| 768 | `BOSS_HORN_ALLY_ATK_MULT` | `1.30` | «Гоблинский горн» (ТЗ 29.10.2026; откат и срок — BOSS_SCREECH_CD_SEC / BOSS_SCREECH_SEC): своим в ауре атака × |
+| 769 | `BOSS_HORN_ALLY_FRAIL_MULT` | `1.25` |  |
+| 770 | `BOSS_HORN_FOE_ATK_MULT` | `0.85` |  |
+| 771 | `BOSS_HORN_ROAR_SQUADS` | `6` |  |
+| 773 | `BOSS_RAM_CD_SEC` | `600.0` | «Удар Свинобосса» — таран строя (ТЗ 29.10.2026): откат, с; поиск строя копейщиков, м; живых в нём не меньше |
+| 774 | `BOSS_RAM_SCAN_R` | `40.0` |  |
+| 775 | `BOSS_RAM_MIN_MEN` | `10` |  |
+| 777 | `BOSS_RAM_PREP_SEC` | `2.5` | Подготовка (свита встаёт за спиной), с; скорость тарана × move_speed; дальше этого — таран выдохся, м |
+| 778 | `BOSS_RAM_SPEED_MULT` | `2.0` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 1.9 |
+| 779 | `BOSS_RAM_MAX_DIST` | `30.0` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 45.0 |
+| 781 | `BOSS_RAM_ROW_LANE` | `3.0` | Ряды строя: полоса поиска поперёк хода, м; разрыв по ходу, с которого начинается новый ряд, м |
+| 782 | `BOSS_RAM_ROW_GAP` | `0.32` |  |
+| 784 | `BOSS_RAM_PIERCE_ROWS` | `2` | Пробиваемых рядов (третий — застревает), встаёт перед ним за, м |
+| 785 | `BOSS_RAM_STOP_GAP` | `0.9` |  |
+| 787 | `BOSS_RAM_HIT_R` | `2.4` | Накрытие: радиус у тела, м; полоса гибели поперёк хода, м; погибших за таран не больше |
+| 788 | `BOSS_RAM_KILL_LANE` | `1.6` |  |
+| 789 | `BOSS_RAM_KILL_MAX` | `12` |  |
+| 791 | `BOSS_RAM_SIDE_FRAC` | `0.45` | Раскиданные в стороны: доля макс. запаса, отлёт вбок, м, лежат, с |
+| 792 | `BOSS_RAM_SIDE_KNOCK` | `2.5` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 3.2 |
+| 793 | `BOSS_RAM_KNOCKDOWN_SEC` | `2.0` |  |
+| 795 | `BOSS_RAM_ESCORT_R` | `50.0` | Свита: искать не дальше, м; своя свита в деле, если живых не меньше; подкрепление — всадников |
+| 796 | `BOSS_RAM_ESCORT_MIN` | `5` |  |
+| 797 | `BOSS_RAM_REINF_N` | `12` |  |
+| 799 | `BOSS_RAM_BREACH_BACK` | `2.5` | Свита в прорыв: точка за спиной босса, м; ждать сбора не дольше, с |
+| 800 | `BOSS_RAM_RUSH_SEC` | `3.0` |  |
+| 802 | `BOSS_BRAWL_SEC` | `30.0` | После тарана — бой как у тролля (сбивает с ног, раздвигает кольцо), с |
+| 804 | `BOSS_PROBE_STATUS_SEC` | `15.0` | Зонд босса: сводка состояния раз в, с |
+| 806 | `BOSS_RAGE_HP` | `0.20` | Ярость (ТЗ 29.10.2026, 2В): порог доли hp; скорость ×; перезарядка удара и откаты способностей ×; рык раз в, с |
+| 807 | `BOSS_RAGE_SPEED` | `1.25` |  |
+| 808 | `BOSS_RAGE_CD_MULT` | `0.70` |  |
+| 809 | `BOSS_RAGE_GROWL_SEC` | `5.0` |  |
+| 811 | `BOSS_GROWL_RATE_MULT` | `1.2` | Частота рыков Свинобосса × (ТЗ 13.11.2026: +20 %) — период ярости делится, шанс грюнта на удар/клича умножаетс |
+| 813 | `BOSS_FRENZY_HP` | `0.05` | Исступление: порог доли hp; скорость ×; перезарядка ×; урон взмаха ×; красный накал — вспышка раз в, с, яркост |
+| 814 | `BOSS_FRENZY_SPEED` | `1.50` |  |
+| 815 | `BOSS_FRENZY_CD_MULT` | `0.45` |  |
+| 816 | `BOSS_FRENZY_DMG_MULT` | `1.5` |  |
+| 817 | `BOSS_FRENZY_GLOW_SEC` | `0.3` |  |
+| 818 | `BOSS_FRENZY_GLOW_PEAK` | `0.75` |  |
+| 821 | `BOSS_FLEE_HP` | `0.12` | Бегство на базу: порог доли hp (и сразу после тарана при hp <= BOSS_RAGE_HP); скорость бегства ×; точка — от г |
+| 822 | `BOSS_FLEE_SPEED_MULT` | `1.3` |  |
+| 823 | `BOSS_BASE_BACK` | `18.0` |  |
+| 824 | `BOSS_BASE_ARRIVE_R` | `10.0` |  |
+| 826 | `BOSS_BASE_REGEN_PER_SEC` | `0.02` | На базе: лечение, доля запаса в с; готов выйти при доле hp |
+| 827 | `BOSS_BASE_READY_HP` | `0.95` |  |
+| 829 | `BOSS_RAM_SURVIVE_SHARE` | `0.5` | Таран (ТЗ 30.10.2026): доля растоптанных в полосе гибели, что выживает; их запас — доля max_health; потолок бе |
+| 830 | `BOSS_RAM_SURVIVE_HP` | `0.5` |  |
+| 831 | `BOSS_RAM_RUN_MAX_SEC` | `5.0` |  |
+| 836 | `BOSS_RAM_SWING_SEC` | `0.9` | УДАРЫ НА БЕГУ (ТЗ 02.11.2026, ручка boss_ram_swing): во время тарана и рывков босс машет оружием каждые BOSS_R |
+| 838 | `BOSS_RAM_SWING_DMG` | `1.0` | Урон взмаха на бегу — доля удара в рукопашной |
+| 841 | `BOSS_SURGE_FIRST_SEC` | `4.0` | Рывки после тарана: первый через, с; дальше раз в, с — если у морды >= TROLL_SURROUND_FOES; длина рывка, м; ры |
+| 842 | `BOSS_SURGE_EVERY_SEC` | `6.0` |  |
+| 843 | `BOSS_SURGE_DIST` | `5.0` |  |
+| 844 | `BOSS_SURGE_MAX` | `3` |  |
+| 845 | `BOSS_SURGE_EXIT_DIST` | `10.0` |  |
+| 846 | `BOSS_SURGE_FRAC` | `0.25` |  |
+| 849 | `BOSS_FLEE_PROBE_AHEAD` | `3.0` | Прорыв в бегстве (ТЗ 31.10.2026): проба чужих впереди на столько м, радиус пробы, м; длина рывка, м; не чаще р |
+| 850 | `BOSS_FLEE_PROBE_R` | `3.0` |  |
+| 851 | `BOSS_FLEE_DASH_DIST` | `9.0` |  |
+| 852 | `BOSS_FLEE_DASH_CD_SEC` | `0.6` |  |
+| 853 | `BOSS_FLEE_DASH_FRAC` | `0.05` |  |
 
 ### HIT & RUN (ТЗ 02.11.2026, ручки boss_hit_run / boss_dmg_x2)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 787 | `BOSS_DMG_MULT` | `4.0` | Множитель урона всех атак босса (свип, здание, рывки) |
-| 790 | `BOSS_LANE_CELL` | `2.0` | Полоса бега — 3 клетки: средняя (\|поперёк\| ≤ клетка/2) гибнет вся, боковые (до 1.5 клетки) — урон долей запаса |
-| 792 | `BOSS_LANE_CELLS` | `1` | Ширина полосы в клетках: 1 — только средняя, 2 — по полклетки с боков, 3 — средняя + две боковые (Dev Sandbox) |
-| 793 | `BOSS_LANE_SIDE_FRAC` | `0.35` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 0.5 |
-| 794 | `BOSS_LANE_SIDE_DEATH` | `0.5` |  |
+| 856 | `BOSS_DMG_MULT` | `4.0` | Множитель урона всех атак босса (свип, здание, рывки) |
+| 859 | `BOSS_LANE_CELL` | `2.0` | Полоса бега — 3 клетки: средняя (\|поперёк\| ≤ клетка/2) гибнет вся, боковые (до 1.5 клетки) — урон долей запаса |
+| 861 | `BOSS_LANE_CELLS` | `1` | Ширина полосы в клетках: 1 — только средняя, 2 — по полклетки с боков, 3 — средняя + две боковые (Dev Sandbox) |
+| 862 | `BOSS_LANE_SIDE_FRAC` | `0.35` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 0.5 |
+| 863 | `BOSS_LANE_SIDE_DEATH` | `0.5` |  |
 
 ### ПОЛОВИНА РАСТОПТАННЫХ ВСТАЁТ (ТЗ 02.11.2026, письмо владельца)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 800 | `BOSS_LANE_CENTER_DEATH` | `0.5` | Средняя клетка гибла вся — «полосы трупов». Теперь гибнет доля BOSS_LANE_CENTER_DEATH (накопитель, не жребий), |
-| 801 | `BOSS_LANE_CENTER_FRAC` | `0.6` |  |
-| 805 | `BOSS_RAM_PART_W` | `1.5` | РАСТАЛКИВАНИЕ РЯДОВ: стоящие в BOSS_RAM_PART_W м за краем полосы — без урона отталкиваются вбок на BOSS_RAM_PA |
-| 806 | `BOSS_RAM_PART_KNOCK` | `1.6` |  |
-| 809 | `BOSS_ATTACK_ADVANCE` | `0.85` | ДВИЖЕНИЕ В УДАРЕ: каждый удар в рукопашной, задевший кого-то, — шаг вперёд на столько м (давит строй, а не сто |
-| 812 | `BOSS_WEAPON_HALF_W` | `1.5` | Оружие босса (при boss_big_weapon): полуширина сектора, м; целей за удар; отброс накрытых, м; конус сектора (c |
-| 813 | `BOSS_WEAPON_MAX` | `3` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 6 |
-| 814 | `BOSS_WEAPON_KNOCK` | `2.3` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 1.5 |
-| 815 | `BOSS_WEAPON_ARC_COS` | `0.5` |  |
-| 817 | `BOSS_HR_RAID_SEC` | `35.0` | Налёт после тарана: длина, с; точек удара (с точкой тарана); драка на точке, с |
-| 818 | `BOSS_HR_POINTS` | `3` |  |
-| 819 | `BOSS_HR_POINT_SEC` | `7.0` |  |
-| 821 | `BOSS_HR_SCAN_R` | `24.0` | Следующая точка: поиск чужих отрядов в радиусе, м; позади курса (cos) не брать; вес стрелков |
-| 822 | `BOSS_HR_BACK_COS` | `-0.3` |  |
-| 823 | `BOSS_HR_ARCHER_W` | `2.0` |  |
-| 825 | `BOSS_HR_DASH_MAX` | `18.0` | Рывок к точке: не длиннее, м; перебег за центр точки, м |
-| 826 | `BOSS_HR_DASH_OVER` | `2.0` |  |
-| 828 | `BOSS_HR_THROUGH` | `7.0` | Таран в налёте — насквозь за строй-цель, м за последним рядом |
-| 830 | `BOSS_HR_HOME_BACK` | `25.0` | Отход: точка за стартом тарана назад, м; уйти от стрелков минимум на, м; скорость ×; срок, с |
-| 831 | `BOSS_HR_SAFE_R` | `32.0` |  |
-| 832 | `BOSS_HR_RETREAT_SPEED` | `1.6` |  |
-| 833 | `BOSS_HR_RETREAT_SEC` | `16.0` |  |
-| 834 | `BOSS_HR_ARRIVE_R` | `6.0` |  |
-| 836 | `BOSS_HR_RAM_CD_SEC` | `60.0` | Откат тарана в режиме налёта, с (цикл повторяется) |
-| 838 | `BOSS_IDLE_SORTIE_SEC` | `90.0` | Без волны дольше, с — вылазка сам (ТЗ 30.10.2026); готовые планы орды идут с ним |
+| 869 | `BOSS_LANE_CENTER_DEATH` | `0.5` | Средняя клетка гибла вся — «полосы трупов». Теперь гибнет доля BOSS_LANE_CENTER_DEATH (накопитель, не жребий), |
+| 870 | `BOSS_LANE_CENTER_FRAC` | `0.6` |  |
+| 874 | `BOSS_RAM_PART_W` | `1.5` | РАСТАЛКИВАНИЕ РЯДОВ: стоящие в BOSS_RAM_PART_W м за краем полосы — без урона отталкиваются вбок на BOSS_RAM_PA |
+| 875 | `BOSS_RAM_PART_KNOCK` | `1.6` |  |
+| 878 | `BOSS_ATTACK_ADVANCE` | `0.85` | ДВИЖЕНИЕ В УДАРЕ: каждый удар в рукопашной, задевший кого-то, — шаг вперёд на столько м (давит строй, а не сто |
+| 881 | `BOSS_WEAPON_HALF_W` | `1.5` | Оружие босса (при boss_big_weapon): полуширина сектора, м; целей за удар; отброс накрытых, м; конус сектора (c |
+| 882 | `BOSS_WEAPON_MAX` | `3` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 6 |
+| 883 | `BOSS_WEAPON_KNOCK` | `2.3` | Dev Sandbox 11.11 (sandbox_tuning.json), перенесено 12.11 — было 1.5 |
+| 884 | `BOSS_WEAPON_ARC_COS` | `0.5` |  |
+| 886 | `BOSS_HR_RAID_SEC` | `35.0` | Налёт после тарана: длина, с; точек удара (с точкой тарана); драка на точке, с |
+| 887 | `BOSS_HR_POINTS` | `3` |  |
+| 888 | `BOSS_HR_POINT_SEC` | `7.0` |  |
+| 890 | `BOSS_HR_SCAN_R` | `24.0` | Следующая точка: поиск чужих отрядов в радиусе, м; позади курса (cos) не брать; вес стрелков |
+| 891 | `BOSS_HR_BACK_COS` | `-0.3` |  |
+| 892 | `BOSS_HR_ARCHER_W` | `2.0` |  |
+| 894 | `BOSS_HR_DASH_MAX` | `18.0` | Рывок к точке: не длиннее, м; перебег за центр точки, м |
+| 895 | `BOSS_HR_DASH_OVER` | `2.0` |  |
+| 897 | `BOSS_HR_THROUGH` | `7.0` | Таран в налёте — насквозь за строй-цель, м за последним рядом |
+| 899 | `BOSS_HR_HOME_BACK` | `25.0` | Отход: точка за стартом тарана назад, м; уйти от стрелков минимум на, м; скорость ×; срок, с |
+| 900 | `BOSS_HR_SAFE_R` | `32.0` |  |
+| 901 | `BOSS_HR_RETREAT_SPEED` | `1.6` |  |
+| 902 | `BOSS_HR_RETREAT_SEC` | `16.0` |  |
+| 903 | `BOSS_HR_ARRIVE_R` | `6.0` |  |
+| 905 | `BOSS_HR_RAM_CD_SEC` | `60.0` | Откат тарана в режиме налёта, с (цикл повторяется) |
+| 907 | `BOSS_IDLE_SORTIE_SEC` | `90.0` | Без волны дольше, с — вылазка сам (ТЗ 30.10.2026); готовые планы орды идут с ним |
 
 ### ГНОЛЛЫ: ЗОНА ОТВЕТСТВЕННОСТИ И ОХОТА НА РАБОЧИХ (GnollAI.gd)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 842 | `GNOLL_ZONE_RADIUS` | `48.0` | Зона гноллов — лес вокруг пня; цель вне зоны бросается, боец возвращается |
-| 843 | `GNOLL_ZONE_TOWARD_BASE` | `8.0` | полуплоскость «к базе людей своей стороны» дальше этого закрыта, м |
-| 844 | `GNOLL_FORD_PAD` | `14.0` | брод закрыт всегда: полоса FORD_HALF + столько м |
-| 846 | `GNOLL_PATROL_STEP_DEG` | `40.0` | Круговой патруль: шаг угла за отрезок, градусы (направление — по номеру узла); точка притягивается к дереву в  |
-| 847 | `GNOLL_PATROL_TREE_SNAP` | `9.0` |  |
-| 849 | `GNOLL_HOME_ADOPT_R` | `60.0` | Гнолл без пня (снесён, загрузка партии) подхватывает ближайший не дальше этого, м; иначе остаётся у home_pos |
-| 851 | `TROLL_CHASE_RADIUS` | `45.0` | Поводок погони тролля: дальше этого от точки начала погони, м — цель брошена, домой |
-| 853 | `GNOLL_HUNT_TICK` | `0.75` | Охота на чужих рабочих: такт скана, с; радиус от пня (внутри зоны), м; свободных гноллов на одну жертву |
-| 854 | `GNOLL_HUNT_RADIUS` | `45.0` |  |
-| 855 | `GNOLL_HUNTERS_PER_PREY` | `2` |  |
+| 911 | `GNOLL_ZONE_RADIUS` | `48.0` | Зона гноллов — лес вокруг пня; цель вне зоны бросается, боец возвращается |
+| 912 | `GNOLL_ZONE_TOWARD_BASE` | `8.0` | полуплоскость «к базе людей своей стороны» дальше этого закрыта, м |
+| 913 | `GNOLL_FORD_PAD` | `14.0` | брод закрыт всегда: полоса FORD_HALF + столько м |
+| 915 | `GNOLL_PATROL_STEP_DEG` | `40.0` | Круговой патруль: шаг угла за отрезок, градусы (направление — по номеру узла); точка притягивается к дереву в  |
+| 916 | `GNOLL_PATROL_TREE_SNAP` | `9.0` |  |
+| 918 | `GNOLL_HOME_ADOPT_R` | `60.0` | Гнолл без пня (снесён, загрузка партии) подхватывает ближайший не дальше этого, м; иначе остаётся у home_pos |
+| 920 | `TROLL_CHASE_RADIUS` | `45.0` | Поводок погони тролля: дальше этого от точки начала погони, м — цель брошена, домой |
+| 922 | `GNOLL_HUNT_TICK` | `0.75` | Охота на чужих рабочих: такт скана, с; радиус от пня (внутри зоны), м; свободных гноллов на одну жертву |
+| 923 | `GNOLL_HUNT_RADIUS` | `45.0` |  |
+| 924 | `GNOLL_HUNTERS_PER_PREY` | `2` |  |
 
 ### Кузница гоблинов (ТЗ 28.10.2026; древо и экономика — scripts/economy/goblin_forge/)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 859 | `GOBLIN_FORGE_SIZE_MULT` | `1.6` | Размер кузницы относительно хижины (квад от build_size, коробка и фундамент растут вместе) |
-| 861 | `GOBLIN_FORGE_GATE_MULT` | `GOBLIN_FORGE_SIZE_MULT` | Ворота кузницы — тот же HUT_GATE × размер (как у главной хаты) |
+| 928 | `GOBLIN_FORGE_SIZE_MULT` | `1.6` | Размер кузницы относительно хижины (квад от build_size, коробка и фундамент растут вместе) |
+| 930 | `GOBLIN_FORGE_GATE_MULT` | `GOBLIN_FORGE_SIZE_MULT` | Ворота кузницы — тот же HUT_GATE × размер (как у главной хаты) |
 
 ## `scripts/forge_config.gd`
 
@@ -1922,47 +2027,48 @@
 | 8 | `ABILITY_COL` | `"d"` | Колонка спец-способностей: открывается не стрелкой, а полным рядом A+B+C |
 | 11 | `UNIT_TABS` | `[…` | Порядок вкладок кузницы — он же порядок иконок в верхней полосе («economy» слита в «worker») |
 | 13 | `_GSForge` | `preload("res://scripts/game_settings.…` |  |
-| 27 | `TAB_APPLIES` | `{…` | К каким юнитам применяются бонусы вкладки; нет записи — к своему роду войск |
+| 33 | `TAB_APPLIES` | `{…` | К каким юнитам применяются бонусы вкладки; нет записи — к своему роду войск |
 
 ### ЦЕНА РЯДА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 33 | `ROW_COST_MULT` | `{…}` | Множитель ко всем ценам узла (дерево, золото, камень, еда) по номеру ряда; время исследования не трогает |
-| 34 | `_COST_KEYS` | `[…]` |  |
-| 38 | `FORGE_PRICE_MULT` | `1.6` | Множитель ко всем ценам каждого узла (поверх UNITS и ROW_COST_MULT) и доля еды в цене узла (от суммы прочих це |
-| 39 | `FORGE_FOOD_SHARE` | `0.35` |  |
+| 39 | `ROW_COST_MULT` | `{…}` | Множитель ко всем ценам узла (дерево, золото, камень, еда) по номеру ряда; время исследования не трогает |
+| 40 | `_COST_KEYS` | `[…]` |  |
+| 44 | `FORGE_PRICE_MULT` | `1.6` | Множитель ко всем ценам каждого узла (поверх UNITS и ROW_COST_MULT) и доля еды в цене узла (от суммы прочих це |
+| 45 | `FORGE_FOOD_SHARE` | `0.35` |  |
 
 ### СТОК ЭНДГЕЙМА (ТЗ 28.10.2026, п. 2)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 43 | `ROW_SINK_MULT` | `{…}` | Множитель «стока» по ряду поверх ROW_COST_MULT (ряды 1-2 — без стока); ручка perf_config.forge_endgame_sink |
-| 45 | `SINK_RES_WEIGHT` | `{…}` | Вес стока по ресурсу: цена = ядро × (1 + (сток − 1) × вес); дерево копится сильнее всего, камень не трогается |
-| 47 | `RESEARCH_TIME_MAX` | `90.0` | Потолок времени исследования любого узла, с (граница владельца — полторы минуты) |
-| 49 | `_Opt` | `preload("res://scripts/perf_config.gd…` |  |
+| 49 | `ROW_SINK_MULT` | `{…}` | Множитель «стока» по ряду поверх ROW_COST_MULT (ряды 1-2 — без стока); ручка perf_config.forge_endgame_sink |
+| 51 | `SINK_RES_WEIGHT` | `{…}` | Вес стока по ресурсу: цена = ядро × (1 + (сток − 1) × вес); дерево копится сильнее всего, камень не трогается |
+| 53 | `RESEARCH_TIME_MAX` | `90.0` | Потолок времени исследования любого узла, с (граница владельца — полторы минуты) |
+| 55 | `_Opt` | `preload("res://scripts/perf_config.gd…` |  |
 
 ### ДРЕВО
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 76 | `UNITS` | `{…` | Узел: icon, prereq (ячейки-предпосылки), link (горизонтальные стрелки), name, desc, cost_gold/cost_wood/cost_s |
+| 82 | `UNITS` | `{…` | Узел: icon, prereq (ячейки-предпосылки), link (горизонтальные стрелки), name, desc, cost_gold/cost_wood/cost_s |
 
 ### СБОРКА ДЕРЕВА
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 920 | `_tree_cache` | `{…}` | Кэш собранных деревьев: тип → Array узлов в порядке 1a,1b,1c,1d,2a,… |
-| 922 | `_node_cache` | `{…}` | id узла → готовый узел, для быстрого поиска из GameManager |
-| 924 | `_cache_sink` | `-1` | Положение ручки стока, под которое собран кэш (−1 — не собран): переключили — кэш пересобирается |
-| 926 | `_toggle_cache` | `{…}` | Род войск → узел способности-режима ({} — нет), см. toggle_ability_of |
+| 967 | `_tree_cache` | `{…}` | Кэш собранных деревьев: тип → Array узлов в порядке 1a,1b,1c,1d,2a,… |
+| 969 | `_node_cache` | `{…}` | id узла → готовый узел, для быстрого поиска из GameManager |
+| 971 | `_cache_sink` | `-1` | Положение ручки стока, под которое собран кэш (−1 — не собран): переключили — кэш пересобирается |
+| 973 | `_toggle_cache` | `{…}` | Род войск → узел способности-режима ({} — нет), см. toggle_ability_of |
+| 977 | `MARKED_DIAGS` | `{…}` | Диагонали по меткам владельца (ТЗ 24.11.2026): ячейка → ячейки ряда выше, из которых она открывается наискось  |
 
 ### ВИД УЗЛА ДЛЯ HUD
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1092 | `_BONUS_VIEW` | `{…` |  |
-| 1097 | `_COST_VIEW` | `{…}` |  |
+| 1184 | `_BONUS_VIEW` | `{…` |  |
+| 1189 | `_COST_VIEW` | `{…}` |  |
 
 ## `scripts/game_difficulty_config.gd`
 
@@ -1995,530 +2101,1278 @@
 | 88 | `_current` | `DEFAULT` |  |
 | 90 | `SETTINGS_PATH` | `"user://difficulty.cfg"` |  |
 
+### СЛОЖНОСТЬ ВОЛН ОРДЫ (ТЗ 09.12.2026, п. 10)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 244 | `WAVES_EASY` | `0` |  |
+| 245 | `WAVES_NORMAL` | `1` |  |
+| 246 | `WAVES_HARD` | `2` |  |
+| 247 | `WAVES_LABELS` | `[…]` |  |
+| 248 | `WAVES_HINTS` | `[…` |  |
+
+### РАМПА «СЛОЖНОЙ» (ТЗ 16.12.2026, п. 10, ручка perf_config.horde_hard_ramp)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 256 | `HARD_RAMP` | `[…]` | Партия 15.12: за 31 минуту орда выслала три волны и пала. Ступени по часам орды [с, объём, пауза]; между ступе |
+| 257 | `HARD_RAMP_VET_SEC` | `1500.0` |  |
+| 258 | `_OptD` | `preload("res://scripts/perf_config.gd…` |  |
+| 269 | `WAVES_LATE_SEC` | `1800.0` |  |
+| 270 | `WAVES_HOUR_SEC` | `3600.0` |  |
+| 271 | `_waves` | `WAVES_NORMAL` |  |
+
 ## `scripts/perf_config.gd`
 
 Ручки оптимизаций и поведения (A/B-выключатели), шарды
 
 
-### ПОИСК ЦЕЛИ И СОСТОЯНИЕ ОТРЯДА
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 11 | `squad_target_cache` | `true` | Скан врага делает первый спросивший боец отряда, остальные берут кэш отряда на squad_target_ttl |
-| 14 | `squad_combat_cache` | `true` | Ответ squad_in_combat кэшируется на физкадр (иначе квадрат по составу отряда); false — только для A/B |
-
-### ОТРИСОВКА: LOD И ОБЩИЙ MultiMesh
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 18 | `sprite_lod` | `true` | Направленная поза и кадры анимации считаются только в lod_radius от фокуса камеры |
-| 21 | `lod_radius` | `90.0` | Нижняя граница LOD-радиуса от фокуса камеры, м (реальный радиус растёт с зумом) |
-| 24 | `squad_target_ttl` | `0.4` | Срок жизни общего результата поиска цели у отряда, с |
-| 27 | `mm_render_all` | `true` | Вся армия (и ближние) рисуется общим MultiMesh; false — режим замеров, бойцы у камеры узлами и сплющены |
-
 ### ИЗМЕРИТЕЛИ (вердиктов нет, включают стенды)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 31 | `profile_physics` | `false` | Разбивка физтика по веткам парой часов на ветку бойца; завышает тик на 25-35 %, только для ранжирования |
-| 33 | `march_radar` | `true` | Трёхточечный радар отряда на марше: заслон щупают три точки фронта, личный blocker_reach молчит, пока пусто |
-| 36 | `march_blocker_scan` | `true` | Таймерный скан заслона на марше (blocker_reach); false — измеритель потолка: только упор телом (`wall`) |
-| 39 | `squad_radar` | `true` | Скан целей у стрелков — один на отряд, 2 Гц, с фазой прицеливания; false — личный опрос + кэш с TTL |
-| 41 | `radar_reach_only` | `true` | Радар лучников отдаёт приказ только тем, кто достаёт до цели (09.11.2026; false — всему отряду по дальности ра |
-| 43 | `snooze_bld_hold` | `true` | Дрёма перезарядки у цели без строки ядра (постройка) взводится и спит до срока (09.11.2026; false — не взводит |
-| 45 | `gnoll_zone_drop_order` | `true` | Гнолл, сбросивший цель вне зоны пня, снимает и приказ атаки (09.11.2026; false — прежняя петля взял/бросил) |
-| 48 | `scan_meter` | `false` | Счётчик сканов сетки (Unit._find_nearest_enemy_in_range): вызовы по меткам места вызова, без часов |
-| 49 | `scan_calls` | `0` |  |
-| 51 | `scan_sites` | `{…}` | Метка места вызова → число сканов |
-| 70 | `gnoll_scan_gate` | `true` | Промах скана гнолла (кайт, оборона пня) взводит короткий интервал, фазы разведены по узлу; false — скан каждый |
-| 73 | `class_meter` | `false` | Часы тика по родам войск (stat_id) и по состояниям; дорого (две пары часов на бойца), включает стенд |
-| 74 | `_class_usec` | `{…}` |  |
-| 75 | `_class_ticks` | `{…}` |  |
-| 76 | `_class_frames` | `0` |  |
-| 78 | `nav_usec` | `0` | Время и число вызовов NavPath (меряется отдельно от классов) |
-| 79 | `nav_calls` | `0` |  |
-| 92 | `_class_max` | `{…}` | Худший одиночный тик по классу [мкс, состояние бойца] — пики, а не средние |
+| 14 | `profile_physics` | `false` | Разбивка физтика по веткам парой часов на ветку бойца; завышает тик на 25-35 %, только для ранжирования |
+| 16 | `scan_meter` | `false` | Счётчик сканов сетки (Unit._find_nearest_enemy_in_range): вызовы по меткам места вызова, без часов |
+| 18 | `class_meter` | `false` | Часы тика по родам войск (stat_id) и по состояниям; дорого (две пары часов на бойца), включает стенд |
+| 20 | `cmd_meter` | `false` | Счётчик Unit.command_move: класс бойца, состояние до приказа, источник (метка cmd_src ставится вызывающим; без |
+| 22 | `sep_meter` | `false` | Сколько строк сдвинуло расталкивание (ArmyCore.BatchSeparation) за окно замера — «сколько тел трётся» |
+| 24 | `tick_meter` | `false` | Лёгкий счётчик целого физтика армии: одна пара часов НА КАДР — единственное честное время тика |
+| 26 | `vis_meter` | `false` | Тот же счётчик для КАДРОВОГО (визуального) обхода армии — отдельный бюджет, с физикой не складывать |
+| 28 | `telemetry` | `true` | Телеметрия партии (TelemetryLogger → user://performance_log_<дата>.json): период, с, и порог FPS для среза по  |
+| 29 | `telemetry_sec` | `10.0` |  |
+| 30 | `telemetry_spike_fps` | `30.0` |  |
+| 32 | `telemetry_deep` | `true` | Глубокая телеметрия партии (аудит .exe 16.11.2026): секции кадра, подсистемы sys_meter, приказы по источникам, |
+| 34 | `hq_log` | `true` | Печатать план штаба в лог при каждом пересмотре |
+| 36 | `probes_ext` | `true` | ТЗ 29.10.2026: расширенные зонды для .exe — передача знамени и штандарта, отходы отрядов, сводка навигации и з |
+| 38 | `probe_banner_quiet` | `true` | Штатная передача знамени («пал знаменосец — знамя у соседа») в лог не пишется, только счётчик сводки (ТЗ 20.11 |
+| 40 | `probe_override_quiet` | `true` | Шум зонда order_override_bug: исчерпанный замок по истреблённому отряду (wiped), паника, «упёрся — дерись» и с |
+| 42 | `telemetry_inc_flush` | `true` | Журнал телеметрии пишется добавочно: в JSON превращаются только новые записи (TelemetryLogger._flush; false —  |
+| 44 | `frame_watch` | `true` | СТОРОЖ ТЯЖЁЛЫХ КАДРОВ (ТЗ 19.11.2026): кадр длиннее frame_watch_ms пишет в лог строку «[ТЯЖЁЛЫЙ КАДР]» с раскл |
+| 45 | `frame_watch_ms` | `45.0` |  |
+| 47 | `frame_watch_gap_sec` | `2.0` | Не чаще одной строки за столько секунд стены (пропущенные считаются) |
+| 49 | `frame_watch_units` | `false` | Сторож меряет тик КАЖДОГО бойца и называет самого долгого в тяжёлом кадре (две пары часов на бойца — ~0.3 мс н |
+| 51 | `tag_meter` | `false` | Честная цена веток автомата боя (стендам): ОДНА пара часов на тик бойца, корзина — тег ветки (Unit._pa_tag) ил |
+| 53 | `sys_meter` | `false` | Часы _process подсистем (ИИ, туман, HUD, выделение, Main, GameManager._process); одна проверка bool, когда вык |
+| 55 | `defer_probe` | `false` | Зонд очереди отложенных вызовов: после каждой подсистемы в очередь встаёт метка, и хвост кадра делится по тому |
+| 57 | `squad_probes` | `true` | Зонды отрядов stuck_running / squad_split / order_override_bug (scripts/army/SquadProbes.gd): строки «[ЗОНД …] |
+| 59 | `wave_march_log` | `true` | ТЗ 31.10.2026: застрявшие и не собравшиеся на привале — строкой «[ВОЛНА …]» в лог и tm_event |
+| 61 | `front_band_debug` | `false` | Отладочная отрисовка ленты (F6 в партии): линия фронта и точки поясов — жёлтый удар, оранжевый подпор, зелёный |
+| 63 | `hq_probe` | `true` | ТЗ 10.11.2026: лишние отряды штаба орды не спят заслоном, а ПРОЩУПЫВАЮТ фланги чужого фронта (ArmyHQ.T_PROBE,  |
+| 65 | `tgt_spam_probe` | `true` | Детектор перебора целей: боец выбрал цель больше 10 раз за 5 с — строка tgt_spam в лог и счётчик в сводке (ТЗ  |
+| 67 | `ff_trace` | `false` | Зонд: стек вызова у отказанного приказа «цель — свой» (Unit.ff_stacks; только headless-зонд qa_ff) |
+| 69 | `qa_wait_owner_game` | `true` | 24.11.2026 (FPS партии с Жёлтыми): сцены res://qa_* (стенды, зонды, снимки) ЖДУТ, пока открыт экспорт игры вла |
+| 74 | `fps_probe` | `true` | ЗОНД FPS В ЛОГЕ ПАРТИИ (ТЗ 08.12.2026 вечер): раз в fps_probe_sec строка «[FPS]» — средний FPS и «1 % худших», |
+| 75 | `fps_probe_sec` | `30.0` |  |
+| 81 | `net_world` | `true` | Сеть, этап 4 (ТЗ 09.12.2026): хост шлёт клиенту выработку жил и вырубку, ветеранство отрядов и реликвии; сделк |
+| 83 | `net_cmd_strict` | `true` | Аудит 08.12.2026: хост проверяет пакет клиента (обязательные поля, род цели) и сам считает цену и время найма  |
+| 87 | `net_guard` | `true` | Аудит 09.12.2026: сторож сети — повторный «привет», слепок в неподходящий момент, точки приказов (NaN, не Vect |
+| 90 | `net_reload` | `true` | Аудит 09.12.2026: хост грузит сохранение посреди сетевой партии — клиентам уходит новый слепок (партия продолж |
+| 93 | `lobby_slots` | `true` | ТЗ 03.12/05.12.2026: лобби — 4 слота (Игрок/Компьютер/Пусто) и команды 1–4 (scripts/lobby/LobbySetup.gd), кноп |
+| 95 | `lobby_alliances` | `true` | Союзы по командам лобби применяются к бою (только вместе с lobby_slots): стороны одной команды не берут друг д |
+| 97 | `coop_map_scale` | `1.0` | Масштаб карты по обеим осям (Main.set_map_scale, до посадки мира): 1.0 — прежняя карта 450×253 м; 1.3 — карта  |
+| 99 | `lobby_map_scale` | `1.3` | ТЗ 05.12.2026: масштаб карты для неклассического состава лобби (кооп, команды, слоты 3–4); классика и одиночна |
+| 101 | `net_play` | `false` | ТЗ 05.12.2026: сетевая игра хост-авторитет (scripts/net/NetSession.gd): хост ведёт симуляцию, клиент шлёт прик |
+| 103 | `net_port` | `24570` | Порт ENet для net_play |
+| 105 | `net_snap_hz` | `10.0` | Частота снимков хоста клиенту, Гц |
+| 108 | `net_fx` | `true` | Сеть, этап 2 (живой запуск 05.12.2026) — действуют только при net_play. Выстрелы (стрелы, кости) и удары ближн |
+| 110 | `net_cmds` | `true` | Найм, отмена, кузница, точка сбора и закладка построек С КЛИЕНТА — хосту |
+| 112 | `net_sites` | `true` | Недострои хоста у клиента (площадка, ход стройки) и очереди найма/кузницы |
+| 115 | `net_garrison` | `true` | Сеть, этап 3 (ТЗ 05.12.2026, вечер) — тоже только при net_play. Гарнизон у клиента: состав замка/башни/бараков |
+| 117 | `net_tower_fx` | `true` | Болты баллисты башен хоста — картинкой у клиента (стрелы лучников на крыше идут через net_fx) |
+| 119 | `net_end` | `true` | Победа и поражение у клиента: исход считает хост по команде клиента и присылает событием |
+| 121 | `net_menu` | `true` | Кнопки «Создать / Подключиться» на странице лобби главного меню (видны только с lobby_slots) |
+| 123 | `net_live` | `true` | Живой тест двух ПК: «Заново»/«В меню» в сетевой партии закрывают сессию и ведут в меню (сетевой режим снимаетс |
+| 125 | `net_stats_sec` | `10.0` | Журнал связи раз в N с: пинг (RTT), потери ENet, поток КБ/с, снимков/с — в лог партии; 0 — выкл. |
 
-### ЗОНДЫ BIGSTAND: состояния, приказы, расталкивание (одно сравнение bool на событие)
+### ПЕРЕНЕСЕНО РЕВИЗИЕЙ РАЗДЕЛОВ 09.12.2026 (ручки по смыслу отсюда; значения не менялись)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 105 | `_state_usec` | `{…}` |  |
-| 106 | `_state_ticks` | `{…}` |  |
-| 120 | `cmd_meter` | `false` | Счётчик Unit.command_move: класс бойца, состояние до приказа, источник (метка cmd_src ставится вызывающим; без |
-| 121 | `cmd_src` | `""` |  |
-| 122 | `_cmd_counts` | `{…}` |  |
-| 123 | `cmd_total` | `0` |  |
-| 126 | `_cmd_sids` | `{…}` | Те же события по отрядам (src\|sid → вызовов): виден отряд, которого дёргают каждую секунду |
-| 129 | `cr_events` | `{…}` | Разбор смыканий (зонд qa_order_spam): вызывающий → [событий, бойцов]; интервалы от прошлого смыкания отряда (с |
-| 130 | `cr_gaps` | `PackedInt32Array([0, 0, 0, 0, 0, 0])` |  |
-| 131 | `cr_sids` | `{…}` |  |
-| 154 | `cr_log` | `{…}` | Хронология событий строя по отряду (последние 40): смыкание, разметка, бой |
-| 178 | `CMD_MOVE_EPS` | `3.0` | Переносы точки: тот же боец получил точку дальше CMD_MOVE_EPS от прежней (src → число); и возвраты A→B→A (точк |
-| 179 | `_cmd_last` | `{…}` |  |
-| 180 | `_cmd_prev` | `{…}` |  |
-| 181 | `cmd_shift` | `{…}` |  |
-| 182 | `cmd_flip` | `{…}` |  |
-| 184 | `cmd_other_stacks` | `false` | Выборка стеков приказов без метки (зонд qa_order_spam) |
-| 185 | `cmd_stacks` | `{…}` |  |
-| 240 | `sep_meter` | `false` | Сколько строк сдвинуло расталкивание (ArmyCore.BatchSeparation) за окно замера — «сколько тел трётся» |
-| 241 | `sep_moved` | `0` |  |
-| 242 | `sep_frames` | `0` |  |
-| 270 | `_prof_usec` | `{…}` | Копилки profile_physics: мкс и вызовы по веткам |
-| 271 | `_prof_calls` | `{…}` |  |
-| 274 | `tick_meter` | `false` | Лёгкий счётчик целого физтика армии: одна пара часов НА КАДР — единственное честное время тика |
-| 275 | `_tick_usec` | `0` |  |
-| 276 | `_tick_frames` | `0` |  |
-| 296 | `vis_meter` | `false` | Тот же счётчик для КАДРОВОГО (визуального) обхода армии — отдельный бюджет, с физикой не складывать |
-| 297 | `_vis_usec` | `0` |  |
-| 298 | `_vis_frames` | `0` |  |
+| 130 | `map_net_send` | `true` | (было в разделе «КАРТА И ПОЙМЫ») В сетевой партии своя карта едет клиенту в слепке приветствия (meta.custom_ma |
+| 137 | `snooze_bld_hold` | `true` | Дрёма перезарядки у цели без строки ядра (постройка) взводится и спит до срока (09.11.2026; false — не взводит |
+| 138 | `sep_moved` | `0` |  |
+| 139 | `sep_frames` | `0` |  |
 
 ### ШАРДЫ ТИКА АРМИИ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 315 | `army_tick_div` | `1` | Делитель частоты тика армии (движок остаётся на 60 Гц); 1 — полная частота. Половинный тик построен и выключен |
-| 321 | `tick_shards_auto` | `true` | Автоматическая лестница шардов по численности; false — всегда один шард |
-| 323 | `tick_shard_1_max` | `800` | Границы лестницы (бойцов): до 1-й — 1 шард (60 Гц на бойца), до 2-й — 2, до 3-й — 3, выше — tick_shards_max |
-| 324 | `tick_shard_2_max` | `1200` |  |
-| 325 | `tick_shard_3_max` | `2200` |  |
-| 327 | `tick_shards_max` | `4` | Потолок дробления; 4 — 15 опросов в секунду на бойца (5 проверен и не взят: рывок виден) |
-| 329 | `tick_shards_force` | `0` | Ручное число шардов (0 — считать по армии); стендам для сравнения с дроблением и без |
-
-### ТАКТ ПОЗЫ
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 354 | `anim_adaptive` | `true` | Такт полного пересчёта позы (Unit.ANIM_EVERY) растягивается с anim_every_base до anim_every_max кадров по числ |
-| 355 | `anim_every_base` | `3` |  |
-| 356 | `anim_every_max` | `5` |  |
-| 358 | `anim_stretch_from` | `700` | С какого размера армии такт начинает растягиваться и где достигает предела |
-| 359 | `anim_stretch_full` | `2000` |  |
-
-### ДВИЖЕНИЕ: МАТРИЦА, ПАКЕТНЫЙ ШАГ, ВИЗУАЛЬНЫЕ ШАРДЫ
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 375 | `squad_matrix` | `false` | Марш отряда одним якорем (боец = якорь + своё смещение); построено и ВЫКЛЮЧЕНО по замеру — условие «коридор чи |
-| 377 | `squad_matrix_min` | `6` | Отряды меньше этого идут поштучно даже при включённой матрице |
-| 380 | `batch_move` | `true` | Геометрия шага (вода, стволы, чужой строй, край, рельеф) — одним проходом ArmySoA.batch_move; false — поштучно |
-| 383 | `vis_shards_extra` | `4` | Лишние шарды визуального прохода сверх физических от vis_extra_from бойцов (1 → 2 → 4 утверждены владельцем по |
-| 385 | `vis_extra_from` | `2000` | С какого размера армии визуальный проход получает лишние шарды |
+| 142 | `army_tick_div` | `1` | Делитель частоты тика армии (движок остаётся на 60 Гц); 1 — полная частота. Половинный тик построен и выключен |
+| 144 | `tick_shards_auto` | `true` | Автоматическая лестница шардов по численности; false — всегда один шард |
+| 146 | `tick_shard_1_max` | `800` | Границы лестницы (бойцов): до 1-й — 1 шард (60 Гц на бойца), до 2-й — 2, до 3-й — 3, выше — tick_shards_max |
+| 147 | `tick_shard_2_max` | `1200` |  |
+| 148 | `tick_shard_3_max` | `2200` |  |
+| 150 | `tick_shards_max` | `4` | Потолок дробления; 4 — 15 опросов в секунду на бойца (5 проверен и не взят: рывок виден) |
+| 152 | `tick_shards_force` | `0` | Ручное число шардов (0 — считать по армии); стендам для сравнения с дроблением и без |
+| 154 | `batch_move` | `true` | Геометрия шага (вода, стволы, чужой строй, край, рельеф) — одним проходом ArmySoA.batch_move; false — поштучно |
+| 156 | `vis_shards_extra` | `4` | Лишние шарды визуального прохода сверх физических от vis_extra_from бойцов (1 → 2 → 4 утверждены владельцем по |
 
 ### БОЙ В ЯДРЕ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 396 | `batch_combat` | `false` | Пакетный проход боя (ArmyCore.BatchCombat); построен и ВЫКЛЮЧЕН по замеру дважды — в рубке дороже, чем экономи |
-| 399 | `atk_snooze` | `true` | Дрёма перезарядки в ядре (Unit._atk_snooze + ArmyCore.TickSnooze); ручка снимает только ВЗВОД, для A/B |
-| 402 | `nav_detour_move` | `true` | Обход скал у хода без маршрута (Unit._nav_dir поверх _atk_waypoint), проверка прямой раз в NAV_RECHECK_SEC |
-| 405 | `building_obstacles` | `false` | Фундаменты построек непроходимы (круги в ядре + ячейки сетки); гасит ОБЕ половины правила разом ⚠ Выключено по |
-| 407 | `nav_cliff_arc` | `true` | Отступ у скал и воды шире, чем у домов (NavCliffExtra), угол нити — дугой (NavSmooth) |
-| 409 | `melee_hit_delay` | `true` | Урон наносится на кадре касания ленты удара, а не на замахе |
-| 412 | `squad_phys_sleep` | `true` | Стоящий отряд без чужих в коридоре снимает физтик с бойцов (Unit.sleep_physics) |
-| 414 | `fog_slow_div` | `6` | Чужой под пеленой и не в бою тикает раз в N своих тактов с дельтой × N (ArmyCore.TickRows); 0 — выключено |
-| 416 | `telemetry` | `true` | Телеметрия партии (TelemetryLogger → user://performance_log_<дата>.json): период, с, и порог FPS для среза по  |
-| 417 | `telemetry_sec` | `10.0` |  |
-| 418 | `telemetry_spike_fps` | `30.0` |  |
-| 420 | `fog_sleep` | `true` | Стоящий, скрытый туманом, спит по картинке; будит GameManager._wake_returned_far_units |
+| 159 | `batch_combat` | `false` | Пакетный проход боя (ArmyCore.BatchCombat); построен и ВЫКЛЮЧЕН по замеру дважды — в рубке дороже, чем экономи |
+| 161 | `atk_snooze` | `true` | Дрёма перезарядки в ядре (Unit._atk_snooze + ArmyCore.TickSnooze); ручка снимает только ВЗВОД, для A/B |
+| 163 | `squad_phys_sleep` | `true` | Стоящий отряд без чужих в коридоре снимает физтик с бойцов (Unit.sleep_physics) |
+| 165 | `fog_sleep` | `true` | Стоящий, скрытый туманом, спит по картинке; будит GameManager._wake_returned_far_units |
 
 ### КАРТИНКА В ЯДРЕ (BatchVisual, этапы C.1 / E1-E3)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 424 | `vis_core_path` | `true` | Сглаживание и запись позиций привязанных строк ведёт C#-проход; false — GDScript в tick_visual |
-| 426 | `anim_core` | `true` | Кадр ленты листает ядро (параметры ленты уходят в строку по событию из Unit._set_anim) |
-| 428 | `decal_core` | `true` | Кольца, тени и полоски здоровья в буферах Rb ядра; GDScript-обход — запасная дорога для бойца без слота |
-| 430 | `pose_events` | `true` | Полный разбор позы взводят события (состояние, ряд, поворот, камера, цель); расписание — страховка в pose_safe |
-| 431 | `pose_safety_mult` | `6` |  |
-| 433 | `arrow_core` | `true` | Полёт стрелы — запись в ядре (ArrowLaunch/BatchArrows), узел только для втыкания и пула; переключается на живо |
-| 435 | `arrow_body_hit` | `true` | Радиус касания стрелы растёт с личным радиусом тела цели (потолок ×2, ArmyCore.HitBodyMax); у людей 0.35 м |
-| 437 | `lead_real_velocity` | `true` | Упреждение стрелка по фактической скорости цели (Unit.real_velocity), а не по намерению velocity |
-| 439 | `giveup_memory` | `true` | Память недостижимой точки после сдачи вызволения (Unit.GIVEUP_MEMORY_MS) |
+| 168 | `vis_core_path` | `true` | Сглаживание и запись позиций привязанных строк ведёт C#-проход; false — GDScript в tick_visual |
+| 170 | `anim_core` | `true` | Кадр ленты листает ядро (параметры ленты уходят в строку по событию из Unit._set_anim) |
+| 172 | `decal_core` | `true` | Кольца, тени и полоски здоровья в буферах Rb ядра; GDScript-обход — запасная дорога для бойца без слота |
+| 174 | `pose_events` | `true` | Полный разбор позы взводят события (состояние, ряд, поворот, камера, цель); расписание — страховка в pose_safe |
+| 175 | `pose_safety_mult` | `6` |  |
+| 177 | `arrow_core` | `true` | Полёт стрелы — запись в ядре (ArrowLaunch/BatchArrows), узел только для втыкания и пула; переключается на живо |
 
 ### ПАКЕТНЫЕ ПРОХОДЫ ЯДРА (этапы D1-D3, BigStand-5)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 443 | `core_threads` | `3` | Потоков Parallel.For у расчёта разведения и BatchVisual (результат от числа потоков не зависит); 1 — однопоточ |
-| 446 | `fog_core` | `true` | Попиксельная часть маски тумана (штампы, «разведано», RGBA) — в C# (ArmyCore.FogRefresh) |
-| 449 | `rear_press` | `true` | Тыловой напор: пехотинец ранга >= 2 в дерущемся отряде давит к свалке шагом ядра (RearPressPass), без GDScript |
-| 452 | `approach_autopilot` | `true` | Автопилот подхода к цели в ядре (ArmyCore.AutopilotPass), GDScript-автомат — по расписанию AGGRO_INTERVAL_HOT |
-| 455 | `core_tick_list` | `true` | Диспетчер тика идёт по списку строк от ядра (ArmyCore.TickRows); ведомые ядром в GDScript-тик не входят |
-| 458 | `squad_core_recalc` | `true` | Коридор отряда и бухгалтерия боя считаются ядром одним вызовом (SquadCorridor / SquadMelee) |
-| 460 | `ring_skip_ranged` | `true` | Стрелковые отряды не участвуют в кольце осады: цель — ровно кликнутое здание |
-| 463 | `projectile_core` | `true` | Снаряд без узла: полёт, втыкание и прилёты пачкой — в ядре (ArmyCore.ProjectileFire) |
-| 466 | `gc_low_latency` | `true` | GCSettings.LatencyMode = SustainedLowLatency (gen2 только фоном); ставится раз в GameManager._ready |
-| 468 | `vis_quiet_rows` | `true` | Тихие строки: привязанная к отрисовке строка не входит в визуальный проход, пока ядро или боец её не разбудят  |
-| 470 | `vis_quiet_sync` | `true` | GDScript-поле Unit._vis_quiet сбрасывается вместе с флагом ядра (иначе тишина утекала) |
-| 472 | `vis_wake_lite` | `true` | Удар и смена цели не будят картинку (вспышку и долю жизни пишет ядро); позу метит только зависящая от цели лен |
-| 474 | `vis_lod_quiet` | `true` | Боец вне LOD вправе быть тихим с отложенной позой; поза считается на входе в LOD (seen_now) |
-| 476 | `fling_core` | `true` | Таймер разлёта от тарана — колонка ядра (FlingSet), BatchVisual догоняет без порога телепорта |
-| 478 | `drown_fling` | `true` | Сбитый разлётом в воду (глубже брода) тонет: брызги, всплеск, без тела и возгласа (ТЗ 03.11.2026) |
-| 480 | `drown_push` | `true` | Вытолкнутый ЧУЖИМ напором (Unit._apply_push) в глубокую воду тонет, а не стоит у кромки (ТЗ 10.11.2026) |
-| 482 | `drown_crowd` | `true` | Прижатый СВОЕЙ толпой к кромке и давимый в воду DROWN_PRESS_SEC подряд тонет (ядро, BatchSeparation; ТЗ 10.11. |
-| 484 | `vis_dir_flip_clear` | `true` | Копейщик с направленными листами снимает _flip_dirty в _update_sprite_flip (ворота тишины открыты) |
-| 486 | `look_core` | `true` | Выбор ленты (walk/idle, замок удара, принуждение подкласса, зеркало) и переезд между бакетами ведёт ArmyCore.L |
-| 488 | `phase_keep` | `true` | Сроки отрядных проходов — от прошлого срока + TTL, а не от now (после провала кадра не срабатывают одним кадро |
-| 490 | `squad_index_core` | `true` | Хвост коридора отряда (состав, габариты, стволы, чужие, ряды, предотбор сна) — один вызов ArmyCore.SquadRecalc |
-| 492 | `atk_half_contact` | `true` | Боец в контакте, но вне досягаемости (Unit.ATK_HALF_ZONE), получает GDScript-автомат через тик (7.5 Гц вместо  |
-| 494 | `audit_pack` | `true` | Аудит по родам, пакет 1: редкие сканы у туши (BIG_ESCORT_BACKOFF), всадника (RIDER_SWAP_EVERY) и копейщика (PH |
-| 496 | `rider_autopilot` | `false` | Пакет 2: конница в автопилоте до рубежа разгона; построено и ВЫКЛЮЧЕНО по замеру (в шуме — дорог контакт, не п |
-| 498 | `VIS_WHY_NAMES` | `[…` | Причины пробуждений строки / отказов объявить тишину (только при vis_meter); печатает qa_bigstand/VisAb |
-| 502 | `VIS_NOQ_NAMES` | `[…` |  |
-| 504 | `vis_why` | `PackedInt32Array()` |  |
-| 505 | `vis_noq` | `PackedInt32Array()` |  |
-| 507 | `ATK_WHY_NAMES` | `[…]` | Почему тик бойца в досягаемости цели не ушёл в дрёму (только при tick_meter) |
-| 508 | `atk_why` | `PackedInt32Array([0, 0, 0, 0, 0])` |  |
+| 180 | `core_threads` | `3` | Потоков Parallel.For у расчёта разведения и BatchVisual (результат от числа потоков не зависит); 1 — однопоточ |
+| 182 | `fog_core` | `true` | Попиксельная часть маски тумана (штампы, «разведано», RGBA) — в C# (ArmyCore.FogRefresh) |
+| 184 | `approach_autopilot` | `true` | Автопилот подхода к цели в ядре (ArmyCore.AutopilotPass), GDScript-автомат — по расписанию AGGRO_INTERVAL_HOT |
+| 186 | `core_tick_list` | `true` | Диспетчер тика идёт по списку строк от ядра (ArmyCore.TickRows); ведомые ядром в GDScript-тик не входят |
+| 188 | `squad_core_recalc` | `true` | Коридор отряда и бухгалтерия боя считаются ядром одним вызовом (SquadCorridor / SquadMelee) |
+| 190 | `projectile_core` | `true` | Снаряд без узла: полёт, втыкание и прилёты пачкой — в ядре (ArmyCore.ProjectileFire) |
+| 192 | `vis_wake_lite` | `true` | Удар и смена цели не будят картинку (вспышку и долю жизни пишет ядро); позу метит только зависящая от цели лен |
+| 194 | `fling_core` | `true` | Таймер разлёта от тарана — колонка ядра (FlingSet), BatchVisual догоняет без порога телепорта |
+| 196 | `look_core` | `true` | Выбор ленты (walk/idle, замок удара, принуждение подкласса, зеркало) и переезд между бакетами ведёт ArmyCore.L |
+| 198 | `squad_index_core` | `true` | Хвост коридора отряда (состав, габариты, стволы, чужие, ряды, предотбор сна) — один вызов ArmyCore.SquadRecalc |
+| 200 | `rider_autopilot` | `false` | Пакет 2: конница в автопилоте до рубежа разгона; построено и ВЫКЛЮЧЕНО по замеру (в шуме — дорог контакт, не п |
+| 202 | `approach_leash_core` | `true` | ТЗ 26.11.2026: цель за поводком отряда — подход всё равно ведёт ядро, будит выход бойца за поводок (ArmyCore.A |
+| 204 | `fog_wake_split` | `true` | Пробуждение спрятанных туманом идёт кадром позже пересчёта маски (FogOfWar; false — в том же кадре) |
+| 206 | `fog_wake_core` | `true` | Кого из спрятанных туманом будить, выбирает ядро по маске (ArmyCore.FogSleepLitRows; только с fog_core; false  |
+| 208 | `sleep_wake_core` | `true` | Кого из спящих по картинке будить (камера подошла, накрыл туман), выбирает ядро (ArmyCore.SleepWakeRows; false |
+| 210 | `combat_core` | `true` | «Отряд в бою» без обхода состава: есть ли у живых цель, отвечает ядро (ArmyCore.SquadAnyTarget; false — обход  |
+| 212 | `snooze_own_quiet` | `true` | 07.12.2026 вечер: стрелок (не снайпер) и гнолл в дрёме перезарядки не тикают каждый такт — свои часы рода молч |
+| 214 | `mix_core` | `true` | Замес под дрёмой: упёршийся передний ряд дремлет всю перезарядку, шаг вжимания кладёт ядро (ArmyCore.AtkSnooze |
+| 216 | `tail_core` | `true` | Хвост тика считает по колонкам ядра: сводка отряда одним вызовом вместо обхода состава (смыкание, подтяг к бою |
+| 218 | `tail_core_parts` | `15` | Части tail_core битами (A/B): 1 суд смыкания, 2 подтяг к бою, 4 мораль, 8 масса сторон |
 
-### ОТРЯДНЫЕ ТАКТЫ
+### ПЯТЬ КАНДИДАТОВ АУДИТА (предрелиз 09.12.2026)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 518 | `squad_ttl_from` | `2500` | Сроки коридора и связки боя растягиваются от числа ХОДЯЩИХ бойцов; потолок двойной — тройной задерживал смыкан |
-| 519 | `squad_ttl_max` | `2.0` | # во сколько раз максимум растягивать |
-| 528 | `battle_lines` | `false` | Линия соприкосновения: тыл подпирает фронт дешёвым шагом без сканов; построено и ВЫКЛЮЧЕНО по замеру (доля дер |
-| 531 | `visual_smoothing` | `true` | Нарисованная точка догоняет логическую (Unit._smoothed); false — рисовать по логике, рывками |
-| 534 | `draw_catchup` | `false` | Догон картинки отдельным проходом каждый кадр (Unit.tick_draw); построено и ВЫКЛЮЧЕНО по замеру (+6 мс кадра з |
-| 537 | `squad_melee` | `true` | Бухгалтерия боя на уровне отряда (с кем дерёмся, кто достаёт, подсказка цели); замок игрока выше подсказки |
-| 540 | `goblin_village` | `true` | Деревня гоблинов в партии; выключают ТОЛЬКО массовые стенды (её угол растягивает сетку соседей) |
-| 542 | `horde_spawn_stagger` | `true` | Бойцы набега орды рождаются очередью по horde_spawn_budget в физкадр, а не одним кадром |
-| 543 | `horde_spawn_budget` | `40` |  |
-| 545 | `horde_spawn_ms` | `4.0` | ТЗ 04.11.2026 (FPS): очередь рождения орды — не дольше стольких мс за физкадр (минимум один боец); 0 — только  |
-| 547 | `cav_front_only` | `true` | Удар с разгона у конницы — только первой линией; счётчик Unit.cav_double_hits считает в любом положении |
-| 549 | `cav_breakthrough` | `true` | Прорыв конницы после удара, пересканирование цели, поводки от рубежа разгона (ТЗ 11.11.2026) |
-| 551 | `catapult_flip_only` | `true` | ТЗ 11.11.2026 (четвёртое письмо): катапульта не крутится в плоскости экрана — только зеркало влево/вправо, как |
-| 553 | `catapult_stone_fx` | `true` | ТЗ 11.11.2026: ядро катапульты при падении раскалывается (лист Stone Projectile) и остаётся торчать из земли н |
-| 555 | `mine_full_release` | `true` | ТЗ 11.11.2026 (пятое письмо): рабочий у ЦЕЛОГО рудника, в котором нет места (или рудник чужой), снимает задачу |
-| 557 | `marker_smooth` | `true` | ТЗ 11.11.2026 (пятое письмо): значки над отрядами («!», «?», меч, щит, +XP) едут за отрядом пружиной без рывко |
-| 559 | `cav_commander` | `true` | Отрядом конницы решает CavalryCommander (один скан на отряд); false — личная охота каждого всадника каждый кад |
+| 221 | `squad_pick_core` | `true` | Модель в отряде-цели выбирает ядро (ArmyCore.SquadPick) вместо обхода узлов отряда в GDScript |
+| 223 | `rear_press_batch` | `true` | Тыловой напор взводится пачкой на отряд (ArmyCore.RearPressArmBatch), а не вызовом на бойца |
+| 225 | `bld_autopilot` | `true` | Подход к постройке — автопилотом ядра «к точке» (Unit._arm_autopilot_building), а не GDScript-автоматом каждый |
+| 227 | `guard_wake_lock` | `true` | Тихую строку мечника будит конец замка удара и сроки ритма рукопашной: щит считает только визуальный тик |
+| 229 | `sleep_live_state` | `true` | Сон стоящего отряда проверяет ЖИВОЕ состояние бойца, а не копию ядра (GameManager._squad_sleep_decide_rows) |
+| 232 | `pullup_core` | `true` | Подтягивание задних рядов в бою ведёт ядро арендой (Unit._arm_pullup): без стража «чужой рядом», с поводком по |
+| 234 | `sas_core` | `true` | Выбор цели отряда по чужому отряду (squad_attack_squad): цикл «свой × чужие» считает ядро (ArmyCore.PickFoe) |
+| 237 | `charge_core` | `true` | Пробег разгона конницы копит ядро на время аренды подтягивания: всадник в разгоне и с потраченным натиском не  |
+| 240 | `march_core` | `true` | Марш идущих (MOVING) ведёт ядро арендой (Unit._arm_march): GDScript-автомат входит у угла маршрута, у конца пу |
+| 242 | `walk_pose_fact` | `true` | ТЗ 23.11.2026: поза копейщика с направленными листами (ядро её не ведёт) пересчитывается по событию «лента шаг |
+| 244 | `bld_pullup_core` | `true` | ТЗ 14.11.2026 (новое письмо, п. 5, «38 FPS у пустого пня»): подтягивание к ПОСТРОЙКЕ — аренда ядра «к точке пе |
+| 246 | `order_batch` | `true` | ТЗ 14.11.2026 («FPS при приказе большой группе»): приказ движения игрока раздаётся дёшево — точка с суши не пе |
+| 248 | `step_water_recheck` | `true` | ТЗ 23.11.2026, конница в реке: обход в пакетном шаге (касательная у чужого тела, ствол, фундамент, пол своих)  |
+| 250 | `bld_wait_core` | `true` | ТЗ 23.11.2026 («ПКМ по пню — 33-38 FPS, [A] туда же — 70+»): ждущие у постройки (вторая линия осады и задние р |
+| 252 | `mix_stall_snooze` | `false` | ТЗ 25.11.2026 (вечер), п. 11: шаг «замеса» без сближения (упёрся в чужое тело) снимает замес на Unit.MIX_STALL |
+| 254 | `sel_decal_batch` | `true` | ТЗ 30.11.2026 (партия 29.11): кольца выделения ставятся и снимаются ПАЧКОЙ, одним переходом в ядро (SelectionM |
+| 259 | `map_field_core` | `true` | Своя карта: поле достижимости орды (волна по клеткам от лагеря) считает ядро C# (ArmyCore.CmField), а не GDScr |
+| 265 | `nav_usec` | `0` | Время и число вызовов NavPath (меряется отдельно от классов) |
+| 266 | `nav_calls` | `0` |  |
+| 268 | `nav_detour_move` | `true` | Обход скал у хода без маршрута (Unit._nav_dir поверх _atk_waypoint), проверка прямой раз в NAV_RECHECK_SEC |
+| 270 | `nav_cliff_arc` | `true` | Отступ у скал и воды шире, чем у домов (NavCliffExtra), угол нити — дугой (NavSmooth) |
+| 272 | `unstick` | `true` | Вызволение застрявшего сбрасывает путь и цель; false — детектор только снимает стволы |
+| 274 | `unstick_giveup` | `true` | Второе вызволение за Unit.UNSTICK_REPEAT_SEC = «цель недостижима», боец встаёт |
+| 276 | `unstick_exit_pad` | `true` | Выход из непроходимого на EXIT_PAD за кромку с разносом соседей по касательной (GameManager.passable_exit) |
+| 278 | `unstick_cliff_ahead` | `true` | Ветка вызволения «cliff» засчитывает стену только в секторе ±60° по ходу (Unit.UNSTICK_AHEAD_COS) |
+| 280 | `unstick_line_clear` | `true` | …и не засчитывается, если боец на проходимой клетке, а прямая до следующего угла маршрута свободна — это затор |
+| 282 | `gather_slot_passable` | `true` | ТЗ 07.12.2026 вечер, п. 3: место у ствола/жилы, закрытое лесом, водой или фундаментом, рабочему не раздаётся;  |
+| 284 | `route_short_hop` | `true` | Ход короче ROUTE_SHORT_HOP_M по свободной прямой — без дороги отряда (GameManager.build_route; false — дорога  |
+| 286 | `nav_pocket_out` | `true` | Точка приказа в просвете лесной стены (клетка закрыта, маска стволов свободна) выносится, как со скалы (GameMa |
+| 288 | `forest_nav_solid` | `true` | Клетка навигации (2 м), закрытая лесом, непроходима целиком для шага, разведения, толчка и предиката (ArmyCore |
+| 290 | `aggro_forest_los` | `true` | Инициатива не видит цель сквозь глухой лес: авто-агро, охрана, орда (ТЗ 03.11.2026, письмо 4, п. 5) |
+| 292 | `aggro_forest_run` | `3.5` | Глубина сплошного леса по линии взгляда, которая режет видимость, м |
+| 294 | `forest_pocket_fill` | `true` | Свободная клетка, с трёх сторон закрытая лесом, при сборке сетки становится лесом (NavFillForestPockets); чита |
+| 296 | `map_density_scale` | `true` | ТЗ 05.12.2026: на карте больше 1.0 кучи золота/камня, угловые массивы леса и рощи новой полосы у кромки растут |
+| 298 | `order_bank_fit` | `true` | Приказ игрока у кромки воды: строй ложится целиком на свой берег (центр отходит от русла), а не раздаётся пошт |
+| 300 | `front_band_ford_free` | `true` | Резерв ленты фронта в русле (брод) не удерживается — идёт дальше |
+| 302 | `forest_los_next` | `true` | ТЗ 23.11.2026 (лучники молчат у леса): лучший кандидат скана за глухим лесом — берётся ближайший видимый из 3  |
+| 304 | `ford_file` | `true` | ТЗ 10.11.2026: через брод волна идёт ГРУППАМИ по FORD_FILE_GROUP отрядов — следующая выходит, когда прошлая пр |
+| 306 | `ford_hold` | `true` | ТЗ 05.11.2026 (п. 7): волна у брода делится на ЯКОРЬ (копейщики держат выход брода на своём берегу, поводок) и |
+| 308 | `nav_no_backstep` | `true` | ТЗ 03.11.2026 (п. 4): первый угол нити не за спиной — срез углов позади при видимом следующем (Unit.command_mo |
+| 310 | `nav_pinch` | `true` | Узкость (ТЗ 05.11.2026): точки входа/горла/выхода узкого прохода в нити отряда, колонна ужимается по ширине пр |
+| 312 | `route_dry` | `true` | ТЗ 23.11.2026 (S5 qa_order_chase): угол маршрута в непроходимом (разнос дороги отряда смещением бойца клал уго |
+| 314 | `river_flow_fx` | `true` | ТЗ 13.11.2026, вода: течение реки в шейдере — рисунок волн плывёт вдоль русла (TIME, без GDScript в кадре), ре |
+| 317 | `water_ripple` | `2` | Рябь воды (ТЗ 09.12.2026, shaders/water_ripple.gdshaderinc): тонкие блики-чёрточки плывут с водой вместо квадр |
+| 319 | `unstick_ranged_wait` | `true` | Стрелок у цели, который НЕ достаёт её и стоит без продвижения дольше UNSTICK_RANGED_WAIT проверок, снова подле |
+| 321 | `route_los_lazy` | `true` | Аренда марша по маршруту: срок «взгляда за угол» не раньше, чем боец поравняется с углом по ходу колена (этап  |
+| 323 | `river_water_rocks` | `false` | ТЗ 13.11.2026 (второе письмо, п. 5): анимированные полуподводные/подводные камни Water Rocks вдоль обоих берег |
+| 325 | `river_bank_boulders` | `false` | ТЗ 14.11.2026, п. 1: валуны Rocks_02-04 в воде у подножия обрыва (Main._spawn_bank_boulders) — ряды камней у у |
+| 327 | `bank_rock_grey` | `true` | ТЗ 14.11.2026, п. 1: каменные берега единообразно строго серые с обеих сторон (Main.ROCK_GREY_*); false — левы |
+| 329 | `ford_drown_edge` | `true` | ТЗ 22.11.2026, п. Б1: крайние 4 м брода сверху и снизу — вода (как русло): там не ходят, столкнутый тонет; дав |
+| 331 | `nav_loop_progress` | `true` | Лог .exe 24.11.2026: зонд nav_loop пишет строку только бойцу, который за окно пересчитал обход 8+ раз И не сдв |
+| 333 | `splash_on_water` | `true` | Брызги на воде (27.11.2026): точка всплеска уводится от кромки вглубь, пока круг брызг весь над водой; несколь |
+
+### РЕДАКТОР КАРТ И СВОИ КАРТЫ (ТЗ 08.12.2026)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 336 | `map_editor` | `true` | Главная ручка: кнопка «Редактор карт» в меню, выбор своей карты на страницах «Сражение»/«Мультиплеер», запуск  |
+| 338 | `map_flood` | `true` | Вода своей карты работает в игре: глубокая непроходима и топит, брод — дорога, поймы заливаются и осушаются шл |
+| 340 | `map_flood_sec` | `8.0` | Сколько секунд вода поймы поднимается/уходит: проходимость меняется в КОНЦЕ подъёма (успеть выйти), при осушен |
+| 342 | `map_sluice_hold_r` | `14.0` | Радиус (м), в котором свой боец «держит» шлюз: кнопка над шлюзом активна |
+| 344 | `map_sluice_cooldown` | `25.0` | Пауза между переключениями одного шлюза, с |
+| 346 | `horde_map_adapt` | `true` | Штаб орды на своей карте: цели волн — только достижимые от лагеря по сетке навигации, «брод» сценариев — переп |
+| 349 | `builtin_maps` | `true` | Встроенные карты игры (res://maps/*.ttsmap, таблица CustomMap.BUILTIN) в списках карт. Выкл — в списках только |
+| 352 | `map_preview` | `true` | Превью выбранной карты в меню (ТЗ 09.12.2026): панель-схема справа от страниц «Сражение» и «Мультиплеер» — рис |
+| 355 | `map_sanitize` | `true` | Аудит 09.12.2026: чистка своей карты на входе (файл, сейв, сеть) — значения клеток и объекты вне допустимого о |
+| 358 | `map_flood_sync` | `true` | Аудит 09.12.2026: пойма в сейве и по сети — идущая смена и срок паводка едут в слепке, состояние пойм досылает |
+| 364 | `gnoll_scan_gate` | `true` | Промах скана гнолла (кайт, оборона пня) взводит короткий интервал, фазы разведены по узлу; false — скан каждый |
+| 366 | `goblin_village` | `true` | Деревня гоблинов в партии; выключают ТОЛЬКО массовые стенды (её угол растягивает сетку соседей) |
+| 368 | `horde_spawn_stagger` | `true` | Бойцы набега орды рождаются очередью по horde_spawn_budget в физкадр, а не одним кадром |
+| 369 | `horde_spawn_budget` | `40` |  |
+| 371 | `horde_spawn_ms` | `4.0` | ТЗ 04.11.2026 (FPS): очередь рождения орды — не дольше стольких мс за физкадр (минимум один боец); 0 — только  |
 
 ### СВИНОБОСС (ТЗ 28.10.2026; PigBoss.gd, PigBossCommander.gd)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 563 | `pig_boss` | `true` | Свинобосс-полководец: покупка отряда после BOSS_FROM_SEC (GoblinAI._new_plan), мозг PigBossCommander; false —  |
-| 565 | `boss_aura` | `true` | Аура подавления: чужие в BOSS_AURA_R не получают бонусов штандарта и аур монаха (Unit._suppressed_until_ms) |
-| 567 | `boss_screech` | `true` | «Варварский клич»: замешательство раз на клич и ×BOSS_SCREECH_FOE_MULT чужим, ×ALLY_MULT своим на BOSS_SCREECH |
-| 570 | `boss_withdraw` | `false` | Самосохранение: отход при BOSS_WITHDRAW_HP, возврат при BOSS_RETURN_HP с регенерацией в волне (PigBossCommande |
-| 572 | `boss_horn` | `true` | ТЗ 29.10.2026: клич стал «Гоблинским горном» — своим ×BOSS_HORN_ALLY_ATK_MULT атаки и ×FRAIL входящего урона,  |
-| 574 | `boss_ram` | `true` | ТЗ 29.10.2026: «Удар Свинобосса» — таран строя копейщиков раз в BOSS_RAM_CD_SEC со свитой в прорыв (PigBoss.ra |
-| 576 | `boss_big_weapon` | `true` | ТЗ 29.10.2026: оружие босса — длина, урон и сектор взмаха туши (STATS["big_goblin"], BIG_SWEEP_*); false — сво |
-| 578 | `boss_probe` | `true` | ТЗ 29.10.2026: зонд босса (приказы, горн, таран, отход, сводка hp/свиты) — строки «[ЗОНД boss_…]» и события те |
-| 580 | `boss_rage` | `true` | ТЗ 29.10.2026, 2В: ярость при hp <= BOSS_RAGE_HP и исступление при <= BOSS_FRENZY_HP — скорость, темп ударов,  |
-| 583 | `boss_flee_base` | `false` | ТЗ 29.10.2026, 2В: при hp <= BOSS_FLEE_HP (или после тарана в ярости) босс бросает свиту и бежит на базу, лечи |
-| 585 | `boss_sortie` | `true` | ТЗ 30.10.2026: отряд босса не усыпляется орой (_sleep_squad), сидящий без волны босс сам ведёт вылазку/встаёт  |
-| 587 | `boss_respawn` | `true` | Павший Свинобосс снова нанимается через goblin_config.BOSS_RESPAWN_SEC (ТЗ 02.11.2026, GameManager.pig_boss_ma |
-| 589 | `boss_rag_banner` | `true` | Знамя Свинобосса — рваный зелёный штандарт полководца (BannerArt.goblin_rag_texture boss), всегда зелёный, и с |
-| 591 | `boss_goblin_cry` | `true` | Клич Свинобосса перед тараном и при кличе ауры — боевой клич гоблинов goblin_attack вместо boss_screech (ТЗ 02 |
-| 594 | `forge_spear_v2` | `true` | Кузница копейщика по эскизу 02.11.2026: стена копий «Фаланги» бьёт 100 %, ×3 — только с «Приёмом копья» (Unit. |
-| 596 | `forge_tip_v2` | `true` | Карточка узла кузницы по эталону владельца: название+иконка, цена, черта, эффект, статус снизу справа (без «Ти |
-| 598 | `army_hq` | `true` | Штаб армии: план волны орды в бою пишет scripts/ai/ArmyHQ.gd (кулак/нажим/башни/обход/заслон), GoblinAI._hq_ti |
-| 600 | `hq_log` | `true` | Печатать план штаба в лог при каждом пересмотре |
-| 602 | `hq_staged` | `true` | ТЗ 11.11.2026 (четвёртое письмо): штаб вводит волну в бой ПОРЦИЯМИ (ArmyHQ.stage): не больше HQ_DOSE новых отр |
-| 604 | `red_hq` | `true` | Штаб красных: на подходе волны план ArmyHQ (цель каждому отряду, кулак мечниками, заслон) — EnemyAI._red_hq_ti |
-| 606 | `red_gate_posts` | `true` | Домашние копейщики и лучники красных встают на ВХОДАХ в базу (проходы лесной стены) глубоким фронтом — EnemyAI |
-| 608 | `boss_ram_survive` | `true` | ТЗ 30.10.2026: таран — половина растоптанных выживает с BOSS_RAM_SURVIVE_HP запаса; в беге босс в ядре MOVING  |
-| 610 | `boss_ram_swing` | `true` | ТЗ 02.11.2026: Свинобосс машет оружием на бегу тарана/рывка (goblin_config.BOSS_RAM_SWING_SEC); false — урон т |
-| 612 | `boss_surge` | `true` | ТЗ 30.10.2026: после тарана рывки сквозь строй (BOSS_SURGE_*) и выход насквозь — не застревает в копейщиках (P |
-| 614 | `probes_ext` | `true` | ТЗ 29.10.2026: расширенные зонды для .exe — передача знамени и штандарта, отходы отрядов, сводка навигации и з |
-
-### ATTACK-MOVE И ПРИКАЗЫ
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 618 | `am_adaptive` | `true` | Скан командира [A] по расписанию состояния (бой ~0.9 с, марш ~1.75 с, покой ~3 с, ×0.8-1.2); false — каждые 0. |
-| 621 | `am_order_queue` | `true` | Приказы командира [A] бойцам — очередью с бюджетом времени на кадр (SquadCommander.ORDER_BUDGET_USEC) |
-| 623 | `unstick` | `true` | Вызволение застрявшего сбрасывает путь и цель; false — детектор только снимает стволы |
-| 625 | `unstick_giveup` | `true` | Второе вызволение за Unit.UNSTICK_REPEAT_SEC = «цель недостижима», боец встаёт |
-| 627 | `unstick_exit_pad` | `true` | Выход из непроходимого на EXIT_PAD за кромку с разносом соседей по касательной (GameManager.passable_exit) |
-| 629 | `stall_arrive` | `true` | Секунду не продвигается и ближе личного допуска (Unit._stall_arrive_r) к точке — прибыл, а не застрял |
-| 631 | `retreat_squad_lock` | `true` | Приказ движения отряду в бою ставит выход из боя (Unit._disengaging) каждому бойцу до точки приказа |
-| 633 | `hold_answer_outreach` | `true` | В стойке «держать» боец отвечает оружию длиннее своего шагом навстречу не дальше Unit.HOLD_OUTREACH_STEP |
-| 635 | `formation_balanced` | `true` | Несколько отрядов на линии протяжки стоят одной глубины, малый тыл — 2-3 шеренги по середине |
-| 637 | `unstick_cliff_ahead` | `true` | Ветка вызволения «cliff» засчитывает стену только в секторе ±60° по ходу (Unit.UNSTICK_AHEAD_COS) |
-| 639 | `unstick_goal_clip` | `true` | Проба леса в ветке «cliff» вызволения — не дальше своей точки хода (ТЗ 03.11.2026, пятое письмо: теснота у мес |
-| 641 | `unstick_line_clear` | `true` | …и не засчитывается, если боец на проходимой клетке, а прямая до следующего угла маршрута свободна — это затор |
-| 643 | `garrison_trip_lock` | `true` | Замок продлевает отход отряду в своей очереди (Castle._incoming) всю дорогу; приказ игрока снимает всегда |
-| 645 | `castle_rebuild_safe` | `true` | Перезакладка крепости ИИ не чаще CASTLE_REBUILD_COOLDOWN_SEC и без чужих боевых в CASTLE_REBUILD_SAFE_R |
-| 648 | `_prof_max` | `{…}` | Худший одиночный вызов ветки profile_physics (среднее прячет пики) |
-| 662 | `sys_meter` | `false` | Часы _process подсистем (ИИ, туман, HUD, выделение, Main, GameManager._process); одна проверка bool, когда вык |
-| 663 | `_sys_usec` | `{…}` |  |
-| 664 | `_sys_max` | `{…}` |  |
-| 665 | `_sys_n` | `{…}` |  |
-
-### ТЗ ОКТЯБРЯ 2026: ПОВЕДЕНИЕ ОТРЯДОВ И ИНТЕРФЕЙС (все — ручки A/B, false = прежнее поведение)
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 699 | `unit_ghost` | `true` | Силуэт бойца сквозь постройку вторым проходом бакета (mm_unit_ghost); ставится при создании бакета, до старта  |
-| 702 | `atk_leg_shared` | `true` | Дорога атаки строится к центру отряда цели (Unit._atk_leg_goal) — отряд огибает рощу одним боком |
-| 704 | `squad_leash` | `true` | Поводок бойца игрока без ПКМ-замка: за целью не дальше Unit.CHASE_LEASH от точки старта (из строя — от поста) |
-| 706 | `am_march_cone` | `true` | Отряд в [A] сворачивает только на врага в секторе ±60° по ходу (AM_CONE_COS) или в контакте (AM_SIDE_CONTACT) |
-| 708 | `am_buildings` | `true` | Attack-Move сносит чужие постройки по ходу (SquadCommander._scan_building) |
-| 710 | `monk_rear` | `true` | Монахи в [A] не идут на угрозу: встают за спинами, к пациенту подходят с тыльной стороны |
-| 712 | `trap_sweep` | `true` | Бойцы (не рабочие) в клетке леса-стены или скалы выводятся на проходимое порцией ArmyCore.TrappedRows за кадр |
-| 715 | `nav_pocket_out` | `true` | Точка приказа в просвете лесной стены (клетка закрыта, маска стволов свободна) выносится, как со скалы (GameMa |
-| 718 | `quick_retarget` | `true` | Перевод огня по приказу: стрелок стреляет не позже QUICK_RETARGET_SEC, остаток перезарядки уходит долгом |
-| 720 | `squad_boxes` | `true` | Приказ группе: каждый отряд в своей строевой разметке, коробки раздвигаются без наложения (_issue_box_move) |
-| 722 | `group_layout` | `true` | Ctrl+N запоминает взаимное расположение отрядов группы (_group_saved_layout) |
-| 724 | `rage_cooldown` | `true` | «Яростная атака»: откат на отряд и самозапуск на первом ударе в ближнем бою (GameManager.squad_start_rage) |
-| 725 | `rage_auto` | `true` |  |
-| 727 | `phalanx_auto` | `true` | «Фаланга» копейщиков встаёт сама, пока отряд в бою (Spearman._phalanx_auto_threat), без [S] |
-| 729 | `corpse_faction_tint` | `true` | Тела светлее и с подтоном своей стороны (CorpseRenderer._set_faction_tint); false — серо-бурый ковёр |
-| 731 | `corpse_palette` | `0` | Палитра кучи тел (CorpseRenderer.CORPSE_PALETTES): 0 обычная, 1 мох (гибрид), 2 степь (итог); в партии — F7. У |
-| 733 | `corpse_shadow` | `4` | Тень под кучей тел (CorpseRenderer.CORPSE_SHADOWS): 0 нет, 1 еле заметная, 2-4 промежуточные, 5-7 слабая…плотн |
-| 735 | `corpse_shadow_red` | `0` | Тон тени под телами (CorpseRenderer.CORPSE_SHADOW_TONES): 0 чёрная … 5 алая, размер не меняет; в партии — F10 |
-| 737 | `tool_cursors` | `true` | Курсоры рабочего — инструменты из assets/environment/resources/Tools (киянка, топор, нож, кирка) |
-| 739 | `mine_breakable` | `true` | Рудник ломается насовсем: 0 запаса, ни дохода, ни захвата — до ремонта рабочими (ТЗ 03.11.2026) |
-| 741 | `corpse_vivid` | `3` | Сочность кучи тел −2…3 (0 — как в палитре); в партии — F9 |
-| 743 | `home_guard_buildings` | `true` | Охрана базы красного просыпается от удара по любой постройке в HomeGuard.BASE_ALARM_R от крепости |
-| 745 | `am_own_dest` | `true` | Attack-Move кликом: у каждого отряда своя точка — середина его постов (SquadCommander.attack_move) |
-| 748 | `group_line_hold` | `false` | Группа Ctrl+N в [A]: центр упёрся — остальные держат фронт строем, а не бегут к угрозе ⚠ Менять только по явно |
-| 751 | `deep_even_rows` | `true` | Глубокий фронт [2]: 2-3 равных эшелона, передний не меньше задних (SelectionManager.deep_row_counts) ⚠ Менять  |
-| 753 | `raise_in_frame` | `true` | Воскрешённый встаёт только в рамке живого строя своего отряда, на проходимом (GameManager.raise_spot) |
-| 755 | `ttk_press` | `true` | Запас жизни основных родов войск обеих сторон × TTK_HEALTH_MULT (unit_stats_config.TTK_UNITS) |
-| 757 | `goblin_late_surge` | `true` | Поздняя орда (после 30-й минуты) плотнее и чаще (spawn_config.LATE_*) |
-| 759 | `forest_nav_solid` | `true` | Клетка навигации (2 м), закрытая лесом, непроходима целиком для шага, разведения, толчка и предиката (ArmyCore |
-| 761 | `aggro_forest_los` | `true` | Инициатива не видит цель сквозь глухой лес: авто-агро, охрана, орда (ТЗ 03.11.2026, письмо 4, п. 5) |
-| 763 | `aggro_forest_run` | `3.5` | Глубина сплошного леса по линии взгляда, которая режет видимость, м |
-| 765 | `forest_pocket_fill` | `true` | Свободная клетка, с трёх сторон закрытая лесом, при сборке сетки становится лесом (NavFillForestPockets); чита |
-| 767 | `infantry_press` | `true` | Пехотный толчок × INFANTRY_PRESS_MULT (конницы не касается) |
-| 770 | `box_front` | `false` | Коробка отряда в бою (scripts/army/SquadBox): прямоугольник держит место каждого, бьют два передних ряда ⚠ Мен |
-| 772 | `box_press` | `true` | Натиск коробки: перевес напора по рядам теснит врагов полосы (SquadBox._press) |
-| 774 | `squad_probes` | `true` | Зонды отрядов stuck_running / squad_split / order_override_bug (scripts/army/SquadProbes.gd): строки «[ЗОНД …] |
-| 776 | `bld_autopilot` | `true` | Подход к постройке — автопилотом ядра «к точке» (Unit._arm_autopilot_building), а не GDScript-автоматом каждый |
-| 778 | `tower_strict_target` | `true` | Ручная цель гарнизона крыши держится, пока жива и в RoofGarrison.MANUAL_HOLD_K дальностей; вне — башня ждёт |
-| 780 | `roof_fast` | `true` | Такт крыши (RoofGarrison.tick): состав один раз на такт, места из кэша, точка бойца пишется только на смену (0 |
-| 782 | `forge_toggle_memo` | `true` | forge_config.toggle_ability_of из памяти по роду войск (squad_volley_mode на стрелка в такте; 05.11.2026) |
-| 784 | `tower_point_fire` | `true` | ПКМ по земле с выделенными башнями — огонь по ближайшему врагу у точки (TOWER_POINT_PICK_R), а не точка сбора |
-| 786 | `am_click_target` | `true` | ПКМ по врагу во взведённом [A] — прицельная атака этой цели (снимает Attack-Move) |
-| 788 | `player_march_hold` | `true` | Марш по приказу игрока не прерывается ударом сзади (Unit._march_ignores_blow) |
-| 790 | `group_shape_lock` | `true` | Группа Ctrl+N хранит место каждого бойца и ставит на него без раздвижки коробок (_shape_of / _group_saved_shap |
-| 792 | `leash_whole_squad` | `true` | Поводок погони — одно решение на отряд (Unit._end_squad_pursuit): сорвал один — отбой всем, кто гонит тот же о |
-| 794 | `relic_merge_banner` | `true` | Подобранная реликвия сливается со знаменем отряда — один флагшток (GameManager.refresh_squad_banner) |
-| 796 | `ally_floor` | `true` | Пол сближения своих в бою (ArmyCore.SetAllyFloor): не теснее ALLY_FLOOR_OWN к своему отряду / ALLY_FLOOR_CROSS |
-| 798 | `giant_ring` | `true` | Рукопашник у тролля/туши идёт к своему месту на кольце (Unit._ring_note), а не по прямой в спины своих |
-| 800 | `ui_finger_cursor` | `true` | Курсор над интерфейсом — палец, боевой вид только над полем (Main._update_hover_cursor) |
-| 802 | `arrow_reach_tint` | `true` | Оперение курсора-стрелы по досягаемости: зелёное — выделенные стрелки/башни достают до цели, красное — нет (Se |
-| 804 | `bld_double_click` | `true` | Двойной клик по казарме/стрелковой выделяет все свои постройки того же типа в кадре, как у башен (SelectionMan |
-| 806 | `forge_live_refresh` | `true` | Открытое окно кузницы перерисовывается по сигналу GameManager.research_finished: изученный узел зеленеет и сле |
-| 808 | `hud_live_counts` | `true` | Численность выделения тикает вживую по сигналу GameManager.squad_members_changed: бейдж портрета, карточки отр |
-| 810 | `dormant_state_sync` | `true` | Засыпающий боец пишет своё состояние в строку ядра (Unit.set_dormant): спящая охрана не числится «бегущей на м |
-| 812 | `giveup_aggro_hold` | `true` | После сдачи вызволения авто-агро GIVEUP_MEMORY_MS не берёт цель, к которой надо идти (Unit._check_auto_aggro): |
-| 814 | `tm_trim_by_kind` | `true` | Переполненный буфер событий телеметрии сначала режет старейшую половину самого частого вида, а не всё подряд ( |
-| 816 | `monk_mass_gate` | `true` | Массовое лечение монаха не включается узлом 2d и не быстрее MONK_MASS_FULL_SEC на отряд (Monk.aoe_active / _ca |
-| 819 | `dormant_halt` | `true` | Засыпающий на ходу сперва встаёт (Unit.set_dormant), иначе застывал в MOVING с лентой ходьбы |
-| 821 | `sleep_live_state` | `true` | Сон стоящего отряда проверяет ЖИВОЕ состояние бойца, а не копию ядра (GameManager._squad_sleep_decide_rows) |
-| 823 | `cohesion_post_zone` | `true` | Сплочённость не считает «на посту» бойца, чей пост сам дальше зоны от медианы отряда (GameManager._cohesion_gu |
-| 825 | `reform_post_scatter` | `true` | Смыкание стоящего строя видит разъехавшиеся посты (GameManager._posts_scattered) |
-| 827 | `straggler_own_leg` | `true` | Боец дальше NAV_LAT_MAX от центра отряда обходит препятствие своей дорогой, а не отрядной (GameManager.squad_l |
-| 830 | `goblin_late_raids` | `true` | Поздние рейды орды каждые 4-5 мин после 30:00 и ступень «после часа» (spawn_config.LATE_RAID_* / HOUR_*) |
-| 832 | `goblin_base_raze` | `true` | Бездельный отряд волны у базы игрока сносит постройку в GOBLIN_BASE_RAZE_R и не уходит домой, пока есть что сн |
-| 834 | `big_bld_damage` | `true` | Туша бьёт постройку: удар × BIG_BUILDING_DMG_MULT (свип накрывает только бойцов) |
-| 836 | `raid_lone_foe` | `true` | Рейд/штурм бьёт чужого без отряда (монах, одиночка) сам, а не стоит (GoblinFortressAssaultEvent._engage) |
-| 838 | `tower_one_garrison_btn` | `true` | У башни одна кнопка гарнизона («Выпустить»), кнопки одного размера (HUD.TOWER_BTN_SIZE) |
-| 841 | `aura_follow_draw` | `true` | Значки «+» и круг ауры каждый кадр идут за НАРИСОВАННОЙ точкой якоря (RelicManager._follow_aura_view); false — |
-| 843 | `aura_ring_no_depth` | `true` | Круги ауры и башни без теста глубины — холм их не режет |
-| 845 | `formation_centred_tail` | `true` | Неполная последняя шеренга строя встаёт по центру (SquadFormation.centred_tail, GameManager._default_block_slo |
-| 847 | `formation_stretch_tail` | `true` | ТЗ 11.11.2026: неполная последняя шеренга, которой не хватает немногих (SquadFormation.tail_spread), растягива |
-| 849 | `hold_idle_wait` | `true` | ТЗ 11.11.2026: стоящий в «Защите» ждёт такт агро в ядре, как «Вольно» (GDScript-тик раз в 0.5-2 с, а не каждый |
-| 851 | `run_in_place_cure` | `true` | «Бег на месте» дольше RIP_CURE_MS лечится: новый путь, стоп у цели или пересчёт позы (Unit.cure_run_in_place) |
-| 853 | `cohesion_strict` | `true` | Суровая сплочённость: дерущийся дальше COHESION_FIGHT_ZONES зон от отряда бросает бой и возвращается (_cohesio |
-| 856 | `ai_regroup_whole` | `true` | Красный ИИ (ТЗ 27.10.2026, разд. 2 и 4): новобранцы распределяются ЦЕЛЫМИ отрядами реестра, огрызок меньше пол |
-| 858 | `ai_refill_home` | `true` | Отряд ниже RETREAT_REFILL_STRENGTH без противника рядом идёт в замок лечиться и пополняться (EnemyAI._try_retr |
-| 860 | `ai_assault_fraction` | `true` | Штурм красного — с ASSAULT_READY_FRACTION суммарного лимита отрядов, а не «все рода до последнего» (EnemyAI.ar |
-| 862 | `ai_wave_hold` | `true` | Отряд волны, ушедший вперёд центра дальше WAVE_LEAD_MAX и не в бою, ждёт остальных (EnemyAI._command_squads) |
-| 864 | `ai_wave_despread` | `true` | Места отрядов одного рода в волне красного разводятся по фронту не теснее шага ряда — при 6-8 отрядах рода фла |
-| 866 | `guard_sleep_gathered` | `true` | Охрана крепости засыпает, только когда КАЖДЫЙ боец у своего места поста (HOME_GUARD_GATHER_R), отставшим — при |
-| 868 | `squad_keep_unborn` | `true` | Отряд реестра, в котором ещё никого не было (full == 0), геттер squad_members не распускает: бараки заводят за |
-| 870 | `raise_squad_cap` | `true` | Разбор партии 29.10.2026: монах не поднимает павшего в отряд, у которого живых уже штат (squad_has_room) — кре |
-| 872 | `panic_away_enemy` | `true` | ТЗ 29.10.2026: вектор бегства в панике — прочь от врагов вокруг отряда (скан сетки), без врагов — к своей креп |
-| 875 | `goblin_forge` | `true` | Кузница гоблинов (ТЗ 28.10.2026): вожак орды копит дерево/золото, закладывает кузницу и заказывает исследовани |
-| 878 | `am_stance_restore` | `true` | [A] из стойки ЗАЩИТА (ТЗ 28.10.2026, пятое письмо): прежняя стойка отряда хранится в записи режима и возвращае |
-| 881 | `am_group_route` | `true` | Группа [A] идёт одной дорогой: нить A* строится от центра ГРУППЫ клика к точке, у отряда своя только последняя |
-| 884 | `am_archer_standoff` | `true` | Стрелки под [A] не получают приказ атаки по цели за дальностью: отряд подходит на 0.8 дальности строем (SquadC |
-| 887 | `am_ranged_cursor` | `true` | Курсор режима [A]: стрела, когда выделены одни стрелки (SelectionManager._apply_attack_cursor); false — всегда |
-| 890 | `squad_arrive_validate` | `true` | Валидатор прибытия отряда (ТЗ 28.10.2026, вечер): доля отряда в 1 м от своих ячеек → отряд прибыл, упёршийся в |
-| 892 | `panic_pass` | `true` | ТЗ 29.10.2026, п. 3: паникующий проходит сквозь тела и не перехватывается |
-| 894 | `phalanx_shove` | `true` | ТЗ 29.10.2026, п. 5: натиск фаланги — отрядные синхронные рывки в замесе |
-| 897 | `am_cone_memory` | `true` | ТЗ 29.10.2026, п. 4: [A] — запомненный враг проходит сектор марша, бегущий в панике не разворачивает отряд (от |
-| 899 | `am_rear_assist` | `true` | ТЗ 04.11.2026: отряд [A], обогнавший бой своей группы (бой позади по ходу марша, в габарите группы), разворачи |
-| 901 | `am_archer_reach_fix` | `true` | ТЗ 04.11.2026: стрелок [A] в ATTACKING, чья цель за дальностью, тоже подтягивается на 0.8 дальности (SquadComm |
-| 903 | `am_stall_resume` | `true` | ТЗ 05.11.2026 (п. 2а): сторож застоя [A] — отряд не в бою, центр 4 с не приближается к точке, половина стоит — |
-| 905 | `am_return_forward` | `true` | ТЗ 05.11.2026 (п. 2а): отряд [A], дошедший и ушедший в бой за соседей, после боя возвращается к своей точке, е |
-| 907 | `am_archer_regroup` | `true` | ТЗ 05.11.2026 (п. 2б): отряд стрелков [A] в бою, у которого скан от медианы врага не видит (разорван на кучи), |
-| 909 | `am_front_guard` | `true` | ТЗ 30.10.2026 (скриншот 01:29): пара раскладки фронта (front_pairs) берётся, только если она рядом с найденным |
-| 911 | `vet_panic_resist` | `true` | Опыт держит строй: жребий паники × (1 − vet_panic_resist(ранг)) (ТЗ 30.10.2026) |
-| 913 | `legend_retreat` | `true` | Легенда при половине штата уходит в крепость восстановиться (ТЗ 30.10.2026) |
-| 915 | `boss_banner_back` | `true` | Знамя Свинобосса за спиной, а не в точке тела (ТЗ 30.10.2026) |
-| 917 | `red_defeat_modal` | `true` | Окно «Красный игрок разбит» с «Продолжить», пока орда жива (ТЗ 30.10.2026) |
-
-### ТЗ 30.10.2026, интерфейс и карта
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 920 | `building_shadow` | `true` | Мягкая тень у основания построек |
-| 922 | `shadow_centre` | `true` | Тень строго под центром фигуры: у живых — эллипс по корпусу ленты (shadow_table), у тел — под центром рисунка  |
-| 924 | `gold_dense_heap` | `true` | Плотная куча золота (GOLD_LAYOUTS) вместо общих шаблонов куч |
-| 926 | `build_unlock` | `true` | Ступенчатая разблокировка построек рабочего: крепость → овцеферма/дом/склад → всё (ТЗ 05.11.2026) |
-| 928 | `pen_construct` | `true` | Овцеферма игрока строится рабочими (площадка), а не встаёт сразу |
-| 930 | `worker_grid_panel` | `true` | Панель рабочего сеткой в три колонки, без подписи |
-| 932 | `panel_tight_right` | `true` | Панель постройки: ряд кнопок резервирует место по ФАКТИЧЕСКОМУ числу кнопок — справа отступ как слева (ТЗ 03.1 |
-| 934 | `worker_panel_restyle` | `true` | Панель рабочего: портрет ячейкой в правом верхнем углу сетки (общий фон), «В замок» в стиле колокола |
-| 936 | `army_count_badge` | `true` | Панель армии: без строки «Отрядов: N — M», на портрете число отрядов |
-| 938 | `mixed_worker_group` | `true` | Рабочие в смешанном выделении — своя группа в полосе родов |
-| 940 | `ai_eco_v2` | `true` | Экономика красного v2: рынок, загоны, склады, кузница вне очереди строек (ТЗ 30.10.2026) |
-| 942 | `ai_regroup` | `true` | Красный ИИ: перегруппировка после боя, корпус по сигналу, клещи штурма, опорные точки (ТЗ 30.10.2026) |
-| 943 | `ai_corps` | `true` |  |
-| 944 | `ai_pincer` | `true` |  |
-| 945 | `ai_strongpoint` | `true` |  |
-| 947 | `ai_multi_castle` | `true` | Красный ИИ: вторая и третья крепости у золотых рудников с вышками, укреплением и баллистами (ТЗ 05.11.2026, п. |
-| 949 | `lock_chain_squad` | `true` | ТЗ 29.10.2026: замок цели игрока после истребления отряда-цели переходит на соседний вражеский отряд |
-| 952 | `standard_squad` | `true` | ТЗ 29.10.2026, знамёна: штандарт за общий опыт — свойство отряда (ранг не поднимает, один на отряд, дальше улу |
-| 954 | `goblin_legend_marks` | `true` | ТЗ 29.10.2026: у орды престиж легенды — шевроны на рваном штандарте (знак без прибавок) |
-| 956 | `step_clamp` | `true` | Шаг на последнем отрезке не длиннее остатка пути до точки приказа (перелёт при редком такте, 29.10.2026) |
-| 959 | `monk_squad_focus` | `true` | Монахи одного отряда без узлов массового лечения делят ОДНОГО пациента (Monk._care_squad): отряд монахов лечит |
-| 962 | `food_big_army` | `true` | Большая армия ест дороже (ТЗ 28.10.2026, блок 2): сверх unit_stats_config.FOOD_UPKEEP_BIG_ARMY_HEADS голов ста |
-| 964 | `meat_yield_bonus` | `true` | Ветка «выход мяса» кузницы (bonus_meat_pct) растит кусок за ходку фермера (Worker.meat_yield_mult); false — уз |
-| 966 | `eco_carry` | `true` | Улучшения склада (ТЗ 04.11.2026) — +доля ГРУЗА ходки (Worker.carry_capacity), а не темпа цикла; false — прежни |
-| 968 | `eco_deposit` | `true` | Склад/загон — множитель ЭФФЕКТИВНОСТИ РАБОЧЕГО ПРИ СДАЧЕ (ТЗ 05.11.2026, п. 2; Worker.eco_deposit_mult): груз  |
-| 970 | `train_upgrades` | `true` | Темп найма в бараках/стрелковой (ТЗ 04.11.2026, 05.11.2026): ступени train_* режут ВРЕМЯ найма (−20…−70 %), це |
-| 972 | `side_door` | `true` | Кнопка «В замок» — в стиле колокола справа от портрета (ТЗ 04.11.2026): у рабочих (портрет слева сверху, крупн |
-| 974 | `pen_auto_hire` | `true` | Строители готового загона игрока сами встают на него фермерами до вместимости (ТЗ 02.11.2026, ConstructionSite |
-| 976 | `forge_research_speed` | `true` | Узлы «темп исследований» (bonus_research_pct) ускоряют таймер Кузницы на всех вкладках (Smithy.research_speed_ |
-| 979 | `last_stand` | `true` | «Последний выживший» (узел 3c пехоты, ТЗ 28.10.2026): последний боец выбитого отряда с шансом LAST_STAND_CHANC |
-| 982 | `forge_endgame_sink` | `true` | Сток эндгейма кузницы (ТЗ 28.10.2026, п. 2): ряды 3-5 дороже в forge_config.ROW_SINK_MULT раз по весам SINK_RE |
-| 985 | `lock_chase` | `true` | ТЗ 31.10.2026: под ручным замком игрока поводок погони меряется от точки ПРИКАЗА (Unit.LOCK_CHASE_MAX), а «цел |
-| 987 | `boss_flee_break` | `true` | ТЗ 31.10.2026: Свинобосс в бегстве пробивает строй — чужие на пути к базе → рывок насквозь курсом бегства (Pig |
-| 989 | `boss_hit_run` | `true` | ТЗ 02.11.2026: Свинобосс «Hit & Run» — таран насквозь, 2-3 точки в глубине, отход от стрелков |
-| 991 | `boss_dmg_x2` | `true` | ТЗ 02.11.2026: урон всех атак Свинобосса ×BOSS_DMG_MULT |
-| 993 | `boss_iron_morale` | `true` | ТЗ 02.11.2026: отряд Свинобосса вне такта морали — ни паники, ни отхода по морали |
-| 995 | `black_box` | `true` | ТЗ 02.11.2026: чёрный ящик партии — строка в секунду с flush (scripts/BlackBox.gd) |
-| 997 | `am_no_reform` | `true` | ТЗ 31.10.2026 (армия в [A] идёт назад): пока отряд в [A] не дошёл, смыкание рядов (squad_close_ranks из выхода |
-| 999 | `monk_spacing_own_squad` | `true` | ТЗ 31.10.2026: монахи одного отряда не расходятся друг от друга (Monk._tick_spacing) — их держит строй отряда; |
-| 1001 | `am_keep_defense` | `true` | ТЗ 31.10.2026: [A] — надстройка над стойкой: отряд в «Защите» идёт с боем, НЕ переходя в «Атаку» (SquadCommand |
-| 1003 | `rank_match` | `true` | ТЗ 31.10.2026: места строя раздаются ПО РЯДАМ (SquadFormation.rank_pairs: передние по курсу — в передние шерен |
-| 1005 | `reform_front_anchor` | `true` | ТЗ 31.10.2026: смыкание после боя ставит переднюю шеренгу у передних бойцов по курсу (GameManager._slots_recen |
-| 1007 | `leash_hold_here` | `true` | ТЗ 31.10.2026: обрыв поводка погони отряда игрока (Unit._leash_check) — к своему отряду: пост рядом с центром  |
-| 1009 | `idle_form_up` | `true` | ТЗ 31.10.2026 (вечер, «догнал, уничтожил — собрался в строй»): пост, поставленный концом боя «где стою» (Unit. |
-| 1011 | `faction_banners` | `true` | ТЗ 31.10.2026 (знамёна по сторонам): знамя красного ИИ — красное поле с теми же лычками (BannerArt.side_of), з |
-| 1013 | `banner_click` | `true` | ТЗ 31.10.2026: клик по знамени над отрядом выбирает отряд (SelectionManager._banner_squad_at) — свой выделяетс |
-| 1015 | `pen_hover` | `true` | ТЗ 31.10.2026: овцеферма — клик по своей овце открывает её ферму, без выделения наведение на построенную ферму |
-| 1017 | `mine_confirm` | `true` | ТЗ 31.10.2026: рабочие по своему золотому руднику — курсор кирка, рудник мигает (flash_accept), реплика «Go/Co |
-| 1019 | `horde_edge_entry` | `true` | ТЗ 31.10.2026: орда входит на карту из-за кромки вне обзора игрока и маршем идёт к точке спавна |
-| 1021 | `ally_queue` | `true` | ТЗ 31.10.2026: задний ряд без врага в длине оружия не обтекает своего впереди ближе ALLY_QUEUE_GAP — ждёт очер |
-| 1023 | `rank_push` | `false` | ТЗ 31.10.2026: ряды за спиной бойца прибавляют напор толчка (и упор у толкаемого) |
-| 1025 | `ally_floor_wide` | `true` | ТЗ 31.10.2026: пол сближения атакующих со своими 0.48 м (почти строевой шаг) вместо 0.333 — армии не сжимаются |
-| 1027 | `wave_stages` | `true` | ТЗ 31.10.2026: волна орды идёт привалами (выход с базы, подступ к броду, за бродом) — сбор, строй, скан передо |
-| 1029 | `wave_ford_cross` | `true` | ТЗ 03.11.2026, п. 4: враг за рекой до перехода брода не разворачивает волну на своём берегу — переход, сбор за |
-| 1031 | `wave_halt_sleep` | `true` | ТЗ 31.10.2026: собравшийся на привале отряд спит до следующего этапа (удар будит) |
-| 1033 | `wave_march_log` | `true` | ТЗ 31.10.2026: застрявшие и не собравшиеся на привале — строкой «[ВОЛНА …]» в лог и tm_event |
-| 1035 | `wave_feed` | `true` | ТЗ 31.10.2026: волна вступает в бой дозами — 1-2 отряда на чужой отряд от центра, резерв, фланг, замена просев |
+| 374 | `pig_boss` | `true` | Свинобосс-полководец: покупка отряда после BOSS_FROM_SEC (GoblinAI._new_plan), мозг PigBossCommander; false —  |
+| 376 | `boss_aura` | `true` | Аура подавления: чужие в BOSS_AURA_R не получают бонусов штандарта и аур монаха (Unit._suppressed_until_ms) |
+| 378 | `boss_screech` | `true` | «Варварский клич»: замешательство раз на клич и ×BOSS_SCREECH_FOE_MULT чужим, ×ALLY_MULT своим на BOSS_SCREECH |
+| 381 | `boss_withdraw` | `false` | Самосохранение: отход при BOSS_WITHDRAW_HP, возврат при BOSS_RETURN_HP с регенерацией в волне (PigBossCommande |
+| 383 | `boss_horn` | `true` | ТЗ 29.10.2026: клич стал «Гоблинским горном» — своим ×BOSS_HORN_ALLY_ATK_MULT атаки и ×FRAIL входящего урона,  |
+| 385 | `boss_ram` | `true` | ТЗ 29.10.2026: «Удар Свинобосса» — таран строя копейщиков раз в BOSS_RAM_CD_SEC со свитой в прорыв (PigBoss.ra |
+| 387 | `boss_aura_icons` | `true` | ТЗ 24.11.2026, п. 5: подавление аур людей видно — над отрядом в ауре босса красный «−» вместо зелёного «+» (Re |
+| 389 | `horde_attack_horn` | `true` | ТЗ 24.11.2026, п. 5: горн орды на каждый старт атаки отряда после паузы, [A] простого штаба и таран босса (Aud |
+| 391 | `boss_big_weapon` | `true` | ТЗ 29.10.2026: оружие босса — длина, урон и сектор взмаха туши (STATS["big_goblin"], BIG_SWEEP_*); false — сво |
+| 393 | `boss_rage` | `true` | ТЗ 29.10.2026, 2В: ярость при hp <= BOSS_RAGE_HP и исступление при <= BOSS_FRENZY_HP — скорость, темп ударов,  |
+| 396 | `boss_flee_base` | `false` | ТЗ 29.10.2026, 2В: при hp <= BOSS_FLEE_HP (или после тарана в ярости) босс бросает свиту и бежит на базу, лечи |
+| 398 | `boss_sortie` | `true` | ТЗ 30.10.2026: отряд босса не усыпляется орой (_sleep_squad), сидящий без волны босс сам ведёт вылазку/встаёт  |
+| 400 | `boss_rag_banner` | `true` | Знамя Свинобосса — рваный зелёный штандарт полководца (BannerArt.goblin_rag_texture boss), всегда зелёный, и с |
+| 402 | `boss_goblin_cry` | `true` | Клич Свинобосса перед тараном и при кличе ауры — боевой клич гоблинов goblin_attack вместо boss_screech (ТЗ 02 |
+| 404 | `red_hq` | `true` | Штаб красных: на подходе волны план ArmyHQ (цель каждому отряду, кулак мечниками, заслон) — EnemyAI._red_hq_ti |
+| 406 | `red_gate_posts` | `true` | Домашние копейщики и лучники красных встают на ВХОДАХ в базу (проходы лесной стены) глубоким фронтом — EnemyAI |
+| 408 | `boss_ram_survive` | `true` | ТЗ 30.10.2026: таран — половина растоптанных выживает с BOSS_RAM_SURVIVE_HP запаса; в беге босс в ядре MOVING  |
+| 410 | `boss_ram_swing` | `true` | ТЗ 02.11.2026: Свинобосс машет оружием на бегу тарана/рывка (goblin_config.BOSS_RAM_SWING_SEC); false — урон т |
+| 412 | `boss_surge` | `true` | ТЗ 30.10.2026: после тарана рывки сквозь строй (BOSS_SURGE_*) и выход насквозь — не застревает в копейщиках (P |
+| 414 | `ai_pu_snapshot` | `true` | Красный ИИ: армия игрока снимается раз за кадр, а не обходом группы на каждый запрос каждого отряда (EnemyAI._ |
+| 416 | `ai_apply_slice` | `true` | Красный ИИ: планы отрядов такта разбираются по бюджету времени кадрами (EnemyAI._apply_step; false — все отряд |
+| 418 | `boss_spawn_slice` | `true` | Свита Свинобосса рождается общей очередью орды, а не одним кадром (ТЗ 20.11.2026: рывки 40-134 мс) |
+| 420 | `troll_corpse_cache` | `true` | Кадры туши тролля режутся один раз на партию (Troll.corpse_cut; false — на каждую гибель заново, с чтением лис |
+| 423 | `troll_windup_cycle` | `true` | 01.12.2026: цикл дубины тролля — Windup перед каждым ударом (из паузы удара, темп прежний), одышка после доигр |
+| 425 | `troll_club_parts` | `true` | 01.12.2026: на туше тролля две половины сломанной дубины (Troll_ClubPart1/2) падают на землю кадр в кадр с Tro |
+| 427 | `lair_sortie_slice` | `true` | Поход пня выходит по одной группе (тролль / отряд гноллов) за кадр в бюджете lair_sortie_ms (LairDirector; fal |
+| 428 | `lair_sortie_ms` | `3.0` |  |
+| 430 | `horde_reserve_slice` | `true` | Стартовый резерв орды — по отряду за такт вожака (GoblinAI._spawn_start_reserve; false — десять отрядов первым |
+| 432 | `goblin_late_surge` | `true` | Поздняя орда (после 30-й минуты) плотнее и чаще (spawn_config.LATE_*) |
+| 434 | `truce_red_calm` | `true` | Перемирие для красного целиком: его бойцы не берут целью игрока нигде (ответ задетому отряду — да), штаб не вы |
+| 436 | `ai_store_first` | `true` | ИИ ставит склад у кучки дальних делянок первым и сверх очереди построек (раз в 6 с), «далеко» — и когда прямую |
+| 438 | `ai_store_reach` | `true` | ТЗ 03.12.2026 (п. 2): авто-цикл рабочего ИИ ищет следующую кучу от ближайшего к выработанной делянке СКЛАДА, а |
+| 440 | `goblin_late_raids` | `true` | Поздние рейды орды каждые 4-5 мин после 30:00 и ступень «после часа» (spawn_config.LATE_RAID_* / HOUR_*) |
+| 442 | `goblin_base_raze` | `true` | Бездельный отряд волны у базы игрока сносит постройку в GOBLIN_BASE_RAZE_R и не уходит домой, пока есть что сн |
+| 444 | `raid_lone_foe` | `true` | Рейд/штурм бьёт чужого без отряда (монах, одиночка) сам, а не стоит (GoblinFortressAssaultEvent._engage) |
+| 446 | `ai_regroup_whole` | `true` | Красный ИИ (ТЗ 27.10.2026, разд. 2 и 4): новобранцы распределяются ЦЕЛЫМИ отрядами реестра, огрызок меньше пол |
+| 448 | `ai_refill_home` | `true` | Отряд ниже RETREAT_REFILL_STRENGTH без противника рядом идёт в замок лечиться и пополняться (EnemyAI._try_retr |
+| 450 | `ai_assault_fraction` | `true` | Штурм красного — с ASSAULT_READY_FRACTION суммарного лимита отрядов, а не «все рода до последнего» (EnemyAI.ar |
+| 452 | `ai_wave_hold` | `true` | Отряд волны, ушедший вперёд центра дальше WAVE_LEAD_MAX и не в бою, ждёт остальных (EnemyAI._command_squads) |
+| 454 | `ai_wave_despread` | `true` | Места отрядов одного рода в волне красного разводятся по фронту не теснее шага ряда — при 6-8 отрядах рода фла |
+| 456 | `goblin_forge` | `true` | Кузница гоблинов (ТЗ 28.10.2026): вожак орды копит дерево/золото, закладывает кузницу и заказывает исследовани |
+| 458 | `goblin_forge_ages` | `true` | ТЗ 03.12.2026, боевая прогрессия орды, п. 1: кузница орды на весь матч — ряды IV–V (goblin_forge_config.ROWS_A |
+| 460 | `horde_gold_use` | `true` | ТЗ 03.12.2026, п. 2: золото орды в дело (GoblinForgeAI._gold_tick) — сверх запаса на кузницу (GOLD_KEEP) плати |
+| 462 | `horde_wave_vet` | `true` | ТЗ 03.12.2026, п. 3: ранг волн по часам (goblin_config.WAVE_VET_STEPS: 1 к 30:00, 2 к 45:00, 3 к 60:00, потоло |
+| 464 | `boss_banner_back` | `true` | Знамя Свинобосса за спиной, а не в точке тела (ТЗ 30.10.2026) |
+| 466 | `ai_eco_v2` | `true` | Экономика красного v2: рынок, загоны, склады, кузница вне очереди строек (ТЗ 30.10.2026) |
+| 468 | `ai_regroup` | `true` | Красный ИИ: перегруппировка после боя, корпус по сигналу, клещи штурма, опорные точки (ТЗ 30.10.2026) |
+| 469 | `ai_corps` | `true` |  |
+| 470 | `ai_pincer` | `true` |  |
+| 471 | `ai_strongpoint` | `true` |  |
+| 473 | `ai_multi_castle` | `true` | Красный ИИ: вторая и третья крепости у золотых рудников с вышками, укреплением и баллистами (ТЗ 05.11.2026, п. |
+| 475 | `goblin_legend_marks` | `true` | ТЗ 29.10.2026: у орды престиж легенды — шевроны на рваном штандарте (знак без прибавок) |
+| 477 | `boss_flee_break` | `true` | ТЗ 31.10.2026: Свинобосс в бегстве пробивает строй — чужие на пути к базе → рывок насквозь курсом бегства (Pig |
+| 479 | `boss_hit_run` | `true` | ТЗ 02.11.2026: Свинобосс «Hit & Run» — таран насквозь, 2-3 точки в глубине, отход от стрелков |
+| 481 | `boss_dmg_x2` | `true` | ТЗ 02.11.2026: урон всех атак Свинобосса ×BOSS_DMG_MULT |
+| 483 | `boss_iron_morale` | `true` | ТЗ 02.11.2026: отряд Свинобосса вне такта морали — ни паники, ни отхода по морали |
+| 485 | `horde_edge_entry` | `true` | ТЗ 31.10.2026: орда входит на карту из-за кромки вне обзора игрока и маршем идёт к точке спавна |
+| 487 | `wave_stages` | `true` | ТЗ 31.10.2026: волна орды идёт привалами (выход с базы, подступ к броду, за бродом) — сбор, строй, скан передо |
+| 489 | `wave_feed` | `true` | ТЗ 31.10.2026: волна вступает в бой дозами — 1-2 отряда на чужой отряд от центра, резерв, фланг, замена просев |
 
 ### ПНИ (ТЗ 31.10.2026, scripts/goblin/LairDirector.gd)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1038 | `lair_layout_v2` | `true` | Левобережный пень — в секцию у кромки, за ним золото и камень; зеркальный пень на правом берегу |
-| 1040 | `lair_guard_x3` | `true` | Охрана пня ×3: стражи, стартовая стая, потолки гноллов |
-| 1042 | `lair_spawn_at_lair` | `true` | Гноллы и тролли пня выходят из самого пня, а не из-за кромки |
-| 1044 | `lair_ford_sorties` | `true` | Правобережные пни шлют к броду 3 тролля и 3 отряда гноллов (раз в 7 / 10 мин) держать пятак |
-| 1046 | `lair_reward` | `true` | Снесённый игроком пень: «дзынь», слиток «+5000» над пнём, камера к пню, золото на счёт |
-| 1048 | `lair_revive` | `true` | Пень оживает через 30 мин: внутри 7 троллей и 20 отрядов гноллов, вываливаются по одному в секунду при ударе |
-| 1050 | `gnoll_no_retreat` | `true` | Гноллы не отступают: ни отхода после броска, ни кайта, ни бегства в пень |
-
-### МЕЧНИКИ И «ВОЛЬНО» (ТЗ 31.10.2026, второе письмо)
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 1054 | `warrior_shield_dynamic` | `true` | Щит мечника не поднят постоянно: только под обстрелом (стрелы и кости гноллов −70 %), в стойке «Защита» и на п |
-| 1056 | `warrior_melee_guard` | `true` | В рукопашной мечник между ударами под щитом (−50 %), после серии ударов открыт |
-| 1058 | `warrior_shield_wall` | `true` | «Стена щитов» в «Защите»: −80 % и стрел, и стали, удары втрое реже |
-| 1061 | `warrior_wall_tight` | `true` | «Стена щитов» смыкает ряды: разметка мечников в «Защите» сжимается к передней шеренге до WALL_SPACING/WALL_DEP |
-
-### ТОЛЧОК МАССОЙ (ТЗ 31.10.2026, «главная мысль»)
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 1066 | `mass_push` | `true` | Толчок по отряду × соотношение сил вокруг него (отряды чужой стороны против своих в MASS_R, каждый с весом жив |
-| 1068 | `mass_impact` | `true` | Первые MASS_IMPACT_SEC контакта отряда толчок сильнее (удар с разгона) |
-
-### MASS-PUSH (ТЗ 10.11.2026): вес отряда — головы × unit_stats_config.PUSH_WEIGHT, а не «живые/штат»
-
-| Строка | Параметр | Значение | Назначение |
-|---:|---|---|---|
-| 1070 | `mass_weight_heads` | `true` |  |
-| 1072 | `mass_drift` | `true` | Снос фронта: отряд, вокруг которого чужой массы больше своей в MASS_DRIFT_FROM раз, едет прочь от центра чужой |
+| 492 | `lair_layout_v2` | `true` | Левобережный пень — в секцию у кромки, за ним золото и камень; зеркальный пень на правом берегу |
+| 494 | `lair_guard_x3` | `true` | Охрана пня ×3: стражи, стартовая стая, потолки гноллов |
+| 496 | `lair_spawn_at_lair` | `true` | Гноллы и тролли пня выходят из самого пня, а не из-за кромки |
+| 498 | `lair_reward` | `true` | Снесённый игроком пень: «дзынь», слиток «+5000» над пнём, камера к пню, золото на счёт |
+| 500 | `lair_revive` | `true` | Пень оживает через 30 мин: внутри 7 троллей и 20 отрядов гноллов, вываливаются по одному в секунду при ударе |
+| 502 | `gnoll_no_retreat` | `true` | Гноллы не отступают: ни отхода после броска, ни кайта, ни бегства в пень |
 
 ### ПЛОТНОСТЬ ОРДЫ (ТЗ 31.10.2026, «главная мысль»)
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 1076 | `horde_dense` | `true` | Толпа орды плотнее (HORDE_DENSE_SPREAD вместо HORDE_SPREAD), туши — шире (BIG_WIDE_MULT к шагу их толпы) |
-| 1079 | `ai_wave_stages` | `true` | Волна штурма красного ИИ идёт привалами (выход, подступ к броду, за бродом) всем боевым порядком и ждёт отстав |
-| 1083 | `boss_wave_sync` | `true` | Свинобосс синхронно с дозами: вскрывает оборону — бьёт центральный чужой отряд (до BOSS_OPEN_MAX подряд), дозы |
-| 1087 | `lair_sortie_march` | `true` | Поход пня к броду идёт привалом: тролли и гноллы сперва собираются у подступа к броду (LairDirector, числа HAL |
-| 1090 | `pullup_core` | `true` | Подтягивание задних рядов в бою ведёт ядро арендой (Unit._arm_pullup): без стража «чужой рядом», с поводком по |
-| 1094 | `pull_blocker_scan` | `true` | Подтягивающийся (цель за дальностью) раз в AGGRO_INTERVAL_HOT ищет чужого в длине своего оружия и бьёт его, а  |
-| 1096 | `contact_row` | `true` | Перехват заслона: тело, в которое упёрся шаг, — от ядра (ArmyCore._contactRow), плановый скан на подходе не ид |
-| 1099 | `pull_rescan` | `6` | Раз в столько окон шардов строка подтягивания ядра отдаётся автомату GDScript, чтобы скан заслона дошёл и до н |
-| 1102 | `idle_sprint_clear` | `true` | Боец в покое (IDLE) снимает флаг бега: бегущему авто-агро не положено, а в покой ведёт не только прибытие (гиб |
-| 1105 | `charge_core` | `true` | Пробег разгона конницы копит ядро на время аренды подтягивания: всадник в разгоне и с потраченным натиском не  |
-| 1108 | `guard_3hz` | `true` | Страж «чужой рядом» у автопилота подхода — раз в 20 физтактов (3 Гц) вместо 12 (5 Гц); подтягивание (pullup_co |
-| 1111 | `march_core` | `true` | Марш идущих (MOVING) ведёт ядро арендой (Unit._arm_march): GDScript-автомат входит у угла маршрута, у конца пу |
-| 1113 | `march_core_all` | `true` | ТЗ 11.11.2026, письмо 8: роды «со своими часами» (лучник, катапульта, туша) под арендой марша не входят в GDSc |
-| 1115 | `march_core_ford` | `true` | ТЗ 11.11.2026: аренда марша держит бойца и на отрезке ДО ВХОДА В БРОД (раньше там был запрет, и идущий к реке  |
-| 1117 | `reform_skip_dormant` | `true` | Смыкание рядов (squad_close_ranks) не трогает СПЯЩИЙ отряд: command_move спящему ставил MOVING при снятом тике |
-| 1119 | `ease_squad_engage` | `true` | «Вольно» ([C]): копейщики и мечники агрятся ОТРЯДОМ на отряд, а не поодиночке |
-| 1121 | `ease_rush` | `true` | Рывок перед столкновением: за EASE_RUSH_DIST до цели шаг ×EASE_RUSH_MULT |
-| 1123 | `ease_rush_order` | `true` | ТЗ 02.11.2026: рывок и по приказу атаки отряду «вольно» (не только по авто-агро) |
-| 1125 | `ease_melee_mix` | `true` | ТЗ 02.11.2026 (замирания/«стеночка»): передние ряды рукопашных в стойке «attack», достав цель, вжимаются в чуж |
-| 1127 | `squad_cache_null_own` | `true` | ТЗ 02.11.2026 (замирания): пустой ответ кэша цели отряда (скан знаменосца) — боец ищет сам; без этого фланг ст |
-| 1129 | `ally_queue_depth` | `3.0` | ТЗ 02.11.2026: очередь задних рядов (ally_queue) держит только тех, кому до цели ≤ дальности + столько метров; |
-| 1131 | `ally_detour` | `0.8` | ТЗ 02.11.2026: атакующий, упёршийся в своего ровно по курсу (пол сближения гасит шаг целиком), обходит его по  |
-| 1133 | `ally_flow` | `true` | ТЗ 11.11.2026 («красные стоят и не бьют»): свой, который сам ещё подходит к цели, для пола сближения и очереди |
-| 1135 | `mass_press_frac` | `0.0` | ТЗ 11.11.2026: снос массой (mass_drift) и удержание сносимого включаются, когда в чужие тела упёрлась эта ДОЛЯ |
-| 1137 | `mass_hold_front` | `false` | ТЗ 11.11.2026: «сносимый массой не шагает навстречу» держит только линию контакта (упёрся или цель не дальше д |
-| 1139 | `mass_standing_no_push` | `true` | ТЗ 11.11.2026, письмо 6: отряд, стоящий в «Защите», в перевес массы для сноса не входит (снос — напор наступаю |
-| 1141 | `leash_resume_march` | `true` | ТЗ 11.11.2026: поводок погони сорвал преследование — боец с незаконченным приказом марша продолжает марш, а не |
-| 1143 | `ai_settled_hold` | `true` | ТЗ 02.11.2026 («перетасовка» красного): отряд ИИ, стоящий у точки плана без врага рядом, приказ не переиздаёт  |
-| 1145 | `ai_slot_stable` | `true` | ТЗ 02.11.2026: место в строю ИИ — по положению бойца (_slot_order), а не по номеру в списке; номер сдвигался с |
-| 1147 | `ai_fit_forest` | `true` | Строй ИИ целиком на открытом месте: центр отряда сдвигается из лесного языка, места в лесу — на сушу (GameMana |
-| 1149 | `ai_reissue_damp` | `true` | ТЗ 04.11.2026 («красный дёргает отряды каждую секунду»): план отряда ИИ той же роли переиздаётся, только если  |
-| 1151 | `reform_backoff` | `true` | ТЗ 04.11.2026: повторное смыкание отряда вскоре после прошлого удваивает остывание (GameManager.RESHUFFLE_BACK |
-| 1153 | `reform_fail_span` | `true` | ТЗ 04.11.2026: неудача смыкания судится окном 3 с + потолок остывания, если боя между ними не было (иначе REFO |
-| 1155 | `ai_fit_cache` | `true` | ТЗ 04.11.2026 (FPS): вписывание строя красного в лес (squad_fit_open) кэшируется на отряд по центру/курсу/габа |
-| 1157 | `gnoll_pack_patrol` | `true` | ТЗ 04.11.2026: гноллы патрулируют стаей — шаг обхода считает вожак, стая идёт за ним, каждый на своё место; fa |
-| 1159 | `squad_join_fight` | `true` | ТЗ 04.11.2026: разорванный отряд в бою не замирает — бойцы без цели вдали от своих дерущихся получают цель из  |
-| 1161 | `forest_scan_los` | `true` | ТЗ 04.11.2026 (скриншот 6): общий скан цели бойца (добор, радар стрелков, заслон), ответ на дальний обстрел и  |
-| 1163 | `truce_strict` | `true` | ТЗ 04.11.2026: перемирие соблюдается строго — пока оно идёт, ИИ (красный, орда, дикие) не нападает на постройк |
-| 1165 | `ai_order_time_budget` | `true` | Раздача приказов красного ИИ — бюджетом ВРЕМЕНИ на кадр (EnemyAI.ORDER_BUDGET_USEC), план отряда продолжается  |
-| 1167 | `ai_sticky_posts` | `true` | ТЗ 02.11.2026: пост гарнизона красного — ближайший к прежней точке отряда, а не по номеру в списке (номера сдв |
-| 1169 | `clash_audio_boost` | `true` | Столкновение рывком на 1.5 с ускоряет звуки боя (pitch) |
-| 1171 | `horde_defeat_notice` | `false` | ТЗ 31.10.2026: уведомления «Лагерь орды уничтожен» нет |
-| 1173 | `hold_monolith` | `true` | ТЗ 03.11.2026 (п. 3): «Защита» [S] монолитна — подачи фаланги к врагу (_sweep_phalanx_press), контратаки отряд |
-| 1175 | `hold_answer_flank` | `false` | ТЗ 03.11.2026 (пятое письмо, п. 4): «Защита» отвечает и врагу сбоку/с тыла, если тот в длине копья без шага И  |
-| 1177 | `retreat_answer_stuck` | `true` | ТЗ 03.11.2026 (пятое письмо, п. 4): боец в ОТХОДЕ (в замок после паники, «в замок», отход ИИ), который фактиче |
-| 1179 | `wave_echelons` | `true` | ТЗ 03.11.2026 (шестое письмо): волна орды идёт ТРЕМЯ ЭШЕЛОНАМИ — на выходе с базы и за бродом три полосы попер |
-| 1181 | `ford_file` | `true` | ТЗ 10.11.2026: через брод волна идёт ГРУППАМИ по FORD_FILE_GROUP отрядов — следующая выходит, когда прошлая пр |
-| 1183 | `hq_probe` | `true` | ТЗ 10.11.2026: лишние отряды штаба орды не спят заслоном, а ПРОЩУПЫВАЮТ фланги чужого фронта (ArmyHQ.T_PROBE,  |
-| 1185 | `ford_hold` | `true` | ТЗ 05.11.2026 (п. 7): волна у брода делится на ЯКОРЬ (копейщики держат выход брода на своём берегу, поводок) и |
-| 1187 | `red_echelons` | `true` | Красная волна идёт тремя эшелонами тем же порядком, что орда (RedMarch, ТЗ 03.11.2026) |
-| 1189 | `ease_seek` | `true` | ТЗ 03.11.2026 (п. 3): «Вольно» ищет цель сам — рукопашный отряд игрока в стойке «attack» видит врага на Unit.E |
-| 1191 | `am_archer_hold_fire` | `true` | ТЗ 03.11.2026 (п. 2): стрелок под [A] встаёт, как только враг в его дальности (личная проверка на марше без за |
-| 1193 | `nav_no_backstep` | `true` | ТЗ 03.11.2026 (п. 4): первый угол нити не за спиной — срез углов позади при видимом следующем (Unit.command_mo |
-| 1195 | `nav_pinch` | `true` | Узкость (ТЗ 05.11.2026): точки входа/горла/выхода узкого прохода в нити отряда, колонна ужимается по ширине пр |
-| 1197 | `squad_atk_sticky` | `true` | Живая партия 10.11.2026 (петля «взял — бросил» командира [A]): squad_attack_squad держит живую цель в досягаем |
-| 1199 | `am_assist_quiet` | `true` | Живая партия 10.11.2026: подход [A] к угрозе (_assist_move) по 2-секундному таймеру переиздаётся только вставш |
-| 1201 | `reissue_guard` | `true` | Живая партия 10.11.2026 (ежекадровый мусор приказов): сторож гарнизона (Castle._process_garrison) дожимает вст |
-| 1203 | `heal_wait_fight` | `true` | Письмо 12.11.2026, 14:40 («мечники-статисты»): отряд в очереди лечения у полного замка, которого бьют или кото |
-| 1205 | `heal_queue_control` | `true` | Письмо 12.11.2026: отряд после паники в очереди у ПОЛНОГО замка снова выделяется, если его бьют или ждёт дольш |
-| 1207 | `single_target_ring` | `true` | Письмо 12.11.2026, скриншоты 14:55: цель приказа не получает второе кольцо наведения (два красных овала под Св |
-| 1209 | `cleaver_cursor` | `true` | Письмо 12.11.2026: курсор-тесак мясника у рабочего над овцой/фермой/тушей и подсветка загона с овцами под рабо |
-| 1211 | `knight_roar` | `true` | Письмо 12.11.2026: рык angry1-4 у рыцарей на «Яростной атаке» и у двуручников на ярости (разворот запрета 24.1 |
-| 1213 | `squad_march_voice` | `true` | Письмо 12.11.2026: приказ марша 1-4 отрядам снова звучит «Go, go, go!»/«Come on!» (окно 9 с); false — голос то |
-| 1215 | `build_click_ack` | `true` | Письмо 12.11.2026: рабочим на стройку/ремонт — щелчок на каждый приказ и «Come on!» у каждого третьего; недост |
+| 506 | `horde_dense` | `true` | Толпа орды плотнее (HORDE_DENSE_SPREAD вместо HORDE_SPREAD), туши — шире (BIG_WIDE_MULT к шагу их толпы) |
+| 509 | `ai_wave_stages` | `true` | Волна штурма красного ИИ идёт привалами (выход, подступ к броду, за бродом) всем боевым порядком и ждёт отстав |
+| 513 | `boss_wave_sync` | `true` | Свинобосс синхронно с дозами: вскрывает оборону — бьёт центральный чужой отряд (до BOSS_OPEN_MAX подряд), дозы |
+| 517 | `lair_sortie_march` | `true` | Поход пня к броду идёт привалом: тролли и гноллы сперва собираются у подступа к броду (LairDirector, числа HAL |
+| 519 | `ai_reissue_damp` | `true` | ТЗ 04.11.2026 («красный дёргает отряды каждую секунду»): план отряда ИИ той же роли переиздаётся, только если  |
+| 521 | `truce_strict` | `true` | ТЗ 04.11.2026: перемирие соблюдается строго — пока оно идёт, ИИ (красный, орда, дикие) не нападает на постройк |
+| 523 | `ai_order_time_budget` | `true` | Раздача приказов красного ИИ — бюджетом ВРЕМЕНИ на кадр (EnemyAI.ORDER_BUDGET_USEC), план отряда продолжается  |
+| 525 | `horde_defeat_notice` | `false` | ТЗ 31.10.2026: уведомления «Лагерь орды уничтожен» нет |
+| 527 | `wave_echelons` | `true` | ТЗ 03.11.2026 (шестое письмо): волна орды идёт ТРЕМЯ ЭШЕЛОНАМИ — на выходе с базы и за бродом три полосы попер |
+| 529 | `horde_pacing` | `true` | ТЗ 20.11.2026 (п. 1, «гоблины идут кучей»): ТЕМП ОРДЫ — рейды по часам только до 60:00 (после часа остаются во |
+| 531 | `horde_home_plain` | `true` | ТЗ 20.11.2026: дорога орды ДОМОЙ (площадка сбора после лечения у хижины, волна по сроку, отбой тревоги лагеря) |
+| 533 | `horde_front` | `true` | ТЗ 20.11.2026 (второе письмо, п. 1): ФРОНТ ОРДЫ — у чужих отрядов волна (штурм по часам и волна вожака) встаёт |
+| 535 | `horde_front_prio` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 4): фронт орды вводит порцию по 3 отряда (было 4), туши и тролли — первыми |
+| 539 | `horde_wedge` | `true` | ТЗ 16.12.2026 (второе письмо, п. 1): на волнах «Сложной» туши и тролли порции фронта идут в СТЫК чужих отрядов |
+| 543 | `ally_fist` | `true` | ТЗ 16.12.2026 (второе письмо, п. 2): союзник игрока — кулак крупнее и общий темп пачки на марше (RedHQ._fist_p |
+| 545 | `ally_pull_weak` | `true` | Отряд штаба союзника с ≤ 45 % состава (в бою — ≤ 30 %) уходит лечиться в крепость (RedHQ._pull_weak) |
+| 546 | `ally_surplus_army` | `true` |  |
+| 547 | `ally_market_hoard` | `12000.0` |  |
+| 548 | `troll_ford_cut` | `true` |  |
+| 550 | `lair_ford_custom` | `true` | Своя карта: пни шлют походы троллей и гноллов к сухой переправе на дороге к игроку |
+| 552 | `red_echelons` | `true` | Красная волна идёт тремя эшелонами тем же порядком, что орда (RedMarch, ТЗ 03.11.2026) |
+| 554 | `hq_groups` | `true` | ТЗ 12.11.2026, п. 1 (орда «комом»): штаб режет отряды с одной целью на группы по ArmyHQ.GROUP_MAX, у каждой св |
+| 556 | `red_scenario` | `"auto"` | Макро-сценарий красного (ТЗ 13.11.2026, scripts/ai/RedScenario.gd): "auto" — жребий по зерну в партии из меню  |
+| 558 | `ai_mission_sticky` | `true` | Красный ИИ не переиздаёт тот же план: идущий рейд/вылазка — только по новой жертве или сдвигу точки, «сдвиг то |
+| 560 | `ai_write_slots` | `false` | Места плана красного ИИ пишутся в разметку отряда (squad_set_formation): смыкание рядов и посты ИИ судят строй |
+| 562 | `goblin_spear_no_stop` | `true` | У гоблинов-копейщиков нет стоппера конницы (ТЗ 13.11.2026); false — держат лоб, как люди |
+| 564 | `horde_mend` | `true` | ТЗ 14.11.2026, п. 2: разбитый отряд орды (паника/уже отбегал) выходит из волны и бегом в отходе идёт к своей х |
+| 566 | `goblin_no_knockback` | `true` | ТЗ 20.11.2026 (третье письмо, п. 4): гоблины ударом не отбрасывают — ни взмах туши (BIG_KNOCKBACK), ни толчок  |
+| 568 | `horde_order_damp` | `true` | Орда не повторяет тот же приказ отряду чаще 3 с и не переиздаёт атаку бойцу, уже бьющему тот же чужой отряд (Т |
+| 570 | `goblin_ruin_scale` | `0.85` | ТЗ 14.11.2026 (второе письмо, п. 3): масштаб пепелища хижины орды (GoblinHut.ruin_scale) — 1.7 (ТЗ 13.11, ночь |
+| 572 | `goblin_ruin_sprite` | `true` | 01.12.2026: пепелище орды — свой спрайт Goblin_House_Destroyed (хижина, дом вождя, кузница); false — людское H |
+| 574 | `goblin_ruin_big_mult` | `1.2` | доп. множитель пепелища крупных построек орды (дом вождя ×2 коробки, кузница ×1.6) поверх goblin_ruin_scale |
+| 576 | `red_spread_targets` | `true` | ТЗ 14.11.2026 (п. 5, «ветрянка» красного): план ИИ раздаёт отряду атаку не на ОДНУ модель, а каждому — бойца т |
+| 578 | `red_retreat_turn` | `true` | ТЗ 14.11.2026 (третье письмо, узел 2, «красные гибнут поштучно на своей половине»): отходящий в замок отряд ИИ |
+| 580 | `ai_form_approach` | `true` | ТЗ 15.11.2026 (скриншот 00:21, «отряд копейщиков идёт кучей»): план красного ИИ с целью дальше AI_FORM_APPROAC |
+| 582 | `wave_calm_by_fight` | `true` | Масс-прогоны 15.11.2026: тишина волны орды (12 с → домой) не копится, пока хоть один её отряд в бою (GoblinAI. |
+| 584 | `ai_plan_lost_reissue` | `true` | Хвост шлюза 16.11.2026: план красного ИИ, не розданный очередью до следующего такта, возвращает отряду «приказ |
+| 586 | `red_plan_carry` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 3): нерозданный план красного не выбрасывается и не переиздаётся заново, а |
+| 588 | `red_stable_slots` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 3): места рубежа, волны и наступления красного раздаются отрядам по близос |
+| 590 | `red_front_block` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 3): волна, сбор и наступление красного встают БЛОКОМ — один якорь (привал  |
+| 592 | `red_target_prio` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 3): приоритеты целей красного по роду (ai_start_army_limit.RED_TARGET_PRIO |
+| 594 | `red_patrol_calm` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 3): патруль красного меняет точку дуги не чаще RED_PATROL_HOLD_SEC и тольк |
+| 596 | `red_pu_cells_fix` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 3): снимок армии игрока у красного ИИ (EnemyAI._pu_snap) хранит в ячейке 4 |
+| 598 | `red_regroup_calm` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 3): сбор красного после боя без качелей — отряды у своей точки роли не соб |
+| 600 | `red_line_steady` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 3): рубеж красного без перестановок — шаг рубежа с гистерезисом по числу о |
+| 602 | `red_line_calm` | `true` | ТЗ 21.11.2026 (дожим красного): стоящий у своей точки отряд рубежа не подталкивается повторно (одно дособирани |
+| 604 | `red_retal_stable` | `true` | ТЗ 21.11.2026 (разбор повторов, вариант 1): ответный удар раскладывает места внутри рода по близости к прежним |
+| 606 | `red_reissue_cooldown` | `true` | ТЗ 21.11.2026 (вариант 2): та же роль переиздаётся сдвигом точки не чаще RED_REISSUE_SAME_SEC от прошлого план |
+| 608 | `red_nudge_after_plan` | `true` | ТЗ 21.11.2026 (вариант 3): подталкивания нет раньше RED_NUDGE_AFTER_PLAN_SEC после свежего плана (EnemyAI._nud |
+| 610 | `red_no_army_swing` | `true` | ТЗ 21.11.2026 (вариант 4): режим армии после часа штурма — защёлка: в волну при army_ready, обратно на рубеж т |
+| 612 | `red_block_cav_side` | `true` | ТЗ 21.11.2026: конница в блоке красного держит свой фланг (сторона по прежнему месту, новая — на более коротко |
+| 614 | `red_hq_simple` | `true` | ТЗ 21.11.2026 (разгрузка CPU): простой штаб красного (scripts/ai/RedHQ.gd) — новобранцы ОДНИМ приказом встают  |
+| 616 | `horde_simple_steady` | `true` | ТЗ 22.11.2026 (партия .exe, п. A): волна простого штаба орды не бросает [A] — без ложного отхода (feint давал  |
+| 618 | `red_store_near` | `true` | ТЗ 22.11.2026 (п. C): красный ставит склад у СКОПЛЕНИЯ дальних делянок (не у медианы всех дальних — она ложила |
+| 620 | `red_am_fit` | `true` | ТЗ 22.11.2026 (п. B): точка [A] простого штаба красного (и орды) вписывается в карту и на проходимое ДО раздач |
+| 622 | `horde_calm` | `true` | ТЗ 21.11.2026 (разгрузка CPU): орда думает реже — такт вожака 1 → 2.5 с, снимок поля штаба 3 → 7.5 с, пересмот |
+| 624 | `horde_hq_simple` | `true` | ТЗ 21.11.2026 (четвёртое письмо, п. 1): простой штаб орды по образцу red_hq_simple — волна на месте получает О |
+| 626 | `red_heal_queue` | `true` | ТЗ 23.11.2026, тот же макет: очередь лечения и у красного ИИ (после паники, отход легенды, отход EnemyAI при п |
+| 628 | `red_hq_assist` | `true` | ТЗ 24.11.2026, п. 1 («жёлтые стоят растянутой линией и не реагируют на атаку в центр»): стоящий отряд простого |
+| 630 | `ai_res_keepout` | `true` | Рабочие красного не добывают и не ставят склад у крепости игрока (ТЗ 28.11.2026, п. 10) |
+| 632 | `red_fist` | `true` | Красный идёт коробкой (копья впереди, стрелки и мечи за ними) пачками по 4 и ставит вышки/барак у взятых точек |
+| 633 | `red_outposts` | `true` |  |
+| 635 | `ai_workers_no_fight` | `true` | ТЗ 25.11.2026, п. 10: рабочие стороны под ИИ в бой не ходят — ни артелью (GameManager.workers_rally), ни ответ |
+| 637 | `red_recovery` | `true` | Красный после разгрома: брошенные стройки получают рабочих, замок чинится, еда — рабочим, склад под 1-2 добытч |
+| 639 | `truce_horde_calm` | `true` | 01.12.2026 вечер: под перемирием орда (не тролли/гноллы) не начинает бой с игроком сама — ни подход/захват руд |
+| 641 | `truce_peace_floor` | `true` | ТЗ 16.12.2026, п. 3: мирная фаза орды не короче перемирия (на «Сложной» волна выходила на 586-й секунде при пе |
+| 643 | `ally_equal_start` | `true` | ТЗ 16.12.2026, п. 2: красный-союзник стартует как игрок — без готовой крепости, башен и лучников на крыше; кре |
+| 645 | `ai_surplus_towers` | `true` | ТЗ 16.12.2026, добавка B: излишки союзника (каждые 4000 меньшего из дерева/золота) поднимают его потолок башен |
+| 647 | `ally_eco_cap` | `true` | ТЗ 16.12.2026, добавка B: у союзника игрока окно «чистой экономики» сценария «Защита» не длиннее 300 с (было 9 |
+| 649 | `ai_idle_first` | `true` | ТЗ 16.12.2026, п. 8: простаивающие рабочие ИИ назначаются первыми и не меньше трёх за такт — бюджет такта съед |
+| 651 | `release_free_spot` | `true` | ТЗ 16.12.2026, п. 7: отряд из лазарета встаёт на свободное место у ворот/флажка (GameManager.free_squad_spot), |
+| 653 | `marker_lead` | `true` | ТЗ 16.12.2026, п. 5: значок состояния отряда упреждает ход (скорость × время пружины), у паникующих центр счит |
+| 655 | `horde_hard_ramp` | `true` | ТЗ 16.12.2026, п. 10: волны «Сложной» растут с 20-й минуты (×1.5 → ×2.2 к 25-й → ×3 к 30-й, пауза до ×0.5, ран |
+| 657 | `gnoll_warband` | `true` | ТЗ 16.12.2026, п. 11-12: гноллы после перемирия выходят стаями по 8 за зону пня — обходят с флангов дерущийся  |
+| 659 | `truce_tower_calm` | `true` | ТЗ 16.12.2026, п. 3-4: башни, крыши и баллисты под перемирием не открывают огонь по мирной орде (её не задевал |
+| 661 | `site_clears_ruin` | `true` | ТЗ 16.12.2026, п. 10: стройплощадка сносит руину под собой (кроме рудника и логова) — целый дом не рисуется по |
+| 665 | `horde_order_ms` | `3.0` | РЫВКИ ШТАБА ОРДЫ (ТЗ 08.12.2026 ночь). Бюджет времени раздачи приказов орды на кадр, мс (сверх счёта ORDER_BUD |
+
+### ЭКОНОМИКА ИИ У СВОЕЙ БАЗЫ (ТЗ 08.12.2026 ночь)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 669 | `ai_gather_safe` | `true` | Рабочий ИИ берёт жилу только в безопасной зоне: не дальше ai_gather_max_m от ближайшей своей крепости и без пе |
+| 670 | `ai_gather_max_m` | `120.0` |  |
+| 674 | `ai_market_balance` | `true` | Рынок ИИ выравнивает склад: избыток одного ресурса (сверх ai_market_surplus) меняется на тот, которого меньше  |
+| 675 | `ai_market_floor` | `2500.0` |  |
+| 676 | `ai_market_surplus` | `6000.0` |  |
+| 677 | `ai_market_lot` | `3000.0` |  |
+| 678 | `ai_market_hoard` | `40000.0` | запас выше этого ИИ переводит на рынке в самый бедный ресурс (0 — выкл.) |
+| 681 | `red_hq_slice` | `true` | Штаб красного/союзника: марши отрядов (сбор, отправка кулака, помощь соседу) исполняются по одному отряду за к |
+| 684 | `horde_dormant_slice` | `true` | Сон и побудка охраны рудников — очередью по horde_dormant_ms на кадр, а не отрядом целиком в такте вожака (900 |
+| 687 | `horde_spawn_now_n` | `1` | Сколько бойцов купленного отряда орды рождается сразу, в такте вожака (1-4); остальные — очередью спавна по ho |
+| 688 | `horde_dormant_ms` | `1.5` |  |
+| 691 | `horde_guard_orders_tick` | `4` | Приказов охране рудников за один такт вожака (раскладка фронта — скан и пары); остальным — следующим тактом; 0 |
+
+### ПЕРЕНЕСЕНО РЕВИЗИЕЙ РАЗДЕЛОВ 09.12.2026 (ручки по смыслу отсюда; значения не менялись)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 696 | `guard_sleep_gathered` | `true` | (было в разделе «ЯДРО И ФИЗИКА») Охрана крепости засыпает, только когда КАЖДЫЙ боец у своего места поста (HOME |
+| 699 | `wave_halt_sleep` | `true` | (было в разделе «ЯДРО И ФИЗИКА») ТЗ 31.10.2026: собравшийся на привале отряд спит до следующего этапа (удар бу |
+| 702 | `ai_settle_sleep` | `true` | (было в разделе «ЯДРО И ФИЗИКА») Красный ИИ у точки: подталкивание с остыванием 6→48 с и допуск места 0.7 м —  |
+| 705 | `guard_wake_strict` | `true` | (было в разделе «ЯДРО И ФИЗИКА») ТЗ 25.11.2026 (вечер), п. 5: под перемирием охрану рудника будит только чужой |
+| 708 | `wave_ford_cross` | `true` | (было в разделе «КАРТА И ПОЙМЫ») ТЗ 03.11.2026, п. 4: враг за рекой до перехода брода не разворачивает волну н |
+| 711 | `lair_ford_sorties` | `true` | (было в разделе «КАРТА И ПОЙМЫ») Правобережные пни шлют к броду 3 тролля и 3 отряда гноллов (раз в 7 / 10 мин) |
+| 714 | `gnoll_patrol_passable` | `true` | (было в разделе «КАРТА И ПОЙМЫ») Точка патруля гнолла выносится из непроходимой клетки (лес-стена, вода) через |
+| 717 | `castle_rebuild_safe` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») Перезакладка крепости ИИ не чаще CASTLE_REBUILD_COOLDOWN_SEC и без чужи |
+| 720 | `home_guard_buildings` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») Охрана базы красного просыпается от удара по любой постройке в HomeGuar |
+| 723 | `big_bld_damage` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») Туша бьёт постройку: удар × BIG_BUILDING_DMG_MULT (свип накрывает тольк |
+| 731 | `building_obstacles` | `false` | Фундаменты построек непроходимы (круги в ядре + ячейки сетки); гасит ОБЕ половины правила разом ⚠ Выключено по |
+| 733 | `forge_tip_v2` | `true` | Карточка узла кузницы по эталону владельца: название+иконка, цена, черта, эффект, статус снизу справа (без «Ти |
+| 735 | `bld_hp_mult` | `2.0` | Множитель запаса жизни готовых построек людей (игрок и красный; Building.hp_mult_for): 1.0 — прежняя игра, ори |
+| 737 | `tower_upg3` | `true` | Ступени башни до +3 растят и урон: укрепление — урон стрелков крыши, баллиста — урон болта и запас башни (Towe |
+| 739 | `forge_tower_tab` | `true` | Вкладка «Башни» в кузнице: кладка, болты, бойницы, авторемонт, ворот, дозорные, огненные стрелы, двойной заряд |
+| 741 | `roof_auto_seat` | `false` | Свободные лучники игрока сами садятся на крышу ближайшей своей башни/крепости в 28 м (TowerDirector) |
+| 743 | `tower_grow` | `false` | Башня растёт на рисунке с каждой ступенью укрепления (+6 %/ступень, ≤ ×1.2; фундамент тот же) |
+| 745 | `bld_work_icon` | `true` | Значок идущего исследования/улучшения над постройкой игрока: иконка в серой рамке, зелёная полоска готовности  |
+| 747 | `barracks_exit_fanfare` | `true` | Выход нового отряда игрока из бараков: клич и короткий подъём громкости марша этого отряда (AudioManager.squad |
+| 749 | `heal_wounded_only` | `true` | Кнопка «В замок» [F1]: полностью здоровые отряды остаются на месте, уходят только раненые или неполные (false  |
+| 751 | `tower_two_kinds` | `true` | Две башни в меню рабочего: «Башня лучников» (сразу с 10 лучниками на площадке) и «Башня с баллистой» (false —  |
+| 753 | `roof_upgrade` | `true` | ТЗ 07.12.2026 вечер, пп. 1/4/5/6: ручной посадки лучников на крышу нет; крепость и бараки получают кнопку улуч |
+| 755 | `tower_one_upgrade` | `true` | ТЗ 07.12.2026 вечер, п. 5: у башни одна кнопка улучшения (щит, 3 ступени) — ступень укрепления ведёт и ступень |
+| 757 | `roof_upgrade_ai` | `true` | ТЗ 07.12.2026 вечер, п. 12: ИИ сам покупает ступени обороны крепости/бараков и укрепление башен при запасе рес |
+| 759 | `bld_auto_repair` | `true` | ТЗ 07.12.2026 вечер, п. 10: медленный авторемонт ВСЕХ построек людей (без урона 8 с); темп растят узлы вкладки |
+| 761 | `tower_roof_lift` | `0.03` | ТЗ 07.12.2026 вечер, п. 5: лучники и баллиста на площадке башни подняты к центру настила — прибавка к доле выс |
+| 763 | `ballista_hd` | `true` | ТЗ 07.12.2026 вечер, п. 5: рисунок баллисты вдвое подробнее (96 px вместо 48) и крупнее на 12 %, толще плечи и |
+| 765 | `queue_big_cells` | `true` | ТЗ 07.12.2026 вечер, п. 8: очередь найма длиннее 10 заказов — девять ближайших крупными ячейками и ячейка «+N» |
+| 767 | `rally_block` | `true` | ТЗ 07.12.2026 вечер, п. 8: отряды, вышедшие из постройки на одну точку сбора, встают ровным блоком по 3 в ряд  |
+| 769 | `tower_kind_icons` | `true` | ТЗ 07.12.2026 вечер, п. 5: в меню рабочего у двух башен свои рисунки — башня с лучниками и башня с баллистой ( |
+| 771 | `spawn_slice` | `true` | Нанятый отряд выходит из постройки порциями по spawn_slice_n бойцов за кадр (false — весь одним кадром) |
+| 773 | `spawn_slice_n` | `10` | Порция рождения отряда из бараков, бойцов за кадр (порция 10 = кадр ~25 мс; 4 пробовали 20.11.2026 и вернули — |
+| 775 | `roof_sprite_cache` | `true` | Лучники на крыше: кадр листа режется один раз на папку, текстура общая (RoofGarrison; false — get_image листа  |
+| 777 | `save_jobs` | `true` | ТЗ 09.12.2026: сейв хранит очереди найма и кузницы, флажки сбора, идущие улучшения обороны/башен, фазы ИИ стор |
+| 779 | `mine_breakable` | `true` | Рудник ломается насовсем: 0 запаса, ни дохода, ни захвата — до ремонта рабочими (ТЗ 03.11.2026) |
+| 781 | `tower_strict_target` | `true` | Ручная цель гарнизона крыши держится, пока жива и в RoofGarrison.MANUAL_HOLD_K дальностей; вне — башня ждёт |
+| 783 | `roof_fast` | `true` | Такт крыши (RoofGarrison.tick): состав один раз на такт, места из кэша, точка бойца пишется только на смену (0 |
+| 785 | `tower_point_fire` | `true` | ПКМ по земле с выделенными башнями — огонь по ближайшему врагу у точки (TOWER_POINT_PICK_R), а не точка сбора |
+| 787 | `bld_double_click` | `true` | Двойной клик по казарме/стрелковой выделяет все свои постройки того же типа в кадре, как у башен (SelectionMan |
+| 789 | `bld_group_panel` | `true` | Несколько одинаковых производственных зданий в выделении — панель здания, заказ наименее загруженному, сумма з |
+| 791 | `worker_count_sync` | `true` | Рабочий укрытый в здании (garrisoned) или без управления не считается в полосе родов, карточках и пачке Tab —  |
+| 793 | `worker_tab_compact` | `true` | Рабочие, развёрнутые по Tab: постройки в два ряда вместо четырёх — панель без «пузатости» (HUD._sync_panel_gri |
+| 795 | `autosave_calm` | `true` | Автосохранение не снимает слепок в тяжёлом бою (EMA такта армии GameManager.phys_ema_ms > 9 мс): откладывает ш |
+| 797 | `forge_live_refresh` | `true` | Открытое окно кузницы перерисовывается по сигналу GameManager.research_finished: изученный узел зеленеет и сле |
+| 799 | `tower_one_garrison_btn` | `true` | У башни одна кнопка гарнизона («Выпустить»), кнопки одного размера (HUD.TOWER_BTN_SIZE) |
+
+### ТЗ 30.10.2026, интерфейс и карта
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 802 | `building_shadow` | `true` | Мягкая тень у основания построек |
+| 804 | `build_unlock` | `true` | Ступенчатая разблокировка построек рабочего: крепость → овцеферма/дом/склад → всё (ТЗ 05.11.2026) |
+| 806 | `pen_construct` | `true` | Овцеферма игрока строится рабочими (площадка), а не встаёт сразу |
+| 808 | `worker_panel_restyle` | `true` | Панель рабочего: портрет ячейкой в правом верхнем углу сетки (общий фон), «В замок» в стиле колокола |
+| 810 | `mixed_worker_group` | `true` | Рабочие в смешанном выделении — своя группа в полосе родов |
+| 812 | `eco_carry` | `true` | Улучшения склада (ТЗ 04.11.2026) — +доля ГРУЗА ходки (Worker.carry_capacity), а не темпа цикла; false — прежни |
+| 814 | `eco_deposit` | `true` | Склад/загон — множитель ЭФФЕКТИВНОСТИ РАБОЧЕГО ПРИ СДАЧЕ (ТЗ 05.11.2026, п. 2; Worker.eco_deposit_mult): груз  |
+| 816 | `forge_research_speed` | `true` | Узлы «темп исследований» (bonus_research_pct) ускоряют таймер Кузницы на всех вкладках (Smithy.research_speed_ |
+| 818 | `forge_endgame_sink` | `true` | Сток эндгейма кузницы (ТЗ 28.10.2026, п. 2): ряды 3-5 дороже в forge_config.ROW_SINK_MULT раз по весам SINK_RE |
+| 820 | `pen_hover` | `true` | ТЗ 31.10.2026: овцеферма — клик по своей овце открывает её ферму, без выделения наведение на построенную ферму |
+| 822 | `mine_confirm` | `true` | ТЗ 31.10.2026: рабочие по своему золотому руднику — курсор кирка, рудник мигает (flash_accept), реплика «Go/Co |
+| 824 | `heal_wait_fight` | `true` | Письмо 12.11.2026, 14:40 («мечники-статисты»): отряд в очереди лечения у полного замка, которого бьют или кото |
+| 826 | `pen_edge_pick` | `true` | Ферма светится под курсором — значит, приказ и нож действуют (кромка рисунка) |
+| 828 | `build_click_ack` | `true` | Письмо 12.11.2026: рабочим на стройку/ремонт — щелчок на каждый приказ и «Come on!» у каждого третьего; недост |
+| 830 | `castle_click_queue` | `true` | ТЗ 12.11.2026, п. 3 (клик «в замок»): ПКМ по своему бойцу на рисунке крепости отдаётся крепости за ним; полная |
+| 832 | `tower_stats_line` | `true` | ТЗ 14.11.2026 (п. 3): статы башни третьей строкой шапки панели (HUD._tower_stats_line) — укрепление, арбалет,  |
+| 834 | `forge_links_all` | `true` | ТЗ 14.11.2026 (п. 4): во всех ветках кузницы ряды 2-5 колонок A-B-C связаны горизонтальными и диагональными ст |
+| 836 | `pen_click_ack` | `true` | ТЗ 14.11.2026 (п. 8): овцеферма ловит ЛКМ и наведение и по земле внутри ограды (между овцами, по туше), а ПКМ  |
+| 838 | `barracks_panel_v2` | `true` | ТЗ 14.11.2026 (п. 12): панель бараков — плитка темпа найма во всю ширину иконки, кнопки «Выгрузить» (стрелы) н |
+| 840 | `castle_drop_from_tab` | `true` | ТЗ 18.11.2026: при открытой панели Tab отряды, отправленные «В замок», сразу выпадают из списка и выделения (H |
+| 843 | `worker_tab_pack` | `false` | Tab на выделении из одних рабочих раскладывает их карточками; рабочий с приказом выпадает из пачки (HUD.wpack_ |
+| 845 | `worker_panel_align` | `true` | Панель рабочих вровень с окошком строя над картой (HUD._sync_panel_height, ТЗ 19.11.2026) |
+| 847 | `worker_panel_compact` | `true` | ТЗ 03.12.2026 (п. 3): плашка рабочего по содержимому — без добора высоты до окошка строя (worker_panel_align), |
+| 850 | `start_workers_15` | `true` | 01.12 ночь: новая партия — 15 стартовых рабочих (unit_stats_config.PLAYER_START_WORKERS), потолок рабочих без  |
+| 852 | `pen_hover_ring` | `false` | ТЗ 18.11.2026 (шестое письмо): белый овал-обводка овцефермы под курсором (Main._pen_ring) — СНЯТ; ферма светле |
+| 854 | `pen_worker_split` | `true` | ТЗ 18.11.2026: рабочий внутри своей овцефермы берётся кликом только ПО ФИГУРЕ (SelectionManager._cursor_on_bod |
+| 856 | `worker_voice_often` | `true` | ТЗ 18.11.2026: «Come on!» рабочих чаще — на каждый приказ стройки/фермы (был каждый третий) и на каждый второй |
+| 858 | `build_cap_dim` | `true` | ТЗ 18.11.2026 (седьмое письмо): кнопка постройки, упёршейся в лимит (овцеферма 3 из 3, кузница одна, крепости) |
+| 860 | `build_cap_green` | `true` | Кнопка у лимита — зелёная с подмесом серого без знака запрета, подсказки «только одну/три» и «Лимит постройки» |
+| 862 | `build_cap_lock` | `true` | РАЗВОРОТ 19.11.2026 (позднее письмо): у лимита кнопка серая с замочком, как закрытая ступенью (HUD._set_build_ |
+| 864 | `build_cap_silent` | `true` | Без надписи над полем при попытке построить сверх лимита (GameManager._cap_notice) |
+| 866 | `forge_swap_store` | `false` | Кузница и склад поменяны местами в меню рабочего (ТЗ 19.11.2026, п. 1) — РАЗВОРОТ позднего письма: false, на п |
+| 868 | `tower_cards_clean` | `true` | Карточки башни, баллисты и склада без «Работы N с», «Пример», «Линия N клеток» и дублей прочности (ТЗ 19.11.20 |
+| 870 | `pumpkin_fields_wide` | `true` | ТЗ 20.11.2026 (третье письмо, п. 5): три тыквенных поля лагеря орды разнесены шире (Main.CAMP_PUMPKIN_FIELDS_W |
+| 872 | `pumpkin_field_one` | `true` | ТЗ 25.11.2026, п. 1: три тыквенных поля слиты в одно большое левее золотого рудника орды (Main.CAMP_PUMPKIN_ON |
+| 874 | `garrison_heal_card` | `true` | ТЗ 20.11.2026 (третье письмо, п. 2): карточка слота гарнизона — название отряда, иконка, состав и шкала лечени |
+| 876 | `repair_all` | `true` | Рабочие по приказу «чинить» после этого здания сами чинят все повреждённые свои постройки по очереди, ближайше |
+| 878 | `ballista_hide_garrison` | `true` | Значок заказа баллисты на башне прячется, пока в башне гарнизон лучников (ТЗ 19.11.2026) |
+| 880 | `worker_lite` | `true` | Рабочий несёт груз дёшево: склад и ворота — на ходку (освежение раз в 1 с), шаг — пакетом ядра, а не поштучным |
+| 882 | `heal_wait_form` | `true` | ТЗ 14.11.2026 (п. 5): очередь у полного замка встаёт строем — прямоугольник лицом от замка, ряды по удалению,  |
+| 884 | `shelter_slice` | `true` | Партия .exe 01.12.2026: колокол «рабочие в замок» раздаёт приказ порциями по 3 за кадр (false — всем в кадре к |
+| 886 | `spawn_slice_shared` | `true` | Партия .exe 01.12.2026: порция рождения spawn_slice_n — ОДНА НА КАДР на все постройки (false — у каждой постро |
+| 888 | `ballista_whoosh` | `true` | 01.12.2026: выстрел баллисты башни — два свиста (ballista_shot_01/02.mp3) вразнобой; false — прежний синтез |
+| 890 | `ruin_rebuild_queue` | `true` | ТЗ 15.11.2026 (п. 5, очередь отстройки руин): ПКМ рабочими по своей руине при уже идущей отстройке другой руин |
+| 892 | `tower_panel_compact` | `true` | ТЗ 15.11.2026 (п. 3, башни): нижняя панель башни — только HP и кнопки улучшений; обзор, гарнизон, укрепление,  |
+| 894 | `tower_aim_cursor` | `true` | ТЗ 15.11.2026 (п. 4): выбрана своя башня — курсор-стрела сразу и всюду, оперение зелёное/красное по досягаемос |
+| 896 | `save_fast_units` | `true` | Хвост шлюза 16.11.2026: слепок бойцов автосейва пишется по индексу в заранее размеренные колонки, координаты т |
+| 898 | `forge_links_trim` | `false` | ТЗ 21.11.2026 (письмо UI, п. 1): во всех древах кузницы нет диагональных стрелок, в двух нижних рядах нет гори |
+| 900 | `forge_links_marked` | `true` | ТЗ 24.11.2026 (скриншоты 142415 / 233058): связи кузницы строго по зелёным меткам владельца — ↔ A-B и B-C в ря |
+| 902 | `forge_arrow_heads` | `true` | ТЗ 23.11.2026 (кузница, скриншот с зелёными пометками): каждая связь древа — стрелка с наконечником в обводке, |
+| 904 | `forge_tech_lock` | `true` | ТЗ 21.11.2026 (п. 1): вкладки кузницы двуручника, всадника и катапульты закрыты замком, пока не изучено улучше |
+| 906 | `mine_capture_no_hit` | `true` | ТЗ 21.11.2026 (п. 7): рудник берут ЗАХВАТОМ, а не ударами — авто-агро и цепочка замка на постройке не берут ру |
+| 908 | `garrison_heal_cap` | `true` | ТЗ 21.11.2026 (п. 8): лечение в гарнизоне не дольше 90 с у пехоты и 120 с у конницы — темп лечения и пополнени |
+| 910 | `ore_oval_rot` | `true` | ТЗ 21.11.2026 (п. 4): подсветка кучи руды — овал по повёрнутой раскладке (ось кучи, а не габарит по осям мира, |
+| 912 | `worker_ribbon_click` | `true` | ТЗ 21.11.2026 (третье письмо, п. 2): Tab на рабочих полосы родов только ставит курсор (панель построек), лента |
+| 914 | `forge_lock_all` | `true` | ТЗ 22.11.2026, п. Б7: древа всадника и катапульты в кузнице под замком, пока не изучено улучшение замка, откры |
+| 916 | `build_no_overlap` | `true` | ТЗ 23.11.2026, п. 2а: постройки не налезают друг на друга — основание с зазором (build_gap_m) и рисунок на экр |
+| 917 | `build_screen_overlap` | `true` |  |
+| 918 | `build_gap_m` | `0.5` |  |
+| 920 | `build_ray_terrain` | `true` | ТЗ 23.11.2026, п. 2б: точка постройки — пересечение луча курсора с РЕЛЬЕФОМ, а не с плоскостью y = 0 (здание в |
+| 922 | `castle_trip_keep` | `true` | ТЗ 22.11.2026 (день), п. 3: отряды, идущие в крепость (поход/очередь лечения), в смешанном выделении не берут  |
+| 924 | `form_panel_hide_workers` | `true` | ТЗ 22.11.2026, п. Б7: при выделении одних рабочих окошко строя [1]/[2]/[3] над мини-картой прячется |
+| 926 | `worker_slot_near` | `true` | ТЗ 22.11.2026, п. Б3: рабочий после сдачи груза берёт у кучи ближайшее свободное место (а не прежнее с дальней |
+| 928 | `worker_pile_stop` | `true` | ТЗ 22.11.2026, п. Б3: рабочий, зажатый внутри контура кучи по дороге к месту на кольце, через 0.5 с начинает р |
+| 930 | `castle_slots_2_8` | `true` | ТЗ 23.11.2026, макет «Гарнизон / Лечение» (docs/castle_slots_mockup_2026-11-23): у главной крепости (building_ |
+| 932 | `build_dense` | `true` | ТЗ 24.11.2026, п. 3 (застройка): плотно — крыша переднего дома может лечь на нижние 45 % заднего, зазор основа |
+| 934 | `build_cursor_centre` | `true` | ТЗ 24.11.2026, п. 3 («постройка выше клика»): курсор приходится на середину рисунка постройки, а не на середин |
+| 936 | `build_click_foundation` | `true` | ТЗ 26.11.2026 (застройка), п. 1: под курсором — середина ФУНДАМЕНТА (круги block_circles: рабочие, ворота, нав |
+| 938 | `build_ground_check` | `true` | ТЗ 09.12.2026, п. 8: фундамент не на воде/скале и в той же компоненте связности, что свои рабочие (Main.build_ |
+| 940 | `mine_worker_claim` | `true` | ТЗ 09.12.2026, п. 3: рабочие по ничейному руднику — палец, ПКМ ведёт внутрь, первый вошедший занимает рудник ( |
+| 942 | `ally_mine_respect` | `true` | ТЗ 16.12.2026, п. 8: союзник не захватывает рудник, в котором сидят рабочие хозяина (Mine._tick_capture) |
+| 944 | `ally_keep_raze` | `true` | ТЗ 09.12.2026, п. 6: крепость ИИ-союзника игрока орда бьёт и сносит, как крепость игрока (GameManager.goblin_m |
+| 946 | `roof_shoot_anim` | `true` | ТЗ 09.12.2026, п. 6: часовой на крыше листает ленту Archer_Shoot на каждом своём выстреле (RoofGarrison._shoot |
+| 948 | `ally_no_head_start` | `true` | ТЗ 09.12.2026, п. 4: красный-союзник игрока стартует без форы — без спящей охраны крепости и стартовых отрядов |
+| 950 | `ai_worker_spread` | `true` | ТЗ 09.12.2026, п. 7: рабочие ИИ не толпятся — потолок на дерево 3 / руду 5, лишние на соседний свободный узел, |
+| 952 | `red_muster_block` | `true` | ТЗ 09.12.2026, п. 7: сбор красного у базы блоком по 3 отряда в ряд (вместо линии по 5) и не ближе 40 м к чужим |
+| 954 | `build_loop_giveup` | `true` | ТЗ 09.12.2026, п. 9: рабочий, три окна nav_loop подряд крутящийся у недостижимой стройки, бросает её (Unit._na |
+| 956 | `site_foot_match` | `true` | ТЗ 26.11.2026, п. 1: рисунок недостроя стоит подошвой на линии земли готового здания (фантом → стройка → здани |
+| 958 | `site_centre_flat` | `true` | Недострой постройки без своего рисунка (овцеферма) — серединой лесов на центр площадки (ТЗ 28.11.2026) |
+| 960 | `site_clear_veg` | `true` | Стройка убирает кусты и деревья под своим фундаментом (ТЗ 28.11.2026, п. 7) |
+| 962 | `build_stand_close` | `true` | ТЗ 26.11.2026, п. 2: точка Y-сортировки рисунка постройки — земля под низом рисунка, а не под кромкой квада (н |
+| 964 | `build_edge_footprint` | `true` | ТЗ 26.11.2026, п. 3: предел постройки у края — фундамент (коробка размещения) целиком в поле ходьбы (MAP_HALF  |
+| 966 | `worker_resume_after_fight` | `true` | ТЗ 24.11.2026, п. 3: рабочий, бросивший работу ради самообороны/артели (не приказ игрока), по концу боя (без д |
+| 968 | `ore_ring_round` | `true` | ТЗ 25.11.2026, п. 7: обводка кучи руды/камня под курсором — круг на земле (на экране овал в перспективе), а не |
+| 970 | `bld_finger_all` | `true` | ТЗ 24.11.2026, п. 7: над любым зданием без выделения — палец и мягкая подсветка (SelectionManager.hover_buildi |
+| 972 | `build_menu_order` | `true` | ТЗ 25.11.2026 (вечер), п. 6: меню постройки рабочего — 11 кнопок в порядке HUD.BUILD_MENU_ORDER |
+| 974 | `build_all_sites` | `true` | ТЗ 25.11.2026 (вечер), п. 3: рабочий игрока, достроив площадку при пустой очереди Shift, идёт к ближайшему нед |
+| 976 | `barracks_gar_like_tower` | `true` | Секция «Гарнизон» бараков — как у башни: крупный слот 44 px и подпись 14 pt (была мини-слотом) |
+| 978 | `gar_post_left` | `true` | Секция «Гарнизон» башни и бараков — сразу за портретом (ТЗ 28.11.2026, п. 5) |
+| 980 | `rally_attack_move` | `true` | Отряд из бараков/замка идёт к точке сбора режимом [A] (бьёт встреченных по пути, потом идёт дальше) |
+| 982 | `res_bar_yellow_blue` | `true` | ТЗ 25.11.2026 (вечер), п. 8: карточка ресурса — шкала жёлтая (остаток) + синяя (выработано), строка «Осталось: |
+| 984 | `res_card_big_icon` | `true` | 01.12: карточка «Золотая жила» — иконка крупных золотых камней (Gold Stone 6, обрезка по рисунку) |
+| 986 | `tower_panel_fixed` | `true` | 01.12: панель башни одного габарита (гарнизон — в пустом резерве очереди, место под обе кнопки, высота TOWER_P |
+| 989 | `tower_gar_compact` | `true` | 01.12 ночь: секция «Гарнизон» башни компактная — тёмный фон, тонкая фиолетовая рамка, подпись 9 px, высота вро |
+| 991 | `gar_section_posts` | `true` | ТЗ 25.11.2026 (вечер), п. 9: у башни и бараков игрока — секция «Гарнизон» как у крепости (места видны и пустые |
+| 993 | `mine_guard_arc` | `true` | ТЗ 25.11.2026 (вечер), п. 5: охрана рудников сторон — дугой на «1-2 часа» дальше от рудника (Main._spawn_mine_ |
+| 995 | `tab_single_build` | `true` | ТЗ 30.11.2026: Tab по родам собирает панель ОДИН раз (HUD._expand_type_from_parent) — раньше show_selection ст |
+| 1001 | `upg_done_snd` | `true` | Оповещение о готовом исследовании/улучшении: звук по роду постройки + голос (scripts/fx/UpgradeNotify.gd; fals |
+| 1003 | `tool_cursors` | `true` | Курсоры рабочего — инструменты из assets/environment/resources/Tools (киянка, топор, нож, кирка) |
+| 1005 | `am_click_target` | `true` | ПКМ по врагу во взведённом [A] — прицельная атака этой цели (снимает Attack-Move) |
+| 1007 | `ui_finger_cursor` | `true` | Курсор над интерфейсом — палец, боевой вид только над полем (Main._update_hover_cursor) |
+| 1009 | `hud_live_counts` | `true` | Численность выделения тикает вживую по сигналу GameManager.squad_members_changed: бейдж портрета, карточки отр |
+| 1011 | `am_ranged_cursor` | `true` | Курсор режима [A]: стрела, когда выделены одни стрелки (SelectionManager._apply_attack_cursor); false — всегда |
+| 1013 | `banner_click` | `true` | ТЗ 31.10.2026: клик по знамени над отрядом выбирает отряд (SelectionManager._banner_squad_at) — свой выделяетс |
+| 1015 | `banner_click_cloth` | `true` | Клик по знамени ловит только полотнище (по непрозрачным точкам холста), а не верхние 60 % квада во всю ширину |
+| 1017 | `ui_tex_keep` | `true` | Картинки панели (значки приёмов, иконки построек, портреты) держатся в памяти: без этого каждое выделение чита |
+| 1019 | `clash_audio_boost` | `true` | Столкновение рывком на 1.5 с ускоряет звуки боя (pitch) |
+| 1021 | `cleaver_cursor` | `false` | Письмо 12.11.2026: курсор-тесак мясника у рабочего над овцой/фермой/тушей и подсветка загона с овцами под рабо |
+| 1023 | `knight_roar` | `true` | Письмо 12.11.2026: рык angry1-4 у рыцарей на «Яростной атаке» и у двуручников на ярости (разворот запрета 24.1 |
+| 1025 | `squad_march_voice` | `true` | Письмо 12.11.2026: приказ марша 1-4 отрядам снова звучит «Go, go, go!»/«Come on!» (окно 9 с); false — голос то |
+| 1027 | `melee_angry_voice` | `true` | ТЗ 13.11.2026, п. 1: редкий рык angry1 в рукопашной у копейщиков, мечников и двуручников людей (Unit._melee_an |
+| 1029 | `speech_voice` | `true` | ТЗ 13.11.2026, п. 2: речь из medievalspeech — «Attack!» у мечников/двуручников людей в миг столкновения (_swee |
+| 1031 | `roar_knights_only` | `true` | Письмо 15.11.2026, п. 1: рычание angry1-4 (рык схватки, пуш, рык ярости) — только у рыцарей и двуручников (Aud |
+| 1033 | `roar_rare` | `true` | Письмо 15.11.2026, п. 1: рычание в 2-3 раза реже — окно отряда открывается как прежде, жребий умножен на Audio |
+| 1035 | `speech_attack_order` | `true` | Письмо 15.11.2026, п. 2: «Attack!» — только на приказ атаки игрока (ПКМ по врагу) отрядом рыцарей/двуручников  |
+| 1037 | `cav_gallop_audio` | `2` | Галоп конницы (ТЗ 13.11.2026, AudioManager._sweep_gallop): 2 — табун тремя слоями (фаза на треть, питч 1.00/0. |
+| 1039 | `gallop_fix` | `true` | Починка галопа (27.11.2026): гистерезис GALLOP_HOLD_SEC, ход по факту, отход приказом и отбившийся дальше GALL |
+| 1041 | `gallop_handover` | `true` | Галоп (01.12.2026): голос рода переходит к соседнему отряду с места (фаза лупа и громкость те же) вместо затух |
+| 1043 | `tutorial_tips_node` | `true` | ТЗ 14.11.2026 (п. 10): узел подсказок новичку в HUD (scripts/ui/TutorialTips.gd; с 18.11.2026 — ровно три: Tab |
+| 1045 | `tab_button` | `true` | Тёмно-коричневая кнопка «Tab» над портретом при выделении больше одного (HUD._tab_btn) |
+| 1047 | `tab_glow_once` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 2): кнопка «Tab» мигает жёлтым только до первого Tab в партии (HUD._tab_us |
+| 1049 | `tab_cycle_close` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 2): Tab по родам смешанного выделения после последнего рода сворачивает ве |
+| 1051 | `form_hint_auto_off` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 1): жёлтая подсказка позиций без зажатой ПКМ (клик по плитке [1]/[2]/[3],  |
+| 1053 | `tip_backspace` | `false` | Табличка-подсказка «Backspace — Остановка» (TutorialTips) — снята по письму 19.11.2026 |
+| 1055 | `tip_front` | `false` | Окно «Для развёртывания войск нажмите [1] и [2]» по центру экрана (TutorialTips "front") — снято по письму 20. |
+| 1057 | `tip_tab` | `false` | Окно «Панель юнитов — нажмите Tab» (TutorialTips "tab") — снято по письму 20.11.2026 |
+| 1059 | `squad_card_tip_off` | `true` | Подсказка «Отряд … — N бойцов. Клик — выделить только этот отряд» у карточек отрядов — снята (20.11.2026) |
+| 1062 | `squad_card_stats_tip` | `true` | 01.12 ночь: наведение на карточку отряда в нижней панели — карточка его характеристик со значками (здоровье/ат |
+| 1064 | `squad_panel_tight` | `true` | Панель отряда — ряд приёмов по фактическому числу кнопок, а не резерв на BTN_COLS (20.11.2026) |
+| 1066 | `squad_panel_uniform` | `true` | Несколько отрядов одного рода — панель того же габарита, что у одного: заголовок рода и шкала опыта (20.11.202 |
+| 1068 | `charge_cd_icon` | `true` | Cavalry: charge cooldown tile in the squad panel (HUD._maybe_add_charge_cd, CooldownRadial mode "charge"), 20. |
+| 1070 | `relic_hover_wide` | `true` | Выдача знамени: отряд под курсором — и по своему бойцу рядом с курсором, и по стоящему знамени (подсветка и ПК |
+| 1072 | `click_feedback_defer` | `true` | Партия .exe 30.11.2026: обратная связь клика [A] (контуры разметки, места, значок над отрядами) рисуется в сле |
+| 1074 | `click_sel_memo` | `true` | Партия .exe 30.11.2026: список отрядов выделения считается раз на кадр и версию выделения (SelectionManager.se |
+| 1076 | `gallop_loud` | `true` | 01.12.2026 вечер: скачка конницы громче на AudioManager.GALLOP_LOUD_DB (6 дБ) — «в игре почти не слышно» |
+| 1078 | `tab_keep_cursor` | `true` | ТЗ 21.11.2026 (третье письмо, п. 2): курсор полосы родов не теряется при пересчёте выделения — подвыбор того ж |
+| 1080 | `card_icon_auto` | `true` | ТЗ 21.11.2026 (третье письмо, п. 4): карточка-подсказка кнопки без своей иконки берёт иконку самой кнопки (раб |
+| 1082 | `card_no_example` | `true` | ТЗ 21.11.2026 вечер: строка «Пример: было → станет» снята из всех карточек |
+| 1084 | `click_target_all` | `true` | ТЗ 22.11.2026 (день), п. 3: клик игрока по чужому бойцу — все выбранные отряды на ЕГО отряд, без раскладки по  |
+| 1086 | `cav_fist_click` | `true` | ТЗ 22.11.2026, п. Б4: клик несколькими отрядами конницы по чужому отряду — все бьют его («кулак»), без расклад |
+| 1088 | `slot_fig_same_scale` | `true` | ТЗ 25.11.2026, п. 9: фигуры в слотах панели — в одном масштабе, ориентир копейщик (HUD.unit_slot_figure дополн |
+| 1090 | `slot_fig_crop` | `true` | ТЗ 26.11.2026, п. 2: ориентир масштаба слота — мечник, копьё копейщика обрезается сверху (фигуры крупнее) |
+| 1092 | `form_hint_inplace` | `true` | ТЗ 25.11.2026, п. 5: жёлтая подсказка строя вне растяга ПКМ (клавиша/кнопка [1]/[2]/[3]) — по линии на месте и |
+| 1094 | `recon_card_full` | `true` | ТЗ 24.11.2026, п. 7: карточка разведки чужого отряда — флажок ранга с опытом, значок приёма, значки статов в т |
+| 1096 | `slot_fig_fit_height` | `true` | Фигуры в слотах родов — один масштаб по росту (широкий силуэт режется по краям, а не ужимается); число отрядов |
+| 1098 | `sound_pack_1127` | `true` | Звуковой пакет 27.11.2026: удар щитов (строй под ударом и замес), обрушение постройки, «Huh?» на недостижимый  |
+| 1100 | `shield_hit_snd` | `false` | Удар по щиту/доспеху (из пакета 27.11) — ВЫКЛ 29.11.2026 по заказу владельца: однообразно, «барабан». Вернуть  |
+| 1102 | `horn_sparse` | `true` | ТЗ 25.11.2026 (вечер), п. 7: горн орды на атаку — только крупная группа (≥ 5 отрядов за 8 с) или бой после пер |
+| 1104 | `lmb_pick_strict` | `true` | ТЗ 25.11.2026 (вечер), п. 2: ЛКМ мимо круга клика бойца (промах > SelectionManager.LMB_MISS_MAX) — клик по зем |
+| 1106 | `lmb_pick_figure` | `true` | ЛКМ: рамку фигуры проходят ВСЕ кандидаты клика, а не один победитель (в строю побеждал сосед сбоку и клик по б |
+| 1108 | `box_select_figure` | `true` | Рамка выделения: ловит фигуру бойца (ступни → грудь), а не точку ступней; крошечная пустая рамка = клик; отпус |
+| 1110 | `box_select_body` | `true` | ТЗ 01.12.2026 (вечер): рамка и ЛКМ сверяют НАРИСОВАННУЮ фигуру (draw_position, плюс логическая точка) её габар |
+| 1112 | `hud_sel_memo` | `true` | ТЗ 30.11.2026: HUD помнит список отрядов выделения и группы по родам на кадр (HUD._selected_squad_ids/_selecti |
+| 1117 | `battle_setup` | `true` | ПОДМЕНЮ «СРАЖЕНИЕ» (ТЗ 08.12.2026 вечер): кнопка «Сражение» открывает настройку матча — карта списком (случайн |
+
+### ПЕРЕНЕСЕНО РЕВИЗИЕЙ РАЗДЕЛОВ 09.12.2026 (ручки по смыслу отсюда; значения не менялись)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1122 | `worker_grid_panel` | `true` | (было в разделе «ЯДРО И ФИЗИКА») Панель рабочего сеткой в три колонки, без подписи |
+| 1125 | `red_defeat_modal` | `true` | (было в разделе «ИИ И ОРДА») Окно «Красный игрок разбит» с «Продолжить», пока орда жива (ТЗ 30.10.2026) |
+| 1128 | `truce_war_confirm` | `true` | (было в разделе «ИИ И ОРДА») ТЗ 25.11.2026 (вечер), п. 5: приказ атаки по орде под перемирием — окно «Нарушени |
+| 1131 | `flash_after_queue` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») ТЗ 21.11.2026 (третье письмо, п. 5): жёлтые места приказа рисуются посл |
+
+### ОТРИСОВКА: LOD И ОБЩИЙ MultiMesh
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1139 | `sprite_lod` | `true` | Направленная поза и кадры анимации считаются только в lod_radius от фокуса камеры |
+| 1141 | `lod_radius` | `90.0` | Нижняя граница LOD-радиуса от фокуса камеры, м (реальный радиус растёт с зумом) |
+| 1143 | `mm_render_all` | `true` | Вся армия (и ближние) рисуется общим MultiMesh; false — режим замеров, бойцы у камеры узлами и сплющены |
+| 1145 | `sprite_node_quiet` | `true` | Аудит 08.12.2026: свой AnimatedSprite3D бойца не листает ленту с рождения (false — до первой регистрации в общ |
+| 1146 | `_vis_usec` | `0` |  |
+| 1147 | `_vis_frames` | `0` |  |
+
+### ТАКТ ПОЗЫ
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1150 | `anim_adaptive` | `true` | Такт полного пересчёта позы (Unit.ANIM_EVERY) растягивается с anim_every_base до anim_every_max кадров по числ |
+| 1151 | `anim_every_base` | `3` |  |
+| 1152 | `anim_every_max` | `5` |  |
+| 1154 | `anim_stretch_from` | `700` | С какого размера армии такт начинает растягиваться и где достигает предела |
+| 1155 | `anim_stretch_full` | `2000` |  |
+| 1157 | `vis_extra_from` | `2000` | С какого размера армии визуальный проход получает лишние шарды |
+| 1159 | `fog_slow_div` | `6` | Чужой под пеленой и не в бою тикает раз в N своих тактов с дельтой × N (ArmyCore.TickRows); 0 — выключено |
+| 1161 | `ring_skip_ranged` | `true` | Стрелковые отряды не участвуют в кольце осады: цель — ровно кликнутое здание |
+| 1164 | `bone_sheet_anim` | `true` | 01.12.2026: кость гнолла в полёте — весь лист Gnoll_Bone (4 кадра) листает шейдер слоя (кадр от TIME и номера  |
+| 1166 | `vis_quiet_rows` | `true` | Тихие строки: привязанная к отрисовке строка не входит в визуальный проход, пока ядро или боец её не разбудят  |
+| 1168 | `vis_quiet_sync` | `true` | GDScript-поле Unit._vis_quiet сбрасывается вместе с флагом ядра (иначе тишина утекала) |
+| 1170 | `vis_lod_quiet` | `true` | Боец вне LOD вправе быть тихим с отложенной позой; поза считается на входе в LOD (seen_now) |
+| 1172 | `vis_dir_flip_clear` | `true` | Копейщик с направленными листами снимает _flip_dirty в _update_sprite_flip (ворота тишины открыты) |
+| 1174 | `marker_smooth` | `true` | ТЗ 11.11.2026 (пятое письмо): значки над отрядами («!», «?», меч, щит, +XP) едут за отрядом пружиной без рывко |
+| 1176 | `fire_arrow_fx` | `true` | «Огненные стрелы» (tower_3a) на рисунке: стрелы крыш летят с огоньком отдельным слоем ядра (false — обычная ст |
+| 1178 | `banner_still_skip` | `true` | 07.12.2026 вечер: знамя стоящего на месте знаменосца не переставляется каждый кадр — проход знамён пропускает  |
+| 1180 | `aura_plus_hide` | `true` | ТЗ 07.12.2026 вечер, п. 11: летающие «+» убраны — зелёные у ауры штандарта и фиолетовые у клича Свинобосса (кр |
+
+### РЫВКИ КАДРА ПО СТОРОЖУ (партии .exe 22.11.2026)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1183 | `banner_outline_fast` | `true` | Обводка знамён маской и сдвигами blend_rect, бит в бит как прежняя (BannerArt._outline_fast; false — get_pixel |
+| 1185 | `banner_swallow` | `true` | Знамя отряда — узкий флаг с двумя языками и широкими галочками (набросок утверждён 27.11.2026; false — прежний |
+| 1187 | `banner_side_color` | `true` | Поле знамени — по ЦВЕТУ стороны из настроек (GameManager.color_of): синий / красный / жёлтый (на жёлтом старши |
+| 1189 | `corpse_cap` | `5000` | Потолок тел на поле (не выше CorpseRenderer.MAX_CORPSES); пресет «Высокий FPS (слабый ПК)» ставит 1500 |
+| 1191 | `vet_gold_glow` | `true` | Золотое свечение отряда при повышении ранга (ТЗ 16.11.2026) |
+| 1193 | `corpse_faction_tint` | `true` | Тела светлее и с подтоном своей стороны (CorpseRenderer._set_faction_tint); false — серо-бурый ковёр |
+| 1195 | `corpse_palette` | `0` | Палитра кучи тел (CorpseRenderer.CORPSE_PALETTES): 0 обычная, 1 мох (гибрид), 2 степь (итог); в партии — F7. У |
+| 1197 | `corpse_shadow` | `4` | Тень под кучей тел (CorpseRenderer.CORPSE_SHADOWS): 0 нет, 1 еле заметная, 2-4 промежуточные, 5-7 слабая…плотн |
+| 1199 | `corpse_shadow_red` | `0` | Тон тени под телами (CorpseRenderer.CORPSE_SHADOW_TONES): 0 чёрная … 5 алая, размер не меняет; в партии — F10 |
+| 1201 | `corpse_vivid` | `3` | Сочность кучи тел −2…3 (0 — как в палитре); в партии — F9 |
+| 1203 | `relic_merge_banner` | `true` | Подобранная реликвия сливается со знаменем отряда — один флагшток (GameManager.refresh_squad_banner) |
+| 1205 | `giant_ring` | `true` | Рукопашник у тролля/туши идёт к своему месту на кольце (Unit._ring_note), а не по прямой в спины своих |
+| 1207 | `guard_anim_now` | `true` | Лента щита мечника ставится/снимается в момент перехода логики щита (не ждёт отложенного пересчёта позы), прин |
+| 1209 | `aura_follow_draw` | `true` | Значки «+» и круг ауры каждый кадр идут за НАРИСОВАННОЙ точкой якоря (RelicManager._follow_aura_view); false — |
+| 1211 | `aura_ring_no_depth` | `true` | Круги ауры и башни без теста глубины — холм их не режет |
+| 1213 | `shadow_centre` | `true` | Тень строго под центром фигуры: у живых — эллипс по корпусу ленты (shadow_table), у тел — под центром рисунка  |
+| 1215 | `faction_banners` | `true` | ТЗ 31.10.2026 (знамёна по сторонам): знамя красного ИИ — красное поле с теми же лычками (BannerArt.side_of), з |
+| 1217 | `bob_fact` | `true` | ТЗ 23.11.2026 (бег на месте у рудника): покачивание шага (bob) по ФАКТУ смещения — то же окно хода, что лента  |
+| 1219 | `fog_off_reveal` | `true` | ТЗ 23.11.2026: выключение тумана (песочница, стенды) показывает спрятанные под пеленой постройки — иначе рудни |
+| 1221 | `stuck_mark_idle_clear` | `true` | Партия 12.11.2026: «?» над отрядом гаснет, когда весь отряд встал в покой (IDLE, никто не хочет идти) — не ран |
+| 1223 | `panic_marker_soft` | `true` | Письмо 12.11.2026 (вечер): паника — всегда белый «!», мягкое дыхание StateMarkers.PANIC_SOFT_SEC 2.4 с, яркост |
+| 1225 | `clash_fx` | `true` | ТЗ 13.11.2026, п. 8: столкновение «стенка на стенку» — сгусток пыли в зоне контакта (GroundFX.clash_burst из G |
+| 1227 | `big_corpse_dim` | `0.8` | ТЗ 14.11.2026, п. 6: множитель яркости туши тролля (CorpseRenderer.troll_modulate) — чтобы не загораживала пол |
+| 1229 | `marker_follow_draw` | `true` | Squad markers follow the mean DRAWN point of anchor soldiers in the same frame (FloatMarkers._follow_drawn), n |
+| 1231 | `marker_yellow_outline` | `true` | Squad markers in one style: bright yellow outline, transparent inside, dark rim, yellow spark (assets/ui/marke |
+| 1233 | `marker_pulse` | `true` | ТЗ 18.11.2026: белый «!» ошеломления и красный «?» над отрядом пульсируют постоянно (StateMarkers.MARK_PULSE_* |
+| 1235 | `marker_white_alert` | `true` | Значки над отрядами: без жёлтого «!» — паника белым мигающим, отход белым ровным; аккуратные листы вдвое меньш |
+| 1237 | `order_marks_adaptive` | `true` | Указатели приказов (кольца цели и точки хода) при большом выделении пересобираются реже: период 6 кадров + 1 н |
+| 1239 | `marker_swords_only` | `true` | ТЗ 21.11.2026 (третье письмо, п. 6): значок атаки у пехоты и конницы — простые скрещённые мечи (у стрелков — с |
+| 1241 | `panic_garland` | `true` | ТЗ 22.11.2026, п. Б2: паника — крупный скруглённый белый «!» со знамя, мигает гирляндой вместе с флагом отряда |
+| 1243 | `panic_garland_smooth` | `true` | ТЗ 22.11.2026 (день), п. 6: гирлянда без рывков — флаг плавно переливается цвет стороны → белый → цвет стороны |
+| 1245 | `white_mark_big` | `true` | ТЗ 23.11.2026, п. 1: белый «!» ошеломления (тролль, туши, натиск конницы) и мягкой паники — тот же крупный скр |
+| 1247 | `shock_mark_red` | `true` | ТЗ 25.11.2026, п. 3: знак ошеломления (сбитые встали) — КРАСНЫЙ «!»; паника, отход и очередь в лазарет — белые |
+| 1249 | `decal_one_call` | `true` | Кольцо выделения ставится и снимается одним переходом в ядро (ТЗ 28.11.2026: выделение всей армии — рывок 100+ |
+| 1251 | `stat_aura_seg` | `true` | ТЗ 24.11.2026, п. 7: итог статов своего/чужого отряда с аурами — штандарт, монах, клич Свинобосса бирюзовым от |
+| 1253 | `tree_pick_sprite` | `true` | ПКМ рабочим по любой части рисунка дерева, а не только по комлю (ТЗ 28.11.2026, п. 3) |
+
+### ПЕРЕНЕСЕНО РЕВИЗИЕЙ РАЗДЕЛОВ 09.12.2026 (ручки по смыслу отсюда; значения не менялись)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1258 | `stall_mark_queue` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») ТЗ 15.11.2026: красный «?» не зажигается у отряда, стоящего в очереди з |
+| 1261 | `blink_sync_queue` | `false` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») ТЗ 24.11.2026, п. 7: при blink_sync белый «!» очереди в лазарет (KIND_Q |
+| 1264 | `marker_tip_instant` | `true` | (было в разделе «ИНТЕРФЕЙС И ЗВУК») ТЗ 22.11.2026, п. Б2: подпись значка при наведении — сразу целиком («Паник |
+
+### ПОИСК ЦЕЛИ И СОСТОЯНИЕ ОТРЯДА
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1272 | `squad_target_cache` | `true` | Скан врага делает первый спросивший боец отряда, остальные берут кэш отряда на squad_target_ttl |
+| 1274 | `squad_combat_cache` | `true` | Ответ squad_in_combat кэшируется на физкадр (иначе квадрат по составу отряда); false — только для A/B |
+| 1276 | `squad_target_ttl` | `0.4` | Срок жизни общего результата поиска цели у отряда, с |
+| 1278 | `march_radar` | `true` | Трёхточечный радар отряда на марше: заслон щупают три точки фронта, личный blocker_reach молчит, пока пусто |
+| 1280 | `march_blocker_scan` | `true` | Таймерный скан заслона на марше (blocker_reach); false — измеритель потолка: только упор телом (`wall`) |
+| 1282 | `squad_radar` | `true` | Скан целей у стрелков — один на отряд, 2 Гц, с фазой прицеливания; false — личный опрос + кэш с TTL |
+| 1283 | `scan_calls` | `0` |  |
+| 1284 | `_class_frames` | `0` |  |
+| 1286 | `class_by_state` | `false` | Зонду: часы class_meter ведутся по паре «род:состояние» (false — только по роду) |
+| 1287 | `cmd_src` | `""` |  |
+| 1288 | `cmd_total` | `0` |  |
+| 1290 | `cmd_other_stacks` | `false` | Выборка стеков приказов без метки (зонд qa_order_spam) |
+| 1292 | `cmd_atk_probe` | `false` | Зонд потока приказов атаки (qa_m18_saves/Probe ord=1): каждый принятый приказ — по месту вызова, стороне, роду |
+| 1293 | `cmd_atk_calls` | `0` |  |
+| 1295 | `cmd_us` | `PackedInt64Array([0, 0, 0, 0])` | Часы зонда: мкс и вызовы по четырём местам [возобновление марша, раздача отряду, заслон на марше, подтяг в бою |
+| 1296 | `cmd_un` | `PackedInt64Array([0, 0, 0, 0])` |  |
+| 1297 | `cmd_atk` | `{…}` |  |
+| 1298 | `cmd_atk_chain` | `{…}` |  |
+| 1299 | `cmd_atk_unit` | `{…}` |  |
+| 1300 | `cmd_atk_gap` | `{…}` |  |
+| 1301 | `cmd_drop` | `{…}` |  |
+| 1346 | `_tick_usec` | `0` |  |
+| 1347 | `_tick_frames` | `0` |  |
+
+### ДВИЖЕНИЕ: МАТРИЦА, ПАКЕТНЫЙ ШАГ, ВИЗУАЛЬНЫЕ ШАРДЫ
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1350 | `squad_matrix` | `false` | Марш отряда одним якорем (боец = якорь + своё смещение); построено и ВЫКЛЮЧЕНО по замеру — условие «коридор чи |
+| 1352 | `squad_matrix_min` | `6` | Отряды меньше этого идут поштучно даже при включённой матрице |
+| 1354 | `melee_hit_delay` | `true` | Урон наносится на кадре касания ленты удара, а не на замахе |
+| 1356 | `arrow_body_hit` | `true` | Радиус касания стрелы растёт с личным радиусом тела цели (потолок ×2, ArmyCore.HitBodyMax); у людей 0.35 м |
+| 1358 | `lead_real_velocity` | `true` | Упреждение стрелка по фактической скорости цели (Unit.real_velocity), а не по намерению velocity |
+| 1360 | `giveup_memory` | `true` | Память недостижимой точки после сдачи вызволения (Unit.GIVEUP_MEMORY_MS) |
+| 1362 | `rear_press` | `true` | Тыловой напор: пехотинец ранга >= 2 в дерущемся отряде давит к свалке шагом ядра (RearPressPass), без GDScript |
+| 1364 | `gc_low_latency` | `true` | GCSettings.LatencyMode = SustainedLowLatency (gen2 только фоном); ставится раз в GameManager._ready |
+| 1366 | `drown_push` | `true` | Вытолкнутый ЧУЖИМ напором (Unit._apply_push) в глубокую воду тонет, а не стоит у кромки (ТЗ 10.11.2026) |
+| 1368 | `drown_crowd` | `true` | Прижатый СВОЕЙ толпой к кромке и давимый в воду DROWN_PRESS_SEC подряд тонет (ядро, BatchSeparation; ТЗ 10.11. |
+| 1370 | `phase_keep` | `true` | Сроки отрядных проходов — от прошлого срока + TTL, а не от now (после провала кадра не срабатывают одним кадро |
+| 1372 | `atk_half_contact` | `true` | Боец в контакте, но вне досягаемости (Unit.ATK_HALF_ZONE), получает GDScript-автомат через тик (7.5 Гц вместо  |
+| 1374 | `audit_pack` | `true` | Аудит по родам, пакет 1: редкие сканы у туши (BIG_ESCORT_BACKOFF), всадника (RIDER_SWAP_EVERY) и копейщика (PH |
+
+### ОТРЯДНЫЕ ТАКТЫ
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1377 | `squad_ttl_from` | `2500` | Сроки коридора и связки боя растягиваются от числа ХОДЯЩИХ бойцов; потолок двойной — тройной задерживал смыкан |
+| 1378 | `squad_ttl_max` | `2.0` | # во сколько раз максимум растягивать |
+| 1380 | `battle_lines` | `false` | Линия соприкосновения: тыл подпирает фронт дешёвым шагом без сканов; построено и ВЫКЛЮЧЕНО по замеру (доля дер |
+| 1382 | `visual_smoothing` | `true` | Нарисованная точка догоняет логическую (Unit._smoothed); false — рисовать по логике, рывками |
+| 1384 | `draw_catchup` | `false` | Догон картинки отдельным проходом каждый кадр (Unit.tick_draw); построено и ВЫКЛЮЧЕНО по замеру (+6 мс кадра з |
+| 1386 | `squad_melee` | `true` | Бухгалтерия боя на уровне отряда (с кем дерёмся, кто достаёт, подсказка цели); замок игрока выше подсказки |
+| 1388 | `cav_front_only` | `true` | Удар с разгона у конницы — только первой линией; счётчик Unit.cav_double_hits считает в любом положении |
+| 1390 | `cav_breakthrough` | `true` | Прорыв конницы после удара, пересканирование цели, поводки от рубежа разгона (ТЗ 11.11.2026) |
+| 1392 | `cav_lone_cap` | `true` | ТЗ 26.11.2026: одиночный всадник (меньше двух своих в 8 м) в прорыве — энергия ≤ 3 тел и ≤ 2 удара (Unit.LONE_ |
+| 1394 | `catapult_flip_only` | `true` | ТЗ 11.11.2026 (четвёртое письмо): катапульта не крутится в плоскости экрана — только зеркало влево/вправо, как |
+| 1398 | `catapult_stone_v2` | `true` | 01.12.2026: ядро катапульты по тегам Stone Projectile.aseprite (кадр 100 мс): полёт Stone_Spinning 10 к/с, взр |
+| 1400 | `cav_commander` | `true` | Отрядом конницы решает CavalryCommander (один скан на отряд); false — личная охота каждого всадника каждый кад |
+| 1402 | `army_hq` | `true` | Штаб армии: план волны орды в бою пишет scripts/ai/ArmyHQ.gd (кулак/нажим/башни/обход/заслон), GoblinAI._hq_ti |
+
+### ATTACK-MOVE И ПРИКАЗЫ
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1405 | `am_adaptive` | `true` | Скан командира [A] по расписанию состояния (бой ~0.9 с, марш ~1.75 с, покой ~3 с, ×0.8-1.2); false — каждые 0. |
+| 1407 | `stall_arrive` | `true` | Секунду не продвигается и ближе личного допуска (Unit._stall_arrive_r) к точке — прибыл, а не застрял |
+| 1409 | `retreat_squad_lock` | `true` | Приказ движения отряду в бою ставит выход из боя (Unit._disengaging) каждому бойцу до точки приказа |
+| 1411 | `hold_answer_outreach` | `true` | В стойке «держать» боец отвечает оружию длиннее своего шагом навстречу не дальше Unit.HOLD_OUTREACH_STEP |
+| 1413 | `formation_balanced` | `true` | Несколько отрядов на линии протяжки стоят одной глубины, малый тыл — 2-3 шеренги по середине |
+| 1415 | `garrison_trip_lock` | `true` | Замок продлевает отход отряду в своей очереди (Castle._incoming) всю дорогу; приказ игрока снимает всегда |
+| 1417 | `close_ranks_packed` | `true` | Смыкание: посты бойцов снимаются в плоские массивы один раз, а не читаются у объекта на каждую пару «место × б |
+| 1419 | `archer_idle_wait` | `true` | 07.12.2026 вечер (партия .exe, сейвы «test»/«test 2»): стоящий стрелок (не снайпер, без отложенного выстрела)  |
+| 1421 | `work_badge_gold` | `true` | ТЗ 07.12.2026 вечер, п. 2: полоска готовности значка работ над постройкой — ярко-золотая (false — прежняя зелё |
+| 1423 | `exit_march_loud` | `true` | ТЗ 07.12.2026 вечер, п. 9: марш и скачка только что вышедшего из бараков/конюшни отряда — +12 дБ на 9 с, слышн |
+| 1425 | `fire_arrow_ground` | `true` | ТЗ 07.12.2026 вечер, п. 7: огненная стрела, воткнувшаяся в землю, пару секунд догорает и дымит (экземпляры Gro |
+| 1427 | `garrison_order_slice` | `true` | Приказ «в замок»: ход к воротам раздаётся порциями по кадрам (Castle._gate_drain; false — всем одним кадром) |
+| 1429 | `reform_move_slice` | `true` | Смыкание рядов: ходы сверх SquadFormation.REFORM_MOVES_NOW выдаются очередью по тактам (false — все одним такт |
+| 1431 | `am_assist_pair_hold` | `true` | [A]: пара подхода (чужой отряд, к которому идёт наш) держится SquadCommander.AM_PAIR_HOLD_MS (false — меняется |
+| 1433 | `am_move_quiet_dir` | `true` | [A]: идущему тем же курсом / в ту же ячейку линии приказ хода не переиздаётся (false — переиздаётся по сдвигу  |
+| 1435 | `art_prewarm` | `true` | Листы новых родов, ядра катапульты и туши тролля собираются под экраном загрузки (Main.start_game; false — в м |
+| 1436 | `fw_phys_ticks` | `0` |  |
+| 1437 | `fw_unit_us` | `0` |  |
+| 1438 | `fw_unit_desc` | `""` |  |
+| 1440 | `prepanic` | `true` | Предпаника: на прежнем пороге паники (PREPANIC_ALIVE_FRAC) отряд только пугается — полый белый «!», бой продол |
+| 1442 | `tail_stub` | `false` | ЗАГЛУШКА ЗАМЕРА ПОТОЛКА (только стендам): хвост тика без смыкания, подтяга, морали и массы |
+| 1444 | `sweep_slice` | `true` | Обходы «столкновение отрядов» нарезаны на 4 кадра и разведены с «массой сторон» |
+
+### ТЗ ОКТЯБРЯ 2026: ПОВЕДЕНИЕ ОТРЯДОВ И ИНТЕРФЕЙС (все — ручки A/B, false = прежнее поведение)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1447 | `unit_ghost` | `true` | Силуэт бойца сквозь постройку вторым проходом бакета (mm_unit_ghost); ставится при создании бакета, до старта  |
+| 1449 | `atk_leg_shared` | `true` | Дорога атаки строится к центру отряда цели (Unit._atk_leg_goal) — отряд огибает рощу одним боком |
+| 1451 | `squad_leash` | `true` | Поводок бойца игрока без ПКМ-замка: за целью не дальше Unit.CHASE_LEASH от точки старта (из строя — от поста) |
+| 1453 | `am_march_cone` | `true` | Отряд в [A] сворачивает только на врага в секторе ±60° по ходу (AM_CONE_COS) или в контакте (AM_SIDE_CONTACT) |
+| 1455 | `monk_rear` | `true` | Монахи в [A] не идут на угрозу: встают за спинами, к пациенту подходят с тыльной стороны |
+| 1457 | `trap_sweep` | `true` | Бойцы (не рабочие) в клетке леса-стены или скалы выводятся на проходимое порцией ArmyCore.TrappedRows за кадр |
+| 1459 | `quick_retarget` | `true` | Перевод огня по приказу: стрелок стреляет не позже QUICK_RETARGET_SEC, остаток перезарядки уходит долгом |
+| 1461 | `squad_boxes` | `true` | Приказ группе: каждый отряд в своей строевой разметке, коробки раздвигаются без наложения (_issue_box_move) |
+| 1463 | `group_layout` | `true` | Ctrl+N запоминает взаимное расположение отрядов группы (_group_saved_layout) |
+| 1465 | `group_turn_mirror` | `true` | Разворот группы Ctrl+N без «крест-накрест» (ТЗ 16.11.2026): фланги схемы остаются на своих сторонах |
+| 1467 | `group_line_align` | `true` | ТЗ 18.11.2026 (письмо 12): группа без номера, идущая приказом в точку, ПОВОРАЧИВАЕТ свою схему к новому курсу  |
+| 1469 | `rage_cooldown` | `true` | «Яростная атака»: откат на отряд и самозапуск на первом ударе в ближнем бою (GameManager.squad_start_rage) |
+| 1470 | `rage_auto` | `true` |  |
+| 1472 | `phalanx_auto` | `true` | «Фаланга» копейщиков встаёт сама, пока отряд в бою (Spearman._phalanx_auto_threat), без [S] |
+| 1474 | `am_own_dest` | `true` | Attack-Move кликом: у каждого отряда своя точка — середина его постов (SquadCommander.attack_move) |
+| 1477 | `group_line_hold` | `false` | Группа Ctrl+N в [A]: центр упёрся — остальные держат фронт строем, а не бегут к угрозе ⚠ Менять только по явно |
+| 1480 | `deep_even_rows` | `true` | Глубокий фронт [2]: 2-3 равных эшелона, передний не меньше задних (SelectionManager.deep_row_counts) ⚠ Менять  |
+| 1482 | `raise_in_frame` | `true` | Воскрешённый встаёт только в рамке живого строя своего отряда, на проходимом (GameManager.raise_spot) |
+| 1484 | `ttk_press` | `true` | Запас жизни основных родов войск обеих сторон × TTK_HEALTH_MULT (unit_stats_config.TTK_UNITS) |
+| 1486 | `infantry_press` | `true` | Пехотный толчок × INFANTRY_PRESS_MULT (конницы не касается) |
+| 1489 | `box_front` | `false` | Коробка отряда в бою (scripts/army/SquadBox): прямоугольник держит место каждого, бьют два передних ряда ⚠ Мен |
+| 1491 | `box_press` | `true` | Натиск коробки: перевес напора по рядам теснит врагов полосы (SquadBox._press) |
+| 1493 | `player_march_hold` | `true` | Марш по приказу игрока не прерывается ударом сзади (Unit._march_ignores_blow) |
+| 1495 | `group_shape_lock` | `true` | Группа Ctrl+N хранит место каждого бойца и ставит на него без раздвижки коробок (_shape_of / _group_saved_shap |
+| 1497 | `leash_whole_squad` | `true` | Поводок погони — одно решение на отряд (Unit._end_squad_pursuit): сорвал один — отбой всем, кто гонит тот же о |
+| 1499 | `ally_floor` | `true` | Пол сближения своих в бою (ArmyCore.SetAllyFloor): не теснее ALLY_FLOOR_OWN к своему отряду / ALLY_FLOOR_CROSS |
+| 1501 | `giant_sectors` | `false` | Отрядам у одного гиганта — свои секторы кольца, лишние ждут во второй линии (GameManager.giant_sector, ТЗ 20.1 |
+| 1503 | `arrow_reach_tint` | `true` | Оперение курсора-стрелы по досягаемости: зелёное — выделенные стрелки/башни достают до цели, красное — нет (Se |
+| 1505 | `spear_rows3` | `true` | Копейщик опускает копьё ТОЛЬКО при изученной и включённой «Фаланге» (spearman_1d); строй ≤3 рядов — все ряды,  |
+| 1507 | `rush_respects_move` | `true` | Конец рывка не ищет цель, пока жив приказ хода игрока (не [A]) |
+| 1509 | `reform_tidy` | `true` | Мёртвая остановка строя («как есть») возвращает отбившихся одиночек (нет своих ближе 1.6 м) на свободную точку |
+| 1511 | `dormant_state_sync` | `true` | Засыпающий боец пишет своё состояние в строку ядра (Unit.set_dormant): спящая охрана не числится «бегущей на м |
+| 1513 | `giveup_aggro_hold` | `true` | После сдачи вызволения авто-агро GIVEUP_MEMORY_MS не берёт цель, к которой надо идти (Unit._check_auto_aggro): |
+| 1515 | `tm_trim_by_kind` | `true` | Переполненный буфер событий телеметрии сначала режет старейшую половину самого частого вида, а не всё подряд ( |
+| 1517 | `monk_mass_gate` | `true` | Массовое лечение монаха не включается узлом 2d и не быстрее MONK_MASS_FULL_SEC на отряд (Monk.aoe_active / _ca |
+| 1519 | `dormant_halt` | `true` | Засыпающий на ходу сперва встаёт (Unit.set_dormant), иначе застывал в MOVING с лентой ходьбы |
+| 1521 | `cohesion_post_zone` | `true` | Сплочённость не считает «на посту» бойца, чей пост сам дальше зоны от медианы отряда (GameManager._cohesion_gu |
+| 1523 | `reform_post_scatter` | `true` | Смыкание стоящего строя видит разъехавшиеся посты (GameManager._posts_scattered) |
+| 1525 | `straggler_own_leg` | `true` | Боец дальше NAV_LAT_MAX от центра отряда обходит препятствие своей дорогой, а не отрядной (GameManager.squad_l |
+| 1527 | `formation_centred_tail` | `true` | Неполная последняя шеренга строя встаёт по центру (SquadFormation.centred_tail, GameManager._default_block_slo |
+| 1529 | `formation_stretch_tail` | `true` | ТЗ 11.11.2026: неполная последняя шеренга, которой не хватает немногих (SquadFormation.tail_spread), растягива |
+| 1531 | `cohesion_strict` | `true` | Суровая сплочённость: дерущийся дальше COHESION_FIGHT_ZONES зон от отряда бросает бой и возвращается (_cohesio |
+| 1533 | `squad_keep_unborn` | `true` | Отряд реестра, в котором ещё никого не было (full == 0), геттер squad_members не распускает: бараки заводят за |
+| 1535 | `raise_squad_cap` | `true` | Разбор партии 29.10.2026: монах не поднимает павшего в отряд, у которого живых уже штат (squad_has_room) — кре |
+| 1537 | `panic_away_enemy` | `true` | ТЗ 29.10.2026: вектор бегства в панике — прочь от врагов вокруг отряда (скан сетки), без врагов — к своей креп |
+| 1539 | `am_group_route` | `true` | Группа [A] идёт одной дорогой: нить A* строится от центра ГРУППЫ клика к точке, у отряда своя только последняя |
+| 1541 | `am_archer_standoff` | `true` | Стрелки под [A] не получают приказ атаки по цели за дальностью: отряд подходит на 0.8 дальности строем (SquadC |
+| 1543 | `squad_arrive_validate` | `true` | Валидатор прибытия отряда (ТЗ 28.10.2026, вечер): доля отряда в 1 м от своих ячеек → отряд прибыл, упёршийся в |
+| 1545 | `phalanx_shove` | `true` | ТЗ 29.10.2026, п. 5: натиск фаланги — отрядные синхронные рывки в замесе |
+| 1547 | `am_rear_assist` | `true` | ТЗ 04.11.2026: отряд [A], обогнавший бой своей группы (бой позади по ходу марша, в габарите группы), разворачи |
+| 1549 | `am_front_guard` | `true` | ТЗ 30.10.2026 (скриншот 01:29): пара раскладки фронта (front_pairs) берётся, только если она рядом с найденным |
+| 1551 | `vet_panic_resist` | `true` | Опыт держит строй: жребий паники × (1 − vet_panic_resist(ранг)) (ТЗ 30.10.2026) |
+| 1553 | `legend_retreat` | `true` | Легенда при половине штата уходит в крепость восстановиться (ТЗ 30.10.2026) |
+| 1555 | `gold_dense_heap` | `true` | Плотная куча золота (GOLD_LAYOUTS) вместо общих шаблонов куч |
+| 1557 | `army_count_badge` | `true` | Панель армии: без строки «Отрядов: N — M», на портрете число отрядов |
+| 1560 | `standard_squad` | `true` | ТЗ 29.10.2026, знамёна: штандарт за общий опыт — свойство отряда (ранг не поднимает, один на отряд, дальше улу |
+| 1562 | `monk_squad_focus` | `true` | Монахи одного отряда без узлов массового лечения делят ОДНОГО пациента (Monk._care_squad): отряд монахов лечит |
+| 1564 | `food_big_army` | `true` | Большая армия ест дороже (ТЗ 28.10.2026, блок 2): сверх unit_stats_config.FOOD_UPKEEP_BIG_ARMY_HEADS голов ста |
+| 1566 | `meat_yield_bonus` | `true` | Ветка «выход мяса» кузницы (bonus_meat_pct) растит кусок за ходку фермера (Worker.meat_yield_mult); false — уз |
+| 1568 | `train_upgrades` | `true` | Темп найма в бараках/стрелковой (ТЗ 04.11.2026, 05.11.2026): ступени train_* режут ВРЕМЯ найма (−20…−70 %), це |
+| 1570 | `side_door` | `true` | Кнопка «В замок» — в стиле колокола справа от портрета (ТЗ 04.11.2026): у рабочих (портрет слева сверху, крупн |
+| 1572 | `side_door_corner` | `true` | «В замок» — в правом верхнем углу панели, на месте колокола крепости (ТЗ 13.11.2026), у рабочих и всех боевых  |
+| 1574 | `last_stand` | `true` | «Последний выживший» (узел 3c пехоты, ТЗ 28.10.2026): последний боец выбитого отряда с шансом LAST_STAND_CHANC |
+| 1576 | `lock_chase` | `true` | ТЗ 31.10.2026: под ручным замком игрока поводок погони меряется от точки ПРИКАЗА (Unit.LOCK_CHASE_MAX), а «цел |
+| 1578 | `am_no_reform` | `true` | ТЗ 31.10.2026 (армия в [A] идёт назад): пока отряд в [A] не дошёл, смыкание рядов (squad_close_ranks из выхода |
+| 1580 | `monk_spacing_own_squad` | `true` | ТЗ 31.10.2026: монахи одного отряда не расходятся друг от друга (Monk._tick_spacing) — их держит строй отряда; |
+| 1582 | `rank_match` | `true` | ТЗ 31.10.2026: места строя раздаются ПО РЯДАМ (SquadFormation.rank_pairs: передние по курсу — в передние шерен |
+| 1584 | `reform_front_anchor` | `true` | ТЗ 31.10.2026: смыкание после боя ставит переднюю шеренгу у передних бойцов по курсу (GameManager._slots_recen |
+| 1586 | `leash_hold_here` | `true` | ТЗ 31.10.2026: обрыв поводка погони отряда игрока (Unit._leash_check) — к своему отряду: пост рядом с центром  |
+| 1588 | `idle_form_up` | `true` | ТЗ 31.10.2026 (вечер, «догнал, уничтожил — собрался в строй»): пост, поставленный концом боя «где стою» (Unit. |
+| 1590 | `focus_order_all` | `true` | Общий фокус отряда не перебивает ход игрока: приказ проверяется у всех бойцов, а не у первого живого |
+| 1592 | `rank_push` | `false` | ТЗ 31.10.2026: ряды за спиной бойца прибавляют напор толчка (и упор у толкаемого) |
+| 1594 | `ally_floor_wide` | `true` | ТЗ 31.10.2026: пол сближения атакующих со своими 0.48 м (почти строевой шаг) вместо 0.333 — армии не сжимаются |
+
+### МЕЧНИКИ И «ВОЛЬНО» (ТЗ 31.10.2026, второе письмо)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1598 | `warrior_shield_dynamic` | `true` | Щит мечника не поднят постоянно: только под обстрелом (стрелы и кости гноллов −70 %), в стойке «Защита» и на п |
+| 1600 | `warrior_melee_guard` | `true` | В рукопашной мечник между ударами под щитом (−50 %), после серии ударов открыт |
+| 1602 | `warrior_shield_on_hit` | `true` | ТЗ 26.11.2026: щит поднимает только ПОЛУЧЕННЫЙ урон (стрела, удар), без урона опущен — и в «Защите», и в «Ярос |
+| 1604 | `warrior_shield_wall` | `true` | «Стена щитов» в «Защите»: −80 % и стрел, и стали, удары втрое реже |
+| 1607 | `warrior_wall_tight` | `true` | «Стена щитов» смыкает ряды: разметка мечников в «Защите» сжимается к передней шеренге до WALL_SPACING/WALL_DEP |
+
+### ТОЛЧОК МАССОЙ (ТЗ 31.10.2026, «главная мысль»)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1612 | `mass_push` | `true` | Толчок по отряду × соотношение сил вокруг него (отряды чужой стороны против своих в MASS_R, каждый с весом жив |
+| 1614 | `front_band` | `false` | Лента фронта (проект 27.11.2026), этапы 0-1: ядро 4 раза в секунду считает фронт отряда (точка, нормаль, полуш |
+| 1616 | `front_band_hold` | `true` | Лента фронта, этап 2: рукопашный в подпоре/резерве к цели не идёт — стоит на своём месте за фронтом (ждёт в яд |
+| 1618 | `front_band_press` | `true` | Лента фронта, этап 3: вес глубины — толчок удара переднего и вес отряда в узле свалки растут с глубиной колонн |
+| 1620 | `front_band_skip_sep` | `true` | Этап 4: удержанный в ядре резерв не считает разведение тел |
+| 1622 | `mass_impact` | `true` | Первые MASS_IMPACT_SEC контакта отряда толчок сильнее (удар с разгона) |
+
+### MASS-PUSH (ТЗ 10.11.2026): вес отряда — головы × unit_stats_config.PUSH_WEIGHT, а не «живые/штат»
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1624 | `mass_weight_heads` | `true` |  |
+| 1626 | `mass_drift` | `true` | Снос фронта: отряд, вокруг которого чужой массы больше своей в MASS_DRIFT_FROM раз, едет прочь от центра чужой |
+| 1630 | `pull_blocker_scan` | `true` | Подтягивающийся (цель за дальностью) раз в AGGRO_INTERVAL_HOT ищет чужого в длине своего оружия и бьёт его, а  |
+| 1632 | `contact_row` | `true` | Перехват заслона: тело, в которое упёрся шаг, — от ядра (ArmyCore._contactRow), плановый скан на подходе не ид |
+| 1635 | `pull_rescan` | `6` | Раз в столько окон шардов строка подтягивания ядра отдаётся автомату GDScript, чтобы скан заслона дошёл и до н |
+| 1637 | `giant_cull` | `true` | Пакетный шаг отсеивает далёких гигантов по снимку точек, не обходя всех на каждый скан тел |
+| 1640 | `idle_sprint_clear` | `true` | Боец в покое (IDLE) снимает флаг бега: бегущему авто-агро не положено, а в покой ведёт не только прибытие (гиб |
+| 1643 | `guard_3hz` | `true` | Страж «чужой рядом» у автопилота подхода — раз в 20 физтактов (3 Гц) вместо 12 (5 Гц); подтягивание (pullup_co |
+| 1645 | `reform_skip_dormant` | `true` | Смыкание рядов (squad_close_ranks) не трогает СПЯЩИЙ отряд: command_move спящему ставил MOVING при снятом тике |
+| 1647 | `ease_squad_engage` | `true` | «Вольно» ([C]): копейщики и мечники агрятся ОТРЯДОМ на отряд, а не поодиночке |
+| 1649 | `aggro_whole_squad` | `true` | Авто-агро отрядом (27.11.2026): рукопашный вне SquadFocus/«вольно» (конница) заметил чужого — целью для всех с |
+| 1651 | `rider_cav_leash` | `true` | Свиновсадник без охоты берёт поводок погони конницы базы (два рубежа разгона), а не пехотные 7 м |
+| 1653 | `ease_rush` | `true` | Рывок перед столкновением: за EASE_RUSH_DIST до цели шаг ×EASE_RUSH_MULT |
+| 1655 | `ease_melee_mix` | `true` | ТЗ 02.11.2026 (замирания/«стеночка»): передние ряды рукопашных в стойке «attack», достав цель, вжимаются в чуж |
+| 1657 | `ally_detour` | `0.8` | ТЗ 02.11.2026: атакующий, упёршийся в своего ровно по курсу (пол сближения гасит шаг целиком), обходит его по  |
+| 1659 | `mass_press_frac` | `0.0` | ТЗ 11.11.2026: снос массой (mass_drift) и удержание сносимого включаются, когда в чужие тела упёрлась эта ДОЛЯ |
+| 1661 | `mass_hold_front` | `false` | ТЗ 11.11.2026: «сносимый массой не шагает навстречу» держит только линию контакта (упёрся или цель не дальше д |
+| 1663 | `archer_lock_idle_fire` | `true` | ТЗ 23.11.2026: стрелок под замком, чья цель ушла за дальность, бьёт нефорсированно ближайшего в своей дальност |
+| 1665 | `home_guard_frame_budget` | `true` | Бюджет раздачи приказов охраны базы — на КАДР, а не на каждый вызов (ТЗ 20.11.2026: 13 отрядов тревоги = 25 мс |
+| 1667 | `hold_monolith` | `true` | ТЗ 03.11.2026 (п. 3): «Защита» [S] монолитна — подачи фаланги к врагу (_sweep_phalanx_press), контратаки отряд |
+| 1669 | `hold_answer_flank` | `false` | ТЗ 03.11.2026 (пятое письмо, п. 4): «Защита» отвечает и врагу сбоку/с тыла, если тот в длине копья без шага И  |
+| 1671 | `ease_seek` | `true` | ТЗ 03.11.2026 (п. 3): «Вольно» ищет цель сам — рукопашный отряд игрока в стойке «attack» видит врага на Unit.E |
+| 1673 | `am_archer_hold_fire` | `true` | ТЗ 03.11.2026 (п. 2): стрелок под [A] встаёт, как только враг в его дальности (личная проверка на марше без за |
+| 1675 | `squad_atk_sticky` | `true` | Живая партия 10.11.2026 (петля «взял — бросил» командира [A]): squad_attack_squad держит живую цель в досягаем |
+| 1679 | `order_damp` | `true` | Гашение спама приказов атаки (аудит брода 18.11.2026): подтяг меняет цель не чаще раза в 0.6 с и только на дос |
+| 1682 | `squad_focus` | `true` | Отрядный фокус (scripts/army/SquadFocus.gd, ТЗ 18.11.2026): цель отряда — чужой отряд; боец вне её берёт тольк |
+| 1685 | `light_retarget` | `true` | Лёгкое переключение цели (ТЗ 18.11.2026): дерущийся меняет противника внутри того же чужого отряда без полного |
+| 1687 | `am_assist_area` | `true` | Подход командира [A] к угрозе не переиздаётся идущему в район той же точки |
+| 1689 | `am_assist_quiet` | `true` | Живая партия 10.11.2026: подход [A] к угрозе (_assist_move) по 2-секундному таймеру переиздаётся только вставш |
+| 1691 | `reissue_guard` | `true` | Живая партия 10.11.2026 (ежекадровый мусор приказов): сторож гарнизона (Castle._process_garrison) дожимает вст |
+| 1693 | `walk_jitter_guard` | `true` | Партия 12.11.2026 16:22: «бег на месте» — качание тела туда-сюда (шаг — отжим) держало ленту шага при нулевом  |
+| 1695 | `stuck_best_progress` | `true` | ТЗ 23.11.2026 (S4 qa_order_chase): прогресс к точке в лестнице застревания (Unit._tick_stuck) — от лучшей дист |
+| 1697 | `am_squad_engage` | `true` | Письмо 12.11.2026 (Attack-Move, раскол отряда): если хоть один боец отряда в [A] рубит живого чужого в досягае |
+| 1699 | `cav_heavy_charge` | `true` | Разворот giant_no_knock для тарана (ТЗ 13.11.2026, вечер): тяжёлые (тролль, туша, Свинобосс) от тарана теряют  |
+| 1701 | `cav_charge_cry` | `true` | Клич «Charge!» у всадников людей: приказ атаки ПКМ, начало рывка, столкновение — шанс и окно отряда (AudioMana |
+| 1703 | `am_ranged_by_kind` | `true` | Затор у брода (20.11.2026): командир [A] узнаёт стрелков по РОДУ войск (Unit.ranged_kind), а не по pursues_tar |
+| 1705 | `lock_chain_ranged` | `true` | Цепочка замка цели у стрелка ищет соседний отряд в дальности лука, а не в 16 м рукопашной (аудит .exe 16.11.20 |
+| 1707 | `garrison_kick_unit` | `true` | Сторож гарнизона повторяет дожим одному вставшему бойцу в поле не чаще GARRISON_KICK_UNIT_MS (аудит 17.11.2026 |
+| 1709 | `panic_target_refuse` | `true` | Приказ атаки (без замка игрока) по бегущему в панике дальше длины оружия+1 м / радиуса агро не берётся вовсе — |
+| 1711 | `garrison_slow_tick` | `true` | Лечение/пополнение гарнизона и такт стрелков на крыше — редким тактом с накопленным временем (0.25 с; крыша 0. |
+| 1713 | `no_control_guard` | `true` | Сторож признака «без управления» после паники: бьют / нет ни очереди лечения, ни заявки в замок / дольше 90 с  |
+| 1715 | `rest_regen` | `true` | Отдых лечит: отряд вне боя, которого не били REST_REGEN_DELAY_SEC, возвращает раненым REST_REGEN_FRAC запаса р |
+| 1717 | `phalanx_series` | `true` | «Натиск Фаланги» (spearman_4d) — серия из 10 тяжёлых ударов с перезарядкой −30 %; без сомкнутого хода, оттесне |
+| 1719 | `march_cad_long` | `true` | Аренда марша: потолок срока 2.5 с вместо 1 с, свободная прямая перепроверяется раз в 2.4 с (этап 3, 17.11.2026 |
+| 1721 | `march_guard_gate` | `true` | Аренда марша: страж перехвата не взводится бегущему, безоружному, выходящему из боя, под замком приказа и осты |
+| 1723 | `leash_far_drop` | `true` | Поводок погони: цель дальше поводка + оружие + 8 м от якоря бросаем сразу, а не у кромки поводка (17.11.2026) |
+| 1725 | `cav_shock` | `true` | Ударная волна всадника (ТЗ 17.11.2026, ночь): жребий гибели по площадке 9 ячеек, удар во второй отряд, без вые |
+| 1727 | `shock_kill_light` | `0.72` | Числа волны (ползунки песочницы, страница всадника) |
+| 1728 | `shock_kill_armored` | `0.45` | гибель рыцарей (щиты и латы), середина (±0.05) |
+| 1729 | `shock_second_k` | `0.4` | множитель гибели во втором отряде за первым |
+| 1730 | `shock_hurt_frac` | `0.25` | рана уцелевшему, доля запаса |
+| 1731 | `shock_stun_sec` | `6.0` | шок сбитого конём после подъёма, с (ТЗ 18.11.2026: 6 с, любая конница) |
+
+### ТЗ 18.11.2026 (второе письмо)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1734 | `formation_brick` | `true` | Кирпич: ширина шеренги подбирается так, чтобы отряд вставал цельным прямоугольником (SquadFormation.brick_cols |
+| 1736 | `cav_carry` | `true` | Сбитых конём несёт ВПЕРЁД по вектору удара: брызги вперёд, а лежачих и ошеломлённых на пути конь 12 с после та |
+| 1737 | `cav_carry_half_w` | `1.0` | полуширина полосы коня, в которой он гонит лежачих, м |
+| 1738 | `cav_sweep_max_m` | `20.0` | дальше стольких метров от места подхвата тело не метут |
+| 1740 | `charge_accel_sec` | `0.7` | Плавный разгон конницы: множитель натиска набирается за столько секунд (0 — скачком, как было); пыль натиска р |
+| 1742 | `cav_start_sec` | `0.6` | Плавный старт конницы с места на марше: первые столько секунд хода скорость растёт от cav_start_k до полной (0 |
+| 1743 | `cav_start_k` | `0.45` |  |
+| 1745 | `am_cav_scan_pad` | `5.0` | [A] конницей: враг замечается с рубежа разгона + столько метров (иначе цель выдавалась за 5 м, и разгона не бы |
+| 1746 | `shock_slow_k` | `0.30` | скорость сквозь чужие ряды («танк» и приказ хода), доля хода |
+| 1748 | `shock_brake` | `true` | ТЗ 18.11.2026 (письмо 9, покадровка): ТОРМОЖЕНИЕ ТАРАНА ВСАДНИКА. От первого касания у прорыва один участок ин |
+| 1749 | `shock_inertia_m` | `11.0` | участок инерции от первого касания, м (как на скриншотах: отряд + зазор + середина второго) |
+| 1750 | `shock_brake_first` | `0.45` | доля скорости, теряемая на первом отряде |
+| 1751 | `shock_recharge_sec` | `8.0` | после остановки тарана новый разгон сам не взводится столько секунд |
+| 1753 | `orc_dark_grass` | `true` | ТЗ 14.11.2026, п. 1: правый берег (зона орды) — тёмно-зелёная трава того же тайла (Main.ORC_GRASS_K) вместо вы |
+| 1755 | `radar_square` | `true` | ТЗ 14.11.2026 (п. 3, 12): радар прогресса на кнопках улучшений (RadarProgress) — тёмный размытый сектор по ква |
+| 1757 | `form_preset_keep_mode` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 1): [3] не трогает выбор [1]/[2] — расстановка ложится на текущую геометри |
+| 1759 | `big_walk_stride` | `true` | Туша: темп ленты ходьбы по её шагу (BigGoblin.walk_anim_mult) и множитель шага, 20.11.2026 |
+| 1761 | `pull_keep_stuck` | `true` | Подтяг: «шаг к своей цели» без поиска — только пока шаг двигает (Unit._pull_keep_pos), 20.11.2026 |
+| 1762 | `big_walk_speed_mult` | `1.0` |  |
+| 1764 | `big_spacing` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 6): туши в отряде держат ~3 м друг от друга — шаг разметки big_spot_m без  |
+| 1765 | `big_spot_m` | `3.5` |  |
+| 1766 | `big_gap_m` | `2.8` |  |
+| 1768 | `big_flip_steady` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 6): зеркало идущей туши меняется, только если новая сторона хода держится  |
+| 1769 | `big_flip_hold_ms` | `250` |  |
+| 1771 | `charge_cd` | `true` | Откат чарджа всадников и свиноконницы на отряд: после первого удара charge_cd_sec без разгона и импульса, прик |
+| 1772 | `charge_cd_sec` | `15.0` | ТЗ 22.11.2026, Б6: было 30 |
+| 1774 | `ability_cd_strict` | `true` | Облегчённая серия (срыв стены щитов, [A]) делит откат 30 с с «Яростью»; на откате рывка нет вовсе (ТЗ 19.11.20 |
+| 1776 | `push_mass_any` | `true` | Пехота не отбрасывает ударом и бойца без отряда (одиночки, остатки орды); отброс — только туши, тролли, конниц |
+| 1778 | `remnant_autoburn` | `true` | ТЗ 20.11.2026 (третье письмо, п. 3): у красного нет войск и целых построек, остались склад/недострой — они сго |
+| 1780 | `catapult_broken_dim` | `true` | Сломанная катапульта заметно темнее (ТЗ 19.11.2026) |
+| 1782 | `am_foe_sticky` | `true` | [A] по врагу без отряда (тролль, туша): своя живая цель не дальше новой на 4 м — своя; ту же цель тому же бойц |
+| 1784 | `cav_cohesion_sticky` | `true` | Стяжка всадников в кулак не перебирает цели: выданная ею цель держится 2.5 с (ТЗ 19.11.2026, детектор tgt_spam |
+| 1786 | `cav_coh_hold` | `true` | Цель, выданную стяжкой конницы, 2.5 с не меняет ни командир, ни авто-агро (кроме врага на длине оружия) |
+| 1788 | `cav_tgt_calm` | `true` | Всадник 1.5 с после смены цели не берёт новую, пока жива прежняя (кроме замка игрока и врага на длине оружия) |
+| 1790 | `ruin_prewarm` | `true` | Картинка пепелища и её рамка готовятся при появлении постройки, а не в кадре обрушения |
+
+### ТЗ 17.12.2026 (партия на своей карте, 30 скриншотов)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1795 | `victory_no_lairs` | `true` | Победа без привязки к пням: пни/логова диких в условие не входят, только сторона орды и красный |
+| 1797 | `map_bounds_strict` | `true` | «Вне карты — не существует»: объекты карты и постройки за кромкой при загрузке карты/сейва отбрасываются |
+| 1799 | `squad_count_strict` | `true` | Счётчик отрядов игрока — строго по живым отрядам с живыми бойцами (без фантомов гарнизона/крыш/распущенных) |
+| 1801 | `wave_spawn_ms` | `3.0` | Рождение волны орды — по бюджету времени кадра, мс (0 — прежние 64 бойца на кадр) |
+| 1803 | `gnoll_order_slice` | `true` | Приказы вылазки гноллов — очередью по бюджету (false — все стаи одним кадром) |
+| 1806 | `worker_next_resource` | `true` | Рабочий у истощённой жилы берёт соседний ресурс (золото → камень → дерево), а не топчется у склада |
+| 1809 | `worker_route_skip_seen` | `true` | Рабочий на подходе к жиле пропускает углы обхода, за которыми уже виден следующий: пересчёт нити раз в 0.4 с в |
+| 1811 | `worker_idle_calm` | `true` | Рабочий без дела стоит спокойно (не переспрашивает маршрут и не дёргается) |
+| 1813 | `worker_stuck_mark` | `true` | Красный «?» над застрявшими рабочими и круглая кнопка на левой панели (клик — камера к ним) |
+| 1815 | `worker_unreachable_refuse` | `true` | ПКМ рабочим по недостижимой жиле: вопрос голосом, запрещающий курсор, рабочий не идёт |
+| 1817 | `workers_fight_back` | `true` | Рабочие ИИ (и игрока) отбиваются ножами от одиночного врага, если их рядом больше |
+| 1819 | `red_eco_survive` | `true` | Красный под давлением: экономика не замирает (склады, рабочие, оборона) |
+| 1821 | `cav_break_to_squad` | `true` | Конница: приказ хода/отхода отряду — всадники бросают бой и прорываются к своим |
+| 1823 | `cav_lone_return` | `true` | Одиночный всадник, оторвавшийся от отряда, выходит из рубки и возвращается в строй |
+| 1825 | `bld_attack_surround` | `true` | Атака крупной постройки: бойцы обступают её по всему свободному периметру |
+| 1827 | `bld_surround_ai` | `false` | Обступание построек и у бойцов ИИ/орды (false — только сторона игрока: урон осады ИИ по постройкам не меняется |
+| 1829 | `rear_flank_join` | `false` | Задние ряды при свободном месте обходят сцепку по флангам и вступают в бой |
+| 1832 | `editor_no_cliff_objects` | `true` | Редактор: на отвесной стене скалы объекты (деревья, кусты, грибы, жилы) не ставятся |
+| 1834 | `editor_footprint_check` | `true` | Редактор и стройка: проверка всего габарита (кромка карты, наложение на другой объект) |
+| 1836 | `lair_spawn_passable` | `true` | Дикие из пней рождаются только на проходимой, достижимой земле |
+| 1838 | `editor_tree_jitter` | `true` | Редактор: микро-сдвиг и кучность деревьев вместо ровных рядов |
+| 1841 | `tree_sort_fix` | `true` | Деревья: устойчивая сортировка по подошве и без мерцания при рубке |
+| 1843 | `troll_corpse_tint` | `true` | Туша тролля тускнеет до мёртвого оттенка (как тела гоблинов) |
+| 1845 | `troll_club_scatter` | `true` | Дубины павших троллей падают вразнобой (угол, сторона, отлёт) |
+| 1847 | `banner_fallen_tilt` | `true` | Павшее знамя лежит с наклоном |
+| 1849 | `banner_merge_rank` | `true` | Отряд со знаменем I ранга подбирает павшее знамя I ранга: своё становится II |
+| 1851 | `bld_fire_stages` | `true` | Пожар на постройке ступенями: 70 % — 1 очаг, < 50 % — 2, < 20 % — 3-4 (крепость 5-6) |
+| 1853 | `forbid_sign_smooth` | `true` | Гладкий, меньший и опущенный запрещающий знак при расстановке |
+| 1855 | `upg_progress_coral` | `true` | Индикатор работ над постройкой — коралловый с жёлтым |
+| 1857 | `cliff_black_fix` | `true` | Чёрное пятно у скал (дыра в земле своей карты) закрыто |
+| 1859 | `shore_no_push` | `true` | Теснота у берега не выдавливает тела в воду |
+| 1861 | `bld_queue_unified` | `true` | Единая очередь постройки: найм, улучшения и ступени здания по порядку |
+| 1863 | `bld_work_icon_ally` | `true` | Значок работ над постройкой виден и у союзника |
+| 1865 | `wild_hp_panel` | `true` | Полоска здоровья в карточке тролля/дикого |
+| 1867 | `wild_regen` | `true` | Медленное восстановление здоровья диких и врагов вне боя (доля максимума в секунду) |
+| 1868 | `wild_regen_frac` | `0.004` |  |
+| 1869 | `wild_regen_calm_sec` | `12.0` |  |
+| 1872 | `new_icons` | `true` | Зал славы: по одному лучшему отряду на род войск Новый набор иконок улучшений подключён (галочка настроек «Вкл |
+| 1874 | `new_building_art` | `true` | Новый дизайн зданий по уровням подключён (галочка настроек «Применить новый дизайн зданий»; false — набор откл |
+| 1875 | `hall_by_class` | `true` |  |
+
+### ТЗ 18.12.2026 (разбор билда по скриншотам)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1878 | `bld_work_icon_train` | `true` | Значок найма над постройкой: портрет рода войск, как на кнопке найма |
+| 1880 | `barracks_no_garrison` | `true` | Панель бараков без блока гарнизона и значка посадки/высадки (лучники на крыше — ступенями обороны) |
+| 1882 | `tower_twin_ballista` | `true` | Башня-баллиста 3-й ступени — двойная баллиста (второй рисунок рядом) |
+| 1884 | `tower_stage3_big` | `true` | 3-я ступень башни крупнее 2-й (рисунок L3 ×tower_l3_scale): четыре ступени — четыре размера |
+| 1885 | `tower_l3_scale` | `1.2` |  |
+| 1888 | `roof_deck_fit` | `true` | Стрелки и баллиста на крыше встают ВНУТРИ настила нового рисунка своей ступени (таблица game_settings.EVO_DECK |
+
+### ТЗ 19.12.2026 (разбор билда «Альфа 2.2»)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 1891 | `roof_seat_rows` | `true` | Посадка на крышах ровными полными рядами (бараки, настил крепости) и кольцом (башня, полубашни); крепость — це |
+| 1893 | `roof_fill_top` | `true` | Верхняя ступень обороны крепости и бараков: стрелки занимают весь настил по строевой сетке (людей на крыше бол |
+| 1895 | `fire_no_bld_mult` | `true` | «Огненные стрелы» (ветка башен): без множителя урона по постройкам — только +25 % урона стрелков крыш |
+| 1897 | `deco_on_ground` | `true` | Кусты и мелкий декор (грибы, тыквы) сажаются на высоту грунта, а не на y = 0: на буграх не тонут |
+| 1899 | `build_slots` | `true` | Строители и ремонтники встают у постройки рядами по своим местам (ряд вдоль передней грани, затем второй), а н |
+| 1901 | `form_inplace_per_squad` | `true` | Кнопка строя [1]/[2]/[3] перестраивает каждый выделенный отряд на его месте (расположение отрядов сохраняется) |
+| 1903 | `spot_free_ring` | `true` | Место отряда (выход из крепости, точка сбора): легло у кромки карты или на соседа — ищется ближайшее свободное |
+| 1905 | `siege_unstack` | `true` | Стоящие катапульты не стоят друг в друге: младшее орудие отходит от соседнего до зазора между центрами (якорь  |
+| 1907 | `stone_hit_clean` | `true` | Ядро, попавшее в постройку, камня в ней не оставляет: только раскол; часть камней отлетает и ложится вокруг ос |
+| 1909 | `bld_ring_oval` | `true` | Рукопашные обступают постройку овалом по рисунку (уже сверху и снизу), а не кругом в полширины рисунка: Buildi |
+| 1912 | `reform_foe_hold` | `false` | ВЫКЛ (19.12.2026): на сейве 18.12 пользы не показала (петлю давала погоня за конницей — foot_no_chase_cav) Смы |
+| 1914 | `forge_tab_order` | `true` | Кузница: вкладка «Башни» стоит сразу после лучников, её значок — пустая башня цвета игрока (рисунок постройки  |
+| 1916 | `foot_no_chase_cav` | `true` | Пеший отряд игрока без приказа за конницей не бегает: бьёт всадника, подошедшего ближе 4 м, с места за дальним |
+| 1918 | `twin_ballista_indep` | `true` | Две баллисты башни 3-й ступени независимы: своя цель и свой разворот у каждой, стреляют по очереди общим темпо |
+| 1920 | `eco_queue_shared` | `true` | Одна очередь улучшений на все склады (и загоны): заказ с любого склада встаёт в очередь склада-хозяина, панель |
+| 1922 | `store_panel_compact` | `true` | Панель склада без строки-пояснения (уже и без пустоты посередине) |
+| 1924 | `queue_upg_icon_full` | `true` | Значок улучшения в ячейке очереди — во всю ячейку со сглаживанием, стрелка меньше (был зажат в угол и читался  |
+| 1926 | `ford_keep_depth` | `true` | Брод с глубиной (18.12.2026): вход и выход брода сдвигаются на место бойца в глубине строя — шеренги колонки н |
+| 1928 | `load_march_to_post` | `true` | Загрузка сейва на марше (18.12.2026): боец идёт к своему посту, а не к сохранённой промежуточной точке дороги |
+| 1930 | `mob_reach_only` | `true` | Добор общей цели отряда не выдаёт цель идущему маршем бойцу ближнего боя, который до неё не достаёт: он её бро |
+| 1933 | `radar_dim` | `0.50` | Затемнение невыполненной доли «радара» идущего улучшения (было 0.62 — кнопка с фирменным цветом становилась чё |
+| 1934 | `radar_blur_px` | `1.0` |  |
+| 1936 | `forest_edge_open` | `true` | Крайний слой леса (клетка 2 м у свободной земли) проходим для пехоты и лучников вне кругов стволов |
+| 1938 | `fort_fire_in_range` | `true` | ПКМ выделенной крепости/башни по врагу: в радиусе огня — стрельба, дальше — точка сбора |
+| 1940 | `attack_sprint_contact` | `true` | Упор в чужое тело в атаке гасит бег: бегущий в атаке не перехватывал заслон и стоял «статуей» (ТЗ 19.11.2026) |
+| 1942 | `volley_hard_cap` | `true` | Залп ждёт не дольше 3 с: дальше окно для всех готовых (лучники молчали в свалке, ТЗ 19.11.2026) |
+| 1944 | `volley_point_blank` | `true` | Лучник с целью в 4 м стреляет по готовности, не дожидаясь залпа (ТЗ 19.11.2026) |
+| 1946 | `melee_reach_fight` | `true` | ТЗ 14.11.2026 (второе письмо, п. 2, «перестают бить и отплывают»): сносимый массой боец с личной целью за дося |
+| 1948 | `mass_front_only` | `true` | ТЗ 14.11.2026 (третье письмо, узел 1, «рыхлый отряд целиком отплывает»): снос массой и удержание «не шагать на |
+| 1950 | `mass_hold_band` | `1.0` | ТЗ 14.11.2026 (третье письмо, узел 1): при mass_front_only удержание «не шагать навстречу» — у бойца с чужим н |
+| 1952 | `tail_spread` | `true` | Периодика хвоста физтика (масса, пыль столкновений, марш-аудио) переносится на следующий кадр, если хвост в эт |
+| 1954 | `push_nodes` | `true` | ТЗ 14.11.2026 (третье письмо, утверждённая архитектура пуша): УЗЛЫ СВАЛКИ — пары контакта отрядов в ядре (Army |
+| 1956 | `push_follow` | `true` | Наступление победителя в узле свалки (push_nodes): фронт стороны с P ≥ мёртвой зоны идёт за отходящим (режим 3 |
+| 1958 | `push_cmp_relax` | `true` | 01.12.2026: гармошка расправляется — вне проигрыша тыл отходит до строевой глубины (GameManager.PUSH_CMP_RELAX |
+| 1960 | `push_block_slow` | `true` | 01.12.2026 вечер, решения владельца по гармошке: сжатый до предела отряд пятится медленнее (GameManager.PUSH_B |
+| 1962 | `push_wall_cmp` | `true` | «Защита» упруго поджимается до PUSH_WALL_CMP_MIN глубины и стоит (РАЗВОРОТ «массой не сдвигается» 14.11) |
+| 1964 | `push_win_cmp` | `true` | победитель наступает гармошкой: перед впереди, строй тянется до PUSH_EXT_MAX, тыл догоняет |
+| 1966 | `radar_reach_margin` | `true` | ТЗ 15.11.2026 (аудит CPU): радар выдаёт стрелку цель только на RADAR_REACH_MARGIN м внутри его дальности — деб |
+| 1968 | `raisable_gc` | `true` | ТЗ 15.11.2026 (аудит .exe: объекты 24.9 → 95 тыс. за партию при ровных узлах): реестр тел к подъёму и кучи тел |
+| 1970 | `player_form_approach` | `true` | ТЗ 15.11.2026: ПКМ игрока по далёкой цели (> PLAYER_FA_DIST) пешим рукопашным отрядом — сперва подход коробкой |
+| 1972 | `wall_charge` | `true` | ТЗ 15.11.2026: мечники в «Защите» под приказом атаки игрока за 10 м до цели (6 м без «Яростной атаки») всем от |
+| 1974 | `wall_charge_am` | `true` | ТЗ 18.11.2026 (письмо 12): срыв из «Защиты» в рывок — и под [A] (отряд на марше с боем), и у двуручников (щита |
+| 1976 | `wall_push_sec` | `10.0` | После срыва из «Защиты» отряд столько секунд давит сильнее (напор и сдвиг ×WALL_LIGHT_PUSH_MULT и после конца  |
+| 1978 | `rush_push_k` | `2.5` | Вес отряда в узле свалки (push_nodes) на время окна wall_push_sec после срыва в рывок: фронт едет на врага, а  |
+| 1980 | `push_mass_only` | `true` | ТЗ 18.11.2026 (письмо 13, «враги отлетают как резиновые мячики»): пехота не двигает чужого бойца КАЖДЫМ ударом |
+| 1982 | `pace_ttl` | `true` | ТЗ 15.11.2026 («идут неестественно медленно»): темп колонны [A] (Unit.pace_mult 0.75/1.25) живёт PACE_TTL_MS б |
+| 1984 | `fire_line_keep_shooters` | `true` | ТЗ 15.11.2026 («лучники перестают стрелять по идущему на них»): линия стрельбы (SquadCommander._archers_fire_l |
+| 1986 | `cav_contact_fights` | `true` | Масс-прогоны 15.11.2026: конный командир орды не уводит на разгон/отход всадника с чужим телом на длине руки — |
+| 1988 | `volley_patience` | `true` | ТЗ 15.11.2026 (залп лучников): готовый стрелок, прождавший окно залпа дольше VOLLEY.patience_ms, стреляет сам  |
+| 1990 | `ally_pass` | `true` | ТЗ 15.11.2026 (тыл идёт в атаку сквозь свои ряды): атакующий с целью дальше длины оружия + ALLY_PASS_DEPTH про |
+| 1992 | `charge_momentum` | `true` | ТЗ 15.11.2026 (чардж конницы и свиноконницы): прорыв по импульсу — энергия и глубина растут с разгоном (charge |
+| 1994 | `cav_wedge` | `true` | ТЗ 16.11.2026 (таран по эталону Total War): всадник в прорыве вязнет в чужом строю — проходит внутри тел charg |
+| 1996 | `cav_contact_charge` | `true` | ТЗ 16.11.2026 (шестое письмо): урон тарана — по физическому контакту: удар с разгона площадного урона не нанос |
+| 1998 | `charge_shield` | `true` | ТЗ 16.11.2026 (седьмое письмо, п. 2): живой щит — таран конницы (круг удара, толчок соседей, веер, прорыв) дей |
+| 2000 | `spear_brace` | `true` | ТЗ 16.11.2026 (письмо 11, «живой таран»): копья останавливают натиск, только если копейщик СТОИТ (в «Защите» — |
+| 2001 | `spear_brace_sec` | `1.5` |  |
+| 2003 | `spear_mutual` | `true` | Взаимный удар в лоб на упёртые копья: всадник вклинивается на spear_wedge_m, теснит и валит первый ряд (доля к |
+| 2004 | `spear_counter_kill` | `0.11` |  |
+| 2005 | `spear_counter_wound` | `0.20` |  |
+| 2006 | `spear_front_kill` | `0.17` |  |
+| 2007 | `spear_front_wound` | `0.17` |  |
+| 2008 | `spear_front_wound_frac` | `0.45` |  |
+| 2009 | `spear_wedge_m` | `1.0` |  |
+| 2011 | `spear_cav_counter_only` | `true` | «Приём копья» ×3 по КОННИЦЕ — только контрударом при встрече натиска (spear_mutual); в затяжной рубке копейщик |
+| 2013 | `cav_trample_fall` | `true` | Затаптывание: вперёд отлетает только принявший удар на острие коня; стоящие у траектории (ближе trample_fall_r |
+| 2014 | `trample_fall_r` | `1.0` |  |
+| 2015 | `trample_side_kill` | `0.06` |  |
+| 2017 | `cav_fly_through` | `true` | ТЗ 16.11.2026 (письмо 12, скриншоты): в мечников, рыцарей, лучников конница ВЛЕТАЕТ НАСКВОЗЬ — не вязнет и не  |
+| 2019 | `knock_stagger` | `true` | ТЗ 17.11.2026 (письмо 13, п. 1): сбитые с ног встают вразнобой — срок лежания ×0.7…1.5 по бойцу (false — все р |
+| 2020 | `stand_stun_sec` | `1.0` |  |
+| 2022 | `cav_no_knockdown` | `true` | П. 3: конницу и свиновсадников не сбить с ног (урон и толчок остаются); false — падают, как пехота |
+| 2024 | `charge_lance_sec` | `0.8` | П. 6: за столько секунд до расчётного контакта всадник на разгоне переходит на ленту атаки (копья вперёд) и де |
+| 2026 | `van_pass` | `true` | П. 4: мечники, двуручники и конница проходят сквозь своих копейщиков и стрелков ДРУГОГО отряда, даже дерущихся |
+| 2027 | `van_yield_m` | `0.22` |  |
+| 2029 | `cav_plow` | `true` | П. 2: конница под приказом хода расталкивает чужую пехоту и выезжает из свалки (кого отжимает, кого бросает, к |
+| 2030 | `plow_speed_k` | `0.6` |  |
+| 2031 | `plow_throw` | `0.28` |  |
+| 2032 | `plow_trample` | `0.12` |  |
+| 2033 | `plow_dmg` | `0.35` |  |
+| 2035 | `boar_fight_on` | `true` | П. 5: свиноконница орды рубится до конца — из первой рубки выходит только от копий в лоб и при потере половины |
+| 2037 | `charge_fist` | `true` | П. 6: на взводе разгона всадник берёт цель в своей полосе (отряд идёт параллельно, а не разлетается по чужому  |
+| 2038 | `charge_fist_k` | `0.8` |  |
+| 2040 | `am_repeat_guard` | `true` | ТЗ 17.11.2026 (лучники под [A]): повторный ПКМ рядом с кликом [A] в течение 0.9 с — тот же приказ, а не обычны |
+| 2042 | `am_archer_support` | `true` | Жалоба 20.11.2026: отряд лучников под [A], у которого в (дальность лука + 28 м) дерётся свой отряд, сам подход |
+| 2045 | `am_archer_watch` | `false` | Жалоба 20.11.2026: отряд лучников игрока, дошедший по [A], остаётся в дозоре до следующего приказа — бой своих |
+| 2047 | `am_archer_hold_at_dest` | `true` | ТЗ 21.11.2026 (решение владельца по лучникам): поддержка своих (am_archer_support) — только на марше [A] по хо |
+| 2049 | `fire_line_rows_reach` | `true` | Жалоба 20.11.2026: линия стрельбы за своим фронтом — шеренг столько, чтобы последняя была не дальше 0.95 дальн |
+| 2051 | `am_button_live` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 5): кнопка [A] панели команд горит, пока у выделения выполняется марш с бо |
+| 2053 | `am_drop_defense` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 5): [A] игрока снимает «Защиту» — отряд переводится в «вольно», как кнопко |
+| 2055 | `am_no_panic_chase` | `true` | ТЗ 20.11.2026 (четвёртое письмо, п. 5): командир [A] не сворачивает на бегущего в панике (белый флаг) позади к |
+| 2057 | `am_passed_near` | `true` | Отряд под [A], которого бой унёс дальше 16 м от его точки, не считается «прошедшим точку» и возвращается к ней |
+| 2059 | `squad_wiped_by_getter` | `true` | Хвост шлюза 16.11.2026: отряд, чью гибель первым заметил геттер squad_members (в кадре смерти последнего), пол |
+| 2061 | `leash_no_reintercept` | `true` | Хвост шлюза 16.11.2026: после обрыва поводка погони боец, идущий на пост, 5 с не перехватывает чужого по тайме |
+| 2063 | `am_lost_fit` | `true` | ТЗ 22.11.2026 (п. B, страховка в SquadCommander): отряд [A], которому марш переиздан «потерянным»/«застоем» AM |
+| 2065 | `am_keep_engaged` | `true` | ТЗ 21.11.2026 (разбор партии, п. 1а): командир [A] не переназначает бойца, у которого враг уже на длине оружия |
+| 2067 | `am_assist_busy` | `true` | ТЗ 21.11.2026 (п. 1б): подход к угрозе (_assist_move) не шлётся отряду, у которого рубится не меньше AM_BUSY_F |
+| 2069 | `am_resume_back45` | `false` | ТЗ 21.11.2026 (п. 1в): марш [A] после стычки назад не ведёт, если точка позади больше чем на 45° от курса (AM_ |
+| 2071 | `pull_stuck_all` | `false` | ТЗ 21.11.2026 (п. 2): проверка «стою на месте в шаге от удара» — для всех родов (было только конница): сдвиг < |
+| 2073 | `release_spacing_kind` | `true` | ТЗ 21.11.2026 (третье письмо, п. 1): отряд, выпущенный из крепости, строится с шагом своего рода (двуручники × |
+| 2075 | `big_no_brake` | `true` | ТЗ 21.11.2026 (третье письмо, п. 3): туша не тормозит от дальних выстрелов — удар стрелка с крыши/из гарнизона |
+| 2077 | `rage_hotkeys_off` | `true` | ТЗ 21.11.2026 вечер: двойного ПКМ и [R] у способностей нет — «Яростная атака» и натиск фаланги вызываются толь |
+| 2079 | `train_busy_visible` | `true` | ТЗ 21.11.2026 вечер: идущее улучшение найма — светлая зелёная кнопка вместо почти чёрной |
+| 2081 | `keep_knight_green` | `true` | ТЗ 21.11.2026 вечер: кнопка найма рыцаря в крепости — на зелёном фоне, как у рабочих (была серой и казалась не |
+| 2083 | `cav_fight_to_half` | `true` | ТЗ 21.11.2026 вечер: конница орды, ввязавшись в рубку, выходит только при потере половины (выход «копья в лоб» |
+| 2085 | `am_defense_return` | `true` | ТЗ 21.11.2026 вечер (РАЗВОРОТ 20.11 «стойка по прибытии не возвращается»): [A] снимает «Защиту» на ход и бой и |
+| 2087 | `rush_range_k` | `1.2` | ТЗ 21.11.2026 вечер: дистанции начала рывка «вольно»/ярости, срыва стены щитов и окна разгона конницы ×1.2 |
+| 2089 | `tail_catch_up` | `true` | ТЗ 21.11.2026 вечер: задние ряды догоняют авангард — темп хвоста [A] ×1.4 с отставания 4 м (было ×1.25 с 6 м), |
+| 2091 | `ff_guard` | `true` | ТЗ 21.11.2026 вечер: правило «свои — не цель» (раскладка фронта [A] по стороне отряда, отказ squad_attack_squa |
+| 2093 | `cav_cd_on_start` | `true` | ТЗ 22.11.2026, п. Б6: откат чарджа (15 с) взводится в начале разгона отряда, синхронно с кличем/рывком/копьём; |
+| 2095 | `retreat_alert_big` | `true` | ТЗ 22.11.2026 (день), п. 6: «!» отхода в крепость того же размера и вида, что у паники, но без мигания |
+| 2097 | `block_front_draw` | `true` | ТЗ 23.11.2026, п. 2: передняя грань кругов фундамента (block_circles) — у земли под низом рисунка, а не BLOCK_ |
+| 2099 | `form_button_apply_now` | `true` | ТЗ 23.11.2026, п. 4: клик по кнопке [1]/[2]/[3] над мини-картой сразу перестраивает ВЫДЕЛЕННЫЕ отряды на месте |
+| 2101 | `am_archer_dest_scan` | `true` | ТЗ 22.11.2026, п. Б3: дошедшие под [A] стрелки подходят к бою своих, если он не дальше дальности лука + 10 м ( |
+| 2103 | `cav_gap_stop` | `true` | ТЗ 22.11.2026, п. Б5: прорыв конницы гаснет у упёртого копья сбоку от пути (не протекает в щели между отрядами |
+| 2105 | `pull_stuck_cav` | `true` | ТЗ 22.11.2026, п. Б5: стоящий в телах всадник с целью за длиной оружия ищет врага рядом (pull_stuck_all — толь |
+| 2107 | `pull_stuck_ai` | `true` | ТЗ 22.11.2026, п. Б3: «стоят в шаге от удара» — поиск врага в длине оружия у вставшего бойца для красного ИИ и |
+| 2109 | `archer_own_scan` | `true` | ТЗ 22.11.2026 (лучники молчат под [A]): стрелок в покое, которому радар отряда (дальность от знаменосца) не да |
+| 2111 | `fire_line_in_range_stay` | `true` | ТЗ 22.11.2026 (лучники молчат под [A]): линия стрельбы (SquadCommander._archers_fire_line) не уводит на ячейку |
+| 2113 | `fire_line_reserve` | `true` | ТЗ 22.11.2026 (задние лучники в кашу): свежая линия стрельбы отряда — бронь на FIRE_LINE_HOLD_MS×2; линия сосе |
+| 2115 | `volley_wait_cap` | `true` | ТЗ 22.11.2026 (лучники молчат под [A]): в режиме залпа готовый стрелок с целью в дальности ждёт окна не дольше |
+| 2117 | `archer_retarget_any` | `true` | ТЗ 22.11.2026 (лучники молчат): стрелок, бросающий цель, ушедшую за дальность, берёт другого врага в дальности |
+| 2119 | `archer_declump` | `false` | ТЗ 22.11.2026 (задние лучники в кашу): отряд стрелков под [A], вошедший в стоящий отряд стрелков своей стороны |
+| 2121 | `archer_line_behind` | `true` | ТЗ 22.11.2026 (вечер): линия стрелков при наложении на соседа встаёт ПОЗАДИ него (если достаёт) или в первое с |
+| 2123 | `archer_line_declump` | `false` | Под archer_line_behind: расцепка уже СТОЯЩИХ отрядов (ход на свободное место с силой) |
+| 2125 | `reload_debt_spread` | `true` | ТЗ 22.11.2026 (вечер): долг перезарядки после быстрого перевода огня гасится частями (≤ 0.25 cd за выстрел), а |
+| 2127 | `def_wall_nav` | `true` | ТЗ 23.11.2026 (застряли в деревьях в «Защите»): ход стены фаланги к точке приказа (Unit._phalanx_march) идёт в |
+| 2129 | `am_landed_guard` | `true` | ТЗ 23.11.2026 (брод): марш [A] выброшен из очереди (player_gen) — точка не «где стою», а клик со сдвигом отряд |
+| 2131 | `order_gen_split` | `true` | ТЗ 23.11.2026 (брод, корень): очередь раздачи сверяет Unit.order_gen — его поднимают только приказы игрока (хо |
+| 2133 | `panic_drop_am` | `true` | ТЗ 24.11.2026, п. 1 (паника жёлтых/гоблинов/туш): срыв в панику снимает марш [A] командира с отряда (иначе по  |
+| 2135 | `player_form_approach_bld` | `true` | ТЗ 24.11.2026, п. 3 (ПКМ по пню через брод — FPS падает до брода): далёкая ПОСТРОЙКА у пешего рукопашного отря |
+| 2137 | `front_band_compact` | `true` | Удержанный резерв ленты стоит только в плотной глубине за фронтом своего отряда, дальний хвост подтягивается ( |
+| 2139 | `cav_fist_tight` | `true` | Кулак конницы туже: круг 3.5 + 0.15 на всадника, рубящийся — до 1.2 круга (ТЗ 28.11.2026, письмо 2, п. 3) |
+| 2141 | `tail_join` | `true` | Стоящий без цели боец дерущегося отряда берёт ближайшую цель товарищей (ТЗ 28.11.2026, письмо 2, п. 2; зонд qa |
+| 2143 | `front_band_near_free` | `false` | Резерв ленты не стоит, если цель в FB_NEAR_FREE_M за длиной оружия (qa_mass_ford: «статуй» −25…−50 %, тик в шу |
+| 2145 | `order_ray_terrain` | `true` | ТЗ 26.11.2026, п. 4: точка приказа по земле (ПКМ, растяжка, [A]) — пересечение луча с РЕЛЬЕФОМ, а не с плоским |
+| 2147 | `lock_approach_far` | `true` | ТЗ 25.11.2026, п. 2: предел погони под замком игрока не меньше дистанции до цели в миг приказа + запас (Unit._ |
+| 2149 | `form_inplace_front_post` | `true` | ТЗ 24.11.2026, п. 4: кнопки [1]/[2]/[3] перестраивают на месте от самого переднего ПОСТА строя (SelectionManag |
+| 2151 | `crowd_arrive` | `true` | ТЗ 24.11.2026, п. 3 («бег на месте» по концу приказа): отряд объявил прибытие, а боец 2 с не продвигается к сл |
+| 2153 | `blink_sync` | `true` | ТЗ 24.11.2026, п. 7 (скриншот 235346): боец, его флажок и белый «!» мигают одной фазой от Unit.game_ms — синус |
+| 2155 | `slot_count_corner` | `true` | ТЗ 25.11.2026 (вечер), п. 4: число отрядов рода — внутри слота, в правом верхнем углу (HUD._filter_slot), стро |
+| 2157 | `sandbox_cfg_chain` | `true` | Песочница: нетронутый ползунок из файла не перебивает конфиг, «КОНФИГ» действует сразу, вкладки мечников/двуру |
+| 2159 | `boar_charge_strict` | `true` | Свиноконница: шок только от настоящего тарана — взвод с местом для разбега, удар после своего пробега на скоро |
+| 2161 | `am_archer_guard_keep` | `true` | Лучники под [A]: страж марша ядра не гаснет от приказов командира — враг в 0.95 дальности будит и останавливае |
+| 2163 | `lock_archer_way_fire` | `1` | Лучники под замком (ПКМ) на подходе отвечают: 0 — нет, 1 — тем, кто бьёт их отряд, 2 — тем, кто бьёт любого на |
+| 2164 | `boar_runup_tol` | `0.7` | доля charge_min_runup к зачёту (опоздание шардированного тика) |
+| 2165 | `boar_charge_speed_k` | `0.8` | средняя скорость своего пробега ≥ доли базовой скорости |
+| 2166 | `boar_charge_cd_sec` | `8.0` | откат натиска каждого всадника, с |
+| 2168 | `boar_rear_charge` | `true` | Натиск во фланг/тыл (27.11.2026): сектор удара — по курсу строя жертвы (как «копья держат лоб»), а не по напра |
+| 2169 | `boar_rear_runup_k` | `0.5` | доля charge_min_runup к зачёту при заходе во фланг/тыл |
+| 2171 | `spot_by_fact` | `true` | ТЗ 25.11.2026 (вечер), п. 1: место у флажка занимает пост отряда, только пока отряд на нём или идёт к нему; уш |
+| 2173 | `door_patience_at_gate` | `true` | ТЗ 25.11.2026 (вечер), п. 1: терпение у дверей гарнизона (широкий допуск входа 5 м) считается от прихода перво |
+| 2175 | `reform_return_post` | `true` | ТЗ 26.11.2026, п. 5: отряд игрока после стычки смыкается в разметку своего приказа (≤ 30 м), а не по месту боя |
+| 2177 | `cav_fist_respect_lock` | `true` | ТЗ 30.11.2026 (партия 29.11): стяжка конницы в кулак (Unit._shock_cohesion) не трогает всадника под ПКМ-замком |
+| 2179 | `march_pace` | `true` | ТЗ 30.11.2026 (партия 29.11): темп колонны на ОБЫЧНОМ марше отряда игрока (GameManager._march_pace) — голова з |
+| 2181 | `ease_engage_order_guard` | `true` | ТЗ 30.11.2026 (партия 29.11): «Вольно — в бой отрядом» (GameManager.squad_ease_engage) не срывает отряд, у ког |
+| 2183 | `spot_cheap` | `true` | ТЗ 30.11.2026: GameManager.free_squad_spot считает центр чужого отряда раз на вызов и пропускает заведомо далё |
+
+### ПЕРЕНЕСЕНО РЕВИЗИЕЙ РАЗДЕЛОВ 09.12.2026 (ручки по смыслу отсюда; значения не менялись)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 2188 | `order_batch_ms` | `2.5` | (было в разделе «ЯДРО И ФИЗИКА») Бюджет раздачи приказа движения за кадр, мс (отряд целиком; первый отряд — вс |
+| 2191 | `order_batch_line` | `true` | (было в разделе «ЯДРО И ФИЗИКА») Очередь раздачи покрывает и растяг ПКМ (линия), и ПКМ-атаку большой группой ( |
+| 2193 | `order_batch_attack` | `true` | (было в разделе «ЯДРО И ФИЗИКА») |
+| 2196 | `order_batch_split` | `true` | (было в разделе «ЯДРО И ФИЗИКА») Партия .exe 30.11.2026 (рывок на клике атаки / [A] у брода): запись очереди р |
+| 2199 | `order_batch_split_ms` | `3.5` | (было в разделе «ЯДРО И ФИЗИКА») Бюджет раздачи за кадр при order_batch_split, мс: больше — армия получает при |
+| 2201 | `order_batch_min_men` | `150` | (было в разделе «ЯДРО И ФИЗИКА») |
+| 2204 | `am_order_queue` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») Приказы командира [A] бойцам — очередью с бюджетом времени на кадр (Squ |
+| 2207 | `am_buildings` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») Attack-Move сносит чужие постройки по ходу (SquadCommander._scan_buildi |
+| 2210 | `am_dest_after_queue` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») Масс-прогоны 15.11.2026: клик [A] большой группой при order_batch — точ |
+| 2213 | `am_archer_bld_range` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») Стрелки под [A] замечают чужую постройку с дальности лука и вне сектора |
+| 2216 | `am_bld_wide` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») ТЗ 21.11.2026 вечер: [A] замечает чужую постройку с 20 м (было 12) и вб |
+| 2219 | `am_building_goal` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») ТЗ 14.11.2026 (третье письмо, узел 3, «[A] по пню — 38 FPS»): [A] по чу |
+| 2222 | `fa_bld_no_deadline` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») Лог .exe 24.11.2026: подход строем к ПОСТРОЙКЕ (player_form_approach_bl |
+| 2225 | `lock_bld_resume` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») Лог .exe 24.11.2026: замок игрока на ПОСТРОЙКЕ не снимается, когда боец |
+| 2228 | `bld_rear_hold` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») ТЗ 21.11.2026 вечер: у постройки бьют ряды 0-1 рукопашного отряда, задн |
+| 2231 | `archer_queue_stop` | `true` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») ТЗ 22.11.2026 (вечер): стрелок под [A], упёршийся в стоящего стрелка ЧУ |
+| 2234 | `ally_queue_depth` | `3.0` | (было в разделе «ЭКОНОМИКА И СТРОЙКА») ТЗ 02.11.2026: очередь задних рядов (ally_queue) держит только тех, ком |
+| 2236 | `shock_splash_r` | `1.35` | (было в разделе «КАРТА И ПОЙМЫ») |
+| 2243 | `scan_sites` | `{…}` | Метка места вызова → число сканов |
+| 2261 | `_class_usec` | `{…}` |  |
+| 2262 | `_class_ticks` | `{…}` |  |
+| 2275 | `_class_max` | `{…}` | Худший одиночный тик по классу [мкс, состояние бойца] — пики, а не средние |
+
+### ЗОНДЫ BIGSTAND: состояния, приказы, расталкивание (одно сравнение bool на событие)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 2290 | `_state_usec` | `{…}` |  |
+| 2291 | `_state_ticks` | `{…}` |  |
+| 2304 | `_cmd_counts` | `{…}` |  |
+| 2307 | `_cmd_sids` | `{…}` | Те же события по отрядам (src\|sid → вызовов): виден отряд, которого дёргают каждую секунду |
+| 2310 | `cr_events` | `{…}` | Разбор смыканий (зонд qa_order_spam): вызывающий → [событий, бойцов]; интервалы от прошлого смыкания отряда (с |
+| 2311 | `cr_gaps` | `PackedInt32Array([0, 0, 0, 0, 0, 0])` |  |
+| 2312 | `cr_sids` | `{…}` |  |
+| 2335 | `cr_log` | `{…}` | Хронология событий строя по отряду (последние 40): смыкание, разметка, бой |
+| 2365 | `CMD_MOVE_EPS` | `3.0` | Переносы точки: тот же боец получил точку дальше CMD_MOVE_EPS от прежней (src → число); и возвраты A→B→A (точк |
+| 2366 | `_cmd_last` | `{…}` |  |
+| 2367 | `_cmd_prev` | `{…}` |  |
+| 2368 | `cmd_shift` | `{…}` |  |
+| 2369 | `cmd_flip` | `{…}` |  |
+| 2370 | `cmd_stacks` | `{…}` |  |
+| 2456 | `_prof_usec` | `{…}` | Копилки profile_physics: мкс и вызовы по веткам |
+| 2457 | `_prof_calls` | `{…}` |  |
+| 2533 | `VIS_WHY_NAMES` | `[…` | Причины пробуждений строки / отказов объявить тишину (только при vis_meter); печатает qa_bigstand/VisAb |
+| 2537 | `VIS_NOQ_NAMES` | `[…` |  |
+| 2539 | `vis_why` | `PackedInt32Array()` |  |
+| 2540 | `vis_noq` | `PackedInt32Array()` |  |
+| 2542 | `ATK_WHY_NAMES` | `[…]` | Почему тик бойца в досягаемости цели не ушёл в дрёму (только при tick_meter) |
+| 2543 | `atk_why` | `PackedInt32Array([0, 0, 0, 0, 0])` |  |
+| 2544 | `atk_dbg` | `PackedInt32Array([0, 0, 0, 0, 0])` |  |
+| 2558 | `_prof_max` | `{…}` | Худший одиночный вызов ветки profile_physics (среднее прячет пики) |
+| 2572 | `fw_art` | `PackedStringArray()` | Листы, прочитанные с диска за текущий кадр (SpriteSheetParser, промах кэша): сторож называет их в строке тяжёл |
+| 2574 | `_fw` | `{…}` | Этап → мкс за ТЕКУЩИЙ кадр (чистит сторож на границе кадра) |
+| 2591 | `_tag_us` | `PackedInt64Array()` |  |
+| 2592 | `_tag_n` | `PackedInt64Array()` |  |
+| 2602 | `_fw_tot` | `{…}` | Сумма этапов кадра за замер (стендам: честная раскладка тика четырьмя парами часов на кадр, без профиля) |
+| 2606 | `_sys_usec` | `{…}` |  |
+| 2607 | `_sys_max` | `{…}` |  |
+| 2608 | `_sys_n` | `{…}` |  |
+| 2617 | `dp_hook` | `Callable()` |  |
+| 2649 | `_band_us` | `PackedInt64Array([0, 0, 0, 0])` | Зонду: цена GDScript-тика бойцов по поясам ленты (работает внутри tag_meter) |
+| 2650 | `_band_n` | `PackedInt64Array([0, 0, 0, 0])` |  |
 
 ## `scripts/economy_model.gd`
 
@@ -2700,17 +3554,37 @@
 | 15 | `FACTION_PLAYER` | `0` |  |
 | 16 | `FACTION_ENEMY` | `1` |  |
 | 18 | `FACTION_GOBLIN` | `2` | Третья сторона, враждебная всем; в условии победы не участвует |
-| 20 | `FACTION_COUNT` | `3` | Число сторон партии (нейтралы не входят); ArmyCore.Factions = 4 — с запасом под них |
-| 22 | `FACTION_NEUTRAL` | `3` | Ничейные постройки (рудник до захвата): в FACTION_COUNT не входят, строк ядра не имеют |
-| 25 | `UNIT_GROUPS` | `{…` | Группы узлов по фракциям — единственное место, где номер сопоставлен имени |
-| 31 | `BUILDING_GROUPS` | `{…` |  |
-| 54 | `_enemy_bld_groups` | `[…]` | Группы чужих зданий по фракции — общий справочник, отдаётся тем же объектом (только читать): зовётся из поиска |
+| 20 | `FACTION_NEUTRAL` | `3` | Ничейные постройки (рудник до захвата): строк ядра не имеют |
+
+### СТОРОНЫ СЛОТОВ 3–4 ЛОББИ (ТЗ 05.12.2026, ручка perf_config.lobby_slots)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 25 | `FACTION_SIDE3` | `4` | Второй Игрок (сетевой клиент) и второй/третий Компьютер — отдельные фракции. Номера ПОСЛЕ нейтралов: 3 уже зан |
+| 26 | `FACTION_SIDE4` | `5` |  |
+| 30 | `FACTION_COUNT_CLASSIC` | `3` | Число сторон партии: 3 (как было) или 6, когда лобби заводит стороны 4–5. Обход «всех сторон» — battle_faction |
+| 31 | `FACTION_COUNT_SIDES` | `6` |  |
+| 32 | `FACTION_COUNT` | `FACTION_COUNT_CLASSIC` |  |
+| 34 | `extra_sides` | `[…]` | Стороны 4–5, заведённые лобби (пусто — классика) |
+| 36 | `ai_sides` | `[…]` | Стороны под Компьютером (EnemyAI): красный и Компьютеры слотов 3–4 |
+| 38 | `_human` | `[…]` | «Людские» стороны (игрок, красный, стороны слотов): цели орды, рудники |
+| 40 | `_battle` | `[…]` | Все боевые стороны без нейтрала |
+| 69 | `UNIT_GROUPS` | `{…` | Группы узлов по фракциям — единственное место, где номер сопоставлен имени |
+| 77 | `BUILDING_GROUPS` | `{…` |  |
+
+### СОЮЗЫ СТОРОН (ТЗ 03.12.2026, каркас лобби, ручка lobby_alliances)
+
+| Строка | Параметр | Значение | Назначение |
+|---:|---|---|---|
+| 97 | `_ally_mask` | `0` | Матрица союзов партии битами (a * FACTION_COUNT + b). Пусто — как прежде: враг любая другая фракция. Ставит Ga |
+| 98 | `alliances_on` | `false` |  |
+| 130 | `_enemy_bld_groups` | `[…]` | Группы чужих зданий по фракции — общий справочник, отдаётся тем же объектом (только читать): зовётся из поиска |
 
 ### РЕСУРСЫ
 
 | Строка | Параметр | Значение | Назначение |
 |---:|---|---|---|
-| 68 | `RESOURCE_WOOD` | `0` |  |
-| 69 | `RESOURCE_GOLD` | `1` |  |
-| 70 | `RESOURCE_STONE` | `2` |  |
-| 71 | `RESOURCE_FOOD` | `3` |  |
+| 144 | `RESOURCE_WOOD` | `0` |  |
+| 145 | `RESOURCE_GOLD` | `1` |  |
+| 146 | `RESOURCE_STONE` | `2` |  |
+| 147 | `RESOURCE_FOOD` | `3` |  |

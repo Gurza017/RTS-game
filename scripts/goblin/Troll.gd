@@ -320,6 +320,10 @@ const _GSTroll := preload("res://scripts/game_settings.gd")
 const _OptT := preload("res://scripts/perf_config.gd")
 const DEATH_LIFE_SEC := 900.0     # как у тел общего слоя (CorpseRenderer.LIFE_SEC)
 const CORPSE_NAME := "TrollCorpse"
+## Туша тускнеет: пауза после гибели, длительность перехода и шаг таймера, с
+const CORPSE_DULL_DELAY := 2.0
+const CORPSE_DULL_SEC := 10.0
+const CORPSE_DULL_STEP := 0.25
 var _last_hit_from: Vector3 = Vector3.INF
 ## Узел лежащего тела (для стрелы снайпера в голове, см. snipe_head_spot)
 var _corpse_node: Node3D = null
@@ -345,10 +349,13 @@ func _falls_screen_right() -> bool:
 ## Ответ: [кадры, ширина кадра px, высота среза px] или [] — листа нет
 static var _corpse_cut: Dictionary = {}
 
-static func corpse_cut(mirror: bool) -> Array:
+static func corpse_cut(mirror: bool, bare: bool = false) -> Array:
 	var keep: bool = _OptT.troll_corpse_cache
+	# bare — туша БЕЗ обломков дубины (они лежат отдельными квадами вразнобой,
+	# troll_club_scatter); свой ключ кэша, ответ дополнен срезом сверху [3]
+	var ckey: Variant = (3 if mirror else 2) if bare else mirror
 	if keep:
-		var hit: Variant = _corpse_cut.get(mirror)
+		var hit: Variant = _corpse_cut.get(ckey)
 		if hit != null:
 			return hit
 	var res: Array = []
@@ -360,7 +367,7 @@ static func corpse_cut(mirror: bool) -> Array:
 		var fw: int = img.get_width() / frames
 		# Обломки дубины — поверх кадров туши, до поиска среза строк
 		# (обломок падает ниже ступней — срез обязан его захватить)
-		if _OptT.troll_club_parts:
+		if _OptT.troll_club_parts and not bare:
 			img = img.duplicate() as Image
 			if img.is_compressed():
 				img.decompress()
@@ -394,17 +401,120 @@ static func corpse_cut(mirror: bool) -> Array:
 				if mirror:
 					fr.flip_x()
 				texs.append(ImageTexture.create_from_image(fr))
-			res = [texs, fw, ch]
+			res = [texs, fw, ch, top]
 	if keep:
-		_corpse_cut[mirror] = res
+		_corpse_cut[ckey] = res
 	return res
+
+## ── ОБЛОМКИ ДУБИНЫ ВРАЗНОБОЙ (ТЗ 17.12.2026, ручка troll_club_scatter) ─────
+## Обломки были впечатаны в кадры туши: у каждого павшего тролля дубина лежала
+## одинаково между ног. Теперь каждый обломок — свой квад-декаль: лента
+## ClubPartN обрезана по общему пятну рисунка, а место, угол и зеркало — от
+## точки гибели (два прогона одного боя дают одну картину).
+## Ответ club_cut: [кадры, ширина px, высота px, x0, y0 пятна в кадре] или []
+static var _club_cut: Dictionary = {}
+
+static func club_cut(part: int) -> Array:
+	var hit: Variant = _club_cut.get(part)
+	if hit != null:
+		return hit
+	var res: Array = []
+	var ct := load(SHEET_DIR + String(CLUB_SHEETS[part])) as Texture2D
+	var ci: Image = ct.get_image() if ct != null else null
+	if ci != null:
+		if ci.is_compressed():
+			ci.decompress()
+		ci.convert(Image.FORMAT_RGBA8)
+		var h: int = ci.get_height()
+		var frames: int = maxi(ci.get_width() / maxi(h, 1), 1)
+		var fw: int = ci.get_width() / frames
+		var u := Rect2i()
+		for f in range(frames):
+			var r: Rect2i = ci.get_region(Rect2i(f * fw, 0, fw, h)).get_used_rect()
+			if r.size.x <= 0 or r.size.y <= 0:
+				continue
+			u = r if u.size.x <= 0 else u.merge(r)
+		if u.size.x > 0:
+			var texs: Array = []
+			for f2 in range(frames):
+				texs.append(ImageTexture.create_from_image(
+					ci.get_region(Rect2i(f2 * fw + u.position.x, u.position.y, u.size.x, u.size.y))))
+			res = [texs, u.size.x, u.size.y, u.position.x, u.position.y]
+	_club_cut[part] = res
+	return res
+
+## Разброс обломка: [сдвиг вбок м, сдвиг вверх по экрану м, угол °, зеркало].
+## Отлёт 0.5-2 м в сторону от туши, угол до ±80°, сторона и зеркало — жребий
+## по точке гибели и номеру обломка
+static func club_scatter(dp: Vector3, part: int) -> Array:
+	var k: float = dp.x * 12.9898 + dp.z * 78.233 + float(part) * 37.719
+	var h0: float = fposmod(sin(k) * 43758.5453, 1.0)
+	var h1: float = fposmod(sin(k + 1.37) * 24634.6345, 1.0)
+	var h2: float = fposmod(sin(k + 2.91) * 15731.7431, 1.0)
+	var h3: float = fposmod(sin(k + 4.53) * 37199.1337, 1.0)
+	var side: float = -1.0 if h0 < 0.5 else 1.0
+	var dist: float = lerpf(0.5, 2.0, h1)
+	var ang: float = (h2 - 0.5) * 1.75          # ±50° от горизонтали
+	return [side * dist * cos(ang), dist * sin(ang) * 0.7,
+		(h3 - 0.5) * 160.0, fposmod(h0 * 2.0, 1.0) < 0.5]
+
+## Поставить обломки отдельными квадами под узлом туши. Ответ — их записи
+## [материал, кадры] для общего листания ленты
+func _scatter_clubs(mi: MeshInstance3D, mirror: bool, fw: int, top: int, ch: int,
+		tilt: float, gp: Vector3, gy: float, top_y: float, tone: Color) -> Array:
+	var out: Array = []
+	var px: float = _GobCfgT.TROLL_PIXEL_SIZE
+	var vs: float = _BBUtil.V_STRETCH
+	var tr: float = deg_to_rad(tilt)
+	for part in range(CLUB_SHEETS.size()):
+		var cc: Array = club_cut(part)
+		if cc.is_empty():
+			continue
+		var texs: Array = cc[0]
+		var cw: float = float(cc[1]) * px
+		var chh: float = float(cc[2]) * px
+		var sc: Array = club_scatter(gp, part)
+		# Место обломка в кадре туши (центр пятна по X, низ пятна по Y)
+		var fx: float = (float(cc[3]) + float(cc[1]) * 0.5 - float(fw) * 0.5) * px
+		if mirror:
+			fx = -fx
+		var up: float = float(top + ch - (int(cc[4]) + int(cc[2]))) * px * vs
+		var q := QuadMesh.new()
+		q.size = Vector2(cw, chh)
+		var m: ShaderMaterial = _BBUtil.make_material(texs[0], tone, 0.5, 0.0)
+		m.set_shader_parameter("frame_count", 1.0)
+		m.set_shader_parameter("frame_fps", 0.0)
+		m.set_shader_parameter("world_fixed", 1.0)
+		m.set_shader_parameter("ground_decal", 1.0)
+		m.set_shader_parameter("depth_anchor_on", 1.0)
+		m.set_shader_parameter("depth_anchor", Vector3(gp.x, top_y, gp.z))
+		m.set_shader_parameter("decal_lift", 0.14)
+		q.material = m
+		var cn := MeshInstance3D.new()
+		cn.name = "ClubPart%d" % (part + 1)
+		cn.mesh = q
+		cn.add_to_group("troll_corpse")
+		cn.set_meta("club", true)
+		mi.add_child(cn)
+		# Мировая точка и угол; узел туши накренён — вычитаем её крен
+		var wp := Vector3(gp.x + fx + float(sc[0]),
+			maxf(gy + up + float(sc[1]), gy - chh * 0.25) + chh * 0.5, gp.z)
+		var d: Vector3 = wp - mi.global_position
+		cn.position = Vector3(d.x * cos(-tr) - d.y * sin(-tr), d.x * sin(-tr) + d.y * cos(-tr), 0.0)
+		cn.rotation_degrees = Vector3(0.0, 0.0, float(sc[2]) - tilt)
+		if bool(sc[3]) != mirror:
+			cn.scale = Vector3(-1.0, 1.0, 1.0)
+		cn.set_meta("scatter", sc)
+		out.append([m, texs])
+	return out
 
 func _leave_corpse() -> void:
 	var main = GameManager.main
 	if main == null:
 		return
 	var mirror: bool = _falls_screen_right()
-	var cut: Array = corpse_cut(mirror)
+	var scatter: bool = _OptT.troll_club_scatter and _OptT.troll_club_parts
+	var cut: Array = corpse_cut(mirror, scatter)
 	if cut.is_empty():
 		super._leave_corpse()
 		return
@@ -453,19 +563,57 @@ func _leave_corpse() -> void:
 	# гибели, проигрывал сортировку и уходил под неё. Теперь туша — мусор на
 	# земле, как пепелище (ground_decal в cyl_billboard): глубина пикселя —
 	# грунт под ним; плоскость — по высшей точке грунта в пятне рисунка
-	if _OptT.big_corpse_under:
-		var top_y: float = gy
-		var hx: float = q.size.x * 0.5
-		for ix in range(-2, 3):
-			for iz in range(-2, 3):
-				top_y = maxf(top_y, GameManager.get_terrain_height(
-					gp.x + hx * float(ix) * 0.5, gp.z + hx * float(iz) * 0.5))
-		mat.set_shader_parameter("ground_decal", 1.0)
-		mat.set_shader_parameter("depth_anchor_on", 1.0)
-		mat.set_shader_parameter("depth_anchor", Vector3(gp.x, top_y, gp.z))
-		mat.set_shader_parameter("decal_lift", 0.10)
+	var top_y: float = gy
+	var hx: float = q.size.x * 0.5
+	for ix in range(-2, 3):
+		for iz in range(-2, 3):
+			top_y = maxf(top_y, GameManager.get_terrain_height(
+				gp.x + hx * float(ix) * 0.5, gp.z + hx * float(iz) * 0.5))
+	mat.set_shader_parameter("ground_decal", 1.0)
+	mat.set_shader_parameter("depth_anchor_on", 1.0)
+	mat.set_shader_parameter("depth_anchor", Vector3(gp.x, top_y, gp.z))
+	mat.set_shader_parameter("decal_lift", 0.10)
 	main.world_root().add_child(mi)
 	mi.global_position = Vector3(gp.x, gy + q.size.y * 0.5, gp.z)
+	var clubs: Array = []
+	if scatter and cut.size() > 3:
+		clubs = _scatter_clubs(mi, mirror, fw, int(cut[3]), ch, tilt, gp, gy, top_y,
+			GameManager.corpses.troll_modulate())
+	# ── ТУША ТУСКНЕЕТ (ТЗ 17.12.2026, ручка troll_corpse_tint) ─────────────
+	# Красная подкраска гибели (спринт 15) оставалась навсегда: на поле, где
+	# тела гоблинов приглушены, туши горели ярко-бурым, в воде — тоже. После
+	# падения множитель за CORPSE_DULL_SEC уходит к мёртвому тону
+	# (CorpseRenderer.troll_dead_modulate), в воде — с подмесом тона воды
+	if _OptT.troll_corpse_tint:
+		var wet: bool = GameManager.corpses._wet_frac(self, gp, gy) > 0.0
+		mi.set_meta("wet", wet)
+		mi.set_meta("dull", 0.0)
+		var dull := Timer.new()
+		dull.wait_time = CORPSE_DULL_STEP
+		dull.one_shot = false
+		mi.add_child(dull)
+		var left: Array = [CORPSE_DULL_DELAY + CORPSE_DULL_SEC]
+		var mats: Array = [mat]
+		for ce in clubs:
+			mats.append(ce[0])
+		# Константы — в локальные: узел тролля к первому такту уже освобождён
+		var d_step: float = CORPSE_DULL_STEP
+		var d_sec: float = CORPSE_DULL_SEC
+		var cr = GameManager.corpses
+		dull.timeout.connect(func():
+			left[0] -= d_step
+			var k: float = clampf(1.0 - left[0] / d_sec, 0.0, 1.0)
+			if k <= 0.0:
+				return
+			mi.set_meta("dull", k)
+			var c: Color = cr.troll_dead_modulate(k, wet)
+			var ds: float = cr.troll_dead_desat(k)
+			for m2 in mats:
+				(m2 as ShaderMaterial).set_shader_parameter("modulate", c)
+				(m2 as ShaderMaterial).set_shader_parameter("desaturate", ds)
+			if k >= 1.0:
+				dull.stop())
+		dull.start()
 	# Кадры листает свой таймер под узлом тела: лента идёт с НУЛЕВОГО кадра
 	# (шейдерные часы TIME общие и с момента гибели не отсчитываются), а
 	# узел тролля к следующему кадру уже освобождён — корутина на нём умерла бы
@@ -489,6 +637,9 @@ func _leave_corpse() -> void:
 			return
 		mat.set_shader_parameter("albedo_tex", texs[step[0]])
 		mi.set_meta("frame", step[0])
+		for ce in clubs:
+			var ctx: Array = ce[1]
+			(ce[0] as ShaderMaterial).set_shader_parameter("albedo_tex", ctx[mini(step[0], ctx.size() - 1)])
 		if step[0] == touch:
 			var fx = GameManager.ground_fx()
 			if fx != null and fx.has_method("giant_fall") and _GSTroll.dust_fx():
@@ -677,7 +828,7 @@ func _release_swing() -> void:
 		if n == null or not is_instance_valid(n):
 			continue
 		var v := n as Unit
-		if v == null or v.is_dead() or v.faction == faction:
+		if v == null or v.is_dead() or (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))):
 			continue
 		var off: Vector3 = v.global_position - mp
 		off.y = 0.0
@@ -769,7 +920,7 @@ func _shove_ring() -> void:
 		if u == null or not is_instance_valid(u):
 			continue
 		var v := u as Unit
-		if v == null or v.is_dead() or v.faction == faction:
+		if v == null or v.is_dead() or (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))):
 			continue
 		var off: Vector3 = v.global_position - mp
 		off.y = 0.0
@@ -898,7 +1049,7 @@ func raid_phase() -> String:
 	return String(_raid.get("phase", ""))
 
 func _raid_faction_ready() -> int:
-	for f in [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY]:
+	for f in Constants.human_sides():
 		if GameManager.faction_sheep_count(f) > _GobCfgT.TROLL_RAID_SHEEP:
 			return f
 	return -1

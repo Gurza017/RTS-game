@@ -262,11 +262,30 @@ func march_clock_due() -> float:
 func _march_clock_advance(elapsed: float) -> void:
 	_sniper_t -= elapsed
 
+## Стоящий стрелок ждёт такт авто-агро в ядре (ручка archer_idle_wait): не
+## снайпер и без отложенного выстрела — своих покадровых дел у него нет.
+## Пропущенное время часам статуса снайпера возвращает tick_physics
+var _iw_from_ms: int = 0
+func _idle_wait_kind() -> bool:
+	if not _OptA.archer_idle_wait or _sniper or _snipe_pending_t >= 0.0 or garrisoned:
+		return false
+	_iw_from_ms = Unit.now_ms
+	return true
+
 func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		bonus_ver: int = -1) -> void:
 	super.tick_physics(delta, prof, bm, bonus_ver)
 	if garrisoned or state == State.DEAD:
 		return
+	var oq: float = _own_quiet_gap(delta)
+	if oq > 0.0:
+		_sniper_t -= oq
+	if _iw_from_ms > 0:
+		# Вернулся из ожидания в ядре: часы статуса получают всё прошедшее время
+		var gap: float = float(Unit.now_ms - _iw_from_ms) * 0.001 - delta
+		_iw_from_ms = 0
+		if gap > 0.0:
+			_sniper_t -= gap
 	_sniper_t -= delta
 	if _sniper_t <= 0.0:
 		_sniper_t = SNIPER_RECHECK_SEC
@@ -278,6 +297,9 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 			_snipe_launch()
 	elif _sniper:
 		_snipe_autonomous(delta)
+	elif _atk_snooze and state == State.ATTACKING:
+		# Не снайпер и без отложенного выстрела: до конца дрёмы дел нет
+		_own_quiet_try()
 
 ## ── СНАЙПЕР СНИМАЕТ БЕГЛЕЦА САМ (15.09.2026) ───────────────────────────────
 ## Отряд стоит без цели (радар даёт цель с 20 м, огонь — с дальности лука), а
@@ -384,7 +406,7 @@ func _snipe_pick(default_target: Node3D, lone_only: bool = false) -> Node3D:
 			continue
 		var u := n as Unit
 		# Призрак «последнего выжившего» снайперу не цель (ТЗ 28.10.2026, блок 3)
-		if u == null or u.faction == faction or u.is_dead() or u.garrisoned or u._ghost:
+		if u == null or (u.faction == faction or (Constants.alliances_on and Constants.allied(faction, u.faction))) or u.is_dead() or u.garrisoned or u._ghost:
 			continue
 		if u.faction == Constants.FACTION_NEUTRAL:
 			continue

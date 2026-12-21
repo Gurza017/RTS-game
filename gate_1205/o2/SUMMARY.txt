@@ -1,0 +1,10 @@
+﻿ШЛЮЗ: стендов 8, минут 9
+qa_ai/Test                                   КРАСНЫЙ        провалов    5  ошибок   0    101 с
+qa_minimap/Test                              КРАСНЫЙ        провалов    1  ошибок   0     23 с
+qa_red_tactics/Test                          КРАСНЫЙ        провалов    1  ошибок   0    125 с
+qa_ai2/Test                                  ok             провалов    0  ошибок   0     42 с
+qa_bldattack/Test                            ok             провалов    0  ошибок   0     64 с
+qa_gold_mine/Test                            ok             провалов    0  ошибок   0     54 с
+qa_red_castles/Test                          ok             провалов    0  ошибок   0     24 с
+qa_red_keep/Test                             ok             провалов    0  ошибок   0    102 с
+НЕ ЗЕЛЁНЫХ: 3

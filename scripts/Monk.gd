@@ -191,57 +191,7 @@ func _order_centre() -> Vector3:
 const MONK_FOLLOW_DIST := 6.0
 var follow_moves: int = 0
 
-func _follow_order_squad() -> void:
-	if player_order_active() or _panicked or retreating or _retreat_goal.x != INF:
-		return
-	var c: Vector3 = _order_centre()
-	if c == Vector3.INF:
-		return
-	var to_me: Vector3 = global_position - c
-	to_me.y = 0.0
-	var d: float = to_me.length()
-	if d <= MONK_FOLLOW_DIST:
-		return
-	if _step_t > 0.0:
-		return
-	if d < 0.01:
-		to_me = Vector3(1.0, 0.0, 0.0)
-	var stand: Vector3 = c + to_me.normalized() * stand_dist()
-	if _step_to != Vector3.INF and _step_to.distance_to(stand) < _MCfg.MONK_MOVE_SLACK \
-			and state == State.MOVING:
-		return
-	_step_t = _MCfg.MONK_STEP_SEC
-	_step_to = stand
-	follow_moves += 1
-	if _Opt.cmd_meter: _Opt.cmd_src = "monk_follow"
-	command_move(GameManager.land_target(stand))
-	if _Opt.cmd_meter: _Opt.cmd_src = ""
 
-## Самый раненый в отряде приказа (или сам указанный, если он один)
-func _order_patient() -> Unit:
-	if not _order_alive():
-		return null
-	var ot := _order_target as Unit
-	if _order_sid <= 0 or not GameManager.squads.has(_order_sid):
-		return ot if _may_heal(ot) else null
-	# ФОКУС (ТЗ 15.09.2026): начатого пациента ведём до 100 %, а не выбираем
-	# самого раненого заново каждый такт — при двух одинаково побитых это
-	# читалось как «размазывает по всем»
-	if heal_target != null and is_instance_valid(heal_target):
-		var cur := heal_target as Unit
-		if _may_heal(cur) and cur.squad_id == _order_sid:
-			return cur
-	var best: Unit = null
-	var best_frac: float = 1.0
-	for m in GameManager.squad_members(_order_sid):
-		var u := m as Unit
-		if not _may_heal(u):
-			continue
-		var frac: float = u.current_health / u.max_health
-		if frac < best_frac:
-			best_frac = frac
-			best = u
-	return best
 
 ## Есть ли у отряда приказа тела, которые можно поднять (в радиусе поиска)
 func _order_corpse():
@@ -1002,39 +952,6 @@ func res_target():
 func res_left() -> float:
 	return _res_left
 
-## Раненых нет, срок остывания вышел — искать тело в радиусе лечения
-func _try_resurrect() -> bool:
-	if not can_resurrect() or _res_cool > 0.0 or GameManager.corpses == null:
-		return false
-	# ── ПРИОРИТЕТ: СНАЧАЛА ПАВШИЕ МОНАХИ ─────────────────────────────────
-	# Прямой заказ. Приоритет ПО РОДУ, а не по отряду: «свой отряд» у монахов —
-	# это Ctrl-группа игрока (сам монах — отряд из одного), а Ctrl-группы
-	# живут списком ЖИВЫХ узлов, и у тела спросить его группу уже нечем
-	var c = null
-	if _order_alive() and _order_sid > 0:
-		c = _order_corpse()
-	else:
-		c = GameManager.corpses.find_raisable_priority(faction, global_position,
-			maxf(heal_radius(), _MCfg.MONK_RES_SEARCH_RADIUS), "monk")
-	if c == null:
-		return false
-	# ── ПОЛНОСТЬЮ ВЫБИТЫЙ ОТРЯД НЕ ПОДНИМАЕТСЯ ВОВСЕ («Дух-Спас») ─────────
-	# НО ЭТО НЕ КАСАЕТСЯ ОДИНОЧЕК: у павшего монаха живых в отряде НОЛЬ
-	# всегда, и общее правило запретило бы подъём монахов насовсем
-	var csid: int = int(c.squad_id) if ("squad_id" in c) else 0
-	# Распущенного отряда (выбит до нуля) это не касается: его павших
-	# усыновляет ближайший живой отряд того же рода (GameManager.raise_squad_for,
-	# ТЗ 05.11.2026, п. 3); некуда — тело уже отсеял find_raisable_priority
-	if csid > 0 and GameManager.squads.has(csid) \
-		and not GameManager.squad_is_single_agent(csid) \
-		and _squad_alive(csid) == 0:
-		return false
-	_res_target = c
-	c.claimed_by = get_instance_id()
-	_res_spot = Vector3.INF
-	_res_left = res_sec()
-	_res_cool = res_cooldown()
-	return true
 
 # ═════════════════════════════════════════════════════════════════════════════
 # УРОН ПО МОНАХУ: ЩИТ → ВТОРОЕ ДЫХАНИЕ → САМОВОСКРЕШЕНИЕ → ОТХОД

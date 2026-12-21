@@ -1,0 +1,5 @@
+SCRIPT ERROR: Invalid call. Nonexistent function '_nearest_enemy_building' in base 'Node (GoblinAI.gd)'.
+   at: _run (res://qa_lair_ai/Test.gd:164)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://qa_lair_ai/Test.gd:164)
+       [1] pframes (res://qa_lair_ai/Test.gd:37)

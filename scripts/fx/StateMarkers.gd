@@ -108,6 +108,8 @@ class Slot:
 	var fade: float = 0.0     # 0 — невидим, 1 — проявлен
 	var leaving: bool = false # снят: догасает и освобождается
 	var gmix: float = -1.0    # последняя доля белого, отданная флагу (гирлянда)
+	var tprev: Vector3 = Vector3.INF  # точка отряда прошлого кадра (упреждение)
+	var tvel: Vector3 = Vector3.ZERO  # сглаженная скорость точки отряда
 
 var _slots: Array = []
 var _by_key: Dictionary = {}
@@ -336,8 +338,22 @@ func _process_body(delta: float) -> void:
 		if smooth:
 			# Точка отряда — каждый кадр (значок вне кадра и в тумане держит прежнюю)
 			if int(key) > 0 and GameManager.squads.has(int(key)):
-				var tp: Vector3 = _squad_point(int(key))
+				var tp: Vector3 = _squad_point(int(key), s.pulse and _OptSM.marker_lead)
 				if tp.is_finite():
+					# ── УПРЕЖДЕНИЕ (ТЗ 16.12.2026, п. 5) ── пружина отстаёт от
+					# бегущего отряда на скорость × SMOOTH_SEC (у кабанов в
+					# панике — 2-3 м: «!» бежал позади). Точка сдвигается вперёд
+					# на ту же величину по сглаженной скорости отряда; скачок
+					# медианы (перестановка бойцов) скоростью не считается
+					if _OptSM.marker_lead:
+						if s.tprev.is_finite() and delta > 0.0001:
+							var v: Vector3 = (tp - s.tprev) / delta
+							v.y = 0.0
+							if v.length_squared() > LEAD_V_MAX * LEAD_V_MAX:
+								v = s.tvel
+							s.tvel = s.tvel.lerp(v, clampf(delta / LEAD_TAU, 0.0, 1.0))
+						s.tprev = tp
+						tp += s.tvel * SMOOTH_SEC
 					s.target = tp
 			s.cur = _damp(s, delta)
 			if s.fade < 1.0:
@@ -570,6 +586,8 @@ func _free_slot(s: Slot) -> void:
 	s.white = false
 	s.fade = 0.0
 	s.vel = Vector3.ZERO
+	s.tprev = Vector3.INF
+	s.tvel = Vector3.ZERO
 	s.spr.visible = false
 	s.spr.texture = null
 	s.spr.modulate = Color(1.0, 1.0, 1.0, 1.0)
@@ -617,6 +635,7 @@ func _refresh() -> void:
 			if panic:
 				_panic_wink(sq, now)
 	_refresh_lone(now, cam)
+	_refresh_worker_groups(cam)
 	# Не отмеченные — сняты
 	var gone: Array = []
 	for key in _by_key:
@@ -661,7 +680,9 @@ func _squad_kind(sid: int, sq: Dictionary, now: int) -> int:
 		return KIND_PREPANIC
 	var stuck: bool = _stuck_fresh(sid, sq, now)
 	var alert: bool = _alert_live(sid, sq, now)
-	if stuck:
+	# Рабочие игрока — одним «?» на кучку (_refresh_worker_groups), не по одному
+	if stuck and not (_OptSM.worker_stuck_mark and int(sq["faction"]) == Constants.FACTION_PLAYER
+			and String(sq["type"]) == "worker"):
 		return KIND_STUCK
 	if alert:
 		return KIND_ALERT
@@ -681,6 +702,8 @@ const TIP_SHOCK := "Ошеломлены"
 ## ТЗ 25.11.2026, п. 3: подпись по роду ударившего (Unit.SHOCK_SRC_*)
 const TIP_SHOCK_BOAR := "Ошеломлены ударом свино-конницы"
 const TIP_SHOCK_TROLL := "Ошеломлены ударом троллей"
+## ТЗ 07.12.2026 вечер, п. 11: источник — Свинобосс (Unit.SHOCK_SRC_BOSS)
+const TIP_SHOCK_BOSS := "Ошеломлены Свинобоссом"
 ## ТЗ 18.11.2026 (четвёртое письмо): подписи остальных значков
 const TIP_PANIC := "Паникует"
 const TIP_PREPANIC := "На грани паники"
@@ -700,12 +723,14 @@ func tip_for(key: int) -> String:
 		return ""
 	var s: Slot = sv
 	if s.kind == KIND_STUCK:
-		return TIP_STUCK
+		return _WStuck.TIP if is_worker_key(key) else TIP_STUCK
 	if s.kind == KIND_SHOCK:
 		var sq: Variant = GameManager.squads.get(key)
 		var src: int = int((sq as Dictionary).get("shock_src", 0)) if sq != null else 0
 		if src == Unit.SHOCK_SRC_BOAR:
 			return TIP_SHOCK_BOAR
+		if src == Unit.SHOCK_SRC_BOSS:
+			return TIP_SHOCK_BOSS
 		if src == Unit.SHOCK_SRC_TROLL:
 			return TIP_SHOCK_TROLL
 		return TIP_SHOCK_CAV if src == Unit.SHOCK_SRC_CAV else TIP_SHOCK
@@ -990,12 +1015,25 @@ static func _all_garrisoned(sq: Dictionary) -> bool:
 ## Точка над отрядом — та же формула, что FloatMarkers.squad_point (центр из
 ## кэша, свежий отряд — медиана состава, чужой — только на освещённой земле).
 ## Своя копия, а не вызов: float_markers() заводит чужой пул как побочный эффект
-func _squad_point(sid: int) -> Vector3:
+## Скорость точки отряда, выше которой смещение считается скачком медианы, м/с
+const LEAD_V_MAX := 16.0
+## Сглаживание скорости точки, с
+const LEAD_TAU := 0.2
+## Потолок состава, для которого центр паникующего считается вживую каждый кадр
+const LIVE_CENTRE_MAX := 120
+
+func _squad_point(sid: int, live: bool = false) -> Vector3:
 	var c: Vector2 = GameManager.squad_centre_xz(sid)
 	var raw: Variant = GameManager.squads.get(sid)
 	if raw == null:
 		return Vector3.INF
 	var sq: Dictionary = raw
+	# Паникующий отряд бежит: кэш центра (раз в несколько кадров) отставал —
+	# центр берётся вживую по составу
+	if live and (sq["members"] as Array).size() <= LIVE_CENTRE_MAX:
+		var lm: Vector3 = GameManager._centroid_of(sq["members"])
+		if lm != Vector3.ZERO:
+			c = Vector2(lm.x, lm.z)
 	if not c.is_finite():
 		var m: Vector3 = GameManager._centroid_of(sq["members"])
 		if m == Vector3.ZERO:
@@ -1016,6 +1054,25 @@ func _squad_point(sid: int) -> Vector3:
 ## растяжкой (снимок qa_state_markers/Shock), и «!» на SQUAD_Y 4.2 ложился ему
 ## на грудь. Остальные — SQUAD_Y
 const SQUAD_Y_TALL := {"troll": 8.2}
+
+## ── «?» НАД КУЧКОЙ ЗАСТРЯВШИХ РАБОЧИХ ИГРОКА (ТЗ 17.12.2026, ручка
+## worker_stuck_mark) ── один значок на кучку (scripts/WorkerStuck.gd), ключ
+## слота — WORKER_KEY0 − номер кучки (у отряда ключ > 0, у одиночки — −id узла)
+const _WStuck := preload("res://scripts/WorkerStuck.gd")
+const WORKER_KEY0 := -1
+const WORKER_KEY_MIN := -64
+
+static func is_worker_key(key: int) -> bool:
+	return key <= WORKER_KEY0 and key >= WORKER_KEY_MIN
+
+func _refresh_worker_groups(cam: Camera3D) -> void:
+	if not _OptSM.worker_stuck_mark:
+		return
+	_WStuck.refresh(get_tree())
+	for i in range(_WStuck.centres.size()):
+		var c: Vector3 = _WStuck.centres[i]
+		_place(WORKER_KEY0 - i, KIND_STUCK,
+			Vector3(c.x, GameManager.get_terrain_height(c.x, c.z) + SQUAD_Y * 0.7, c.z), cam)
 
 func _refresh_lone(now: int, cam: Camera3D) -> void:
 	if _lone.is_empty():

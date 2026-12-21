@@ -42,6 +42,9 @@ func garrison_limit() -> int:
 	return roof_squads_max()
 
 func garrison_accepts(unit_type: String) -> bool:
+	# Свои стрелки крыши (roof_upgrade): ручной посадки нет
+	if roof_owned() and not _roof_seat_internal:
+		return false
 	return unit_type == "archer"
 
 ## Пост, а не лазарет
@@ -62,7 +65,7 @@ func gate_depth() -> float:
 
 ## Тик — на время очереди найма (Building) и гарнизона
 func _needs_tick() -> bool:
-	return not garrison.is_empty() or not _incoming.is_empty()
+	return not garrison.is_empty() or not _incoming.is_empty() or _def_tick_needed()
 
 ## Замковой модели у бараков нет: примитив + форма клика, картинку кладёт
 ## Building._maybe_load_building_sprite (та же коробка, что у обычной постройки)

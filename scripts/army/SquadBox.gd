@@ -269,8 +269,8 @@ func _release(sid: int) -> void:
 			u.box_leave()
 	# Вышли из боя — строй собирает обычное смыкание (squad_close_ranks сам
 	# откажет, пока отряд числится в бою)
-	if GameManager.squads.has(sid) and not GameManager.squad_in_combat(sid):
-		GameManager.call_deferred("squad_close_ranks", sid, true)
+	if GameManager.squads.has(sid) and not GameManager.squad_in_combat(sid) and not GameManager.squad_fight_near(sid):
+		GameManager.call_deferred("squad_close_ranks_auto", sid, true)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ПОСТРОЕНИЕ

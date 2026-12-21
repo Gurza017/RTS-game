@@ -5,7 +5,7 @@
 # а не фоновым Bash: десятиминутный лимит режет прогон.
 #
 #   tools/run_gate.ps1 -Out <папка логов> [-List <файл со списком папок>] [-Stands qa_a,qa_b]
-#                      [-TimeoutSec 600]
+#                      [-TimeoutSec 600] [-Extra knob=a:false,knob=b:false] [-Until "20:30"]
 #
 # Правила сводки (CLAUDE.md, «Сборка и проверка»):
 #  • провалы ищутся по строкам «НЕ ПРОШЛО» и «провалов: N», а не по FAIL;
@@ -18,6 +18,8 @@ param(
     [string]$List = "",
     [string[]]$Stands = @(),
     [int]$TimeoutSec = 600,
+    [string[]]$Extra = @(),
+    [string]$Until = "",
     [string]$Godot = "E:\Downloads\Godot_v4.7.1-stable_mono_win64\Godot_v4.7.1-stable_mono_win64\Godot_v4.7.1-stable_mono_win64_console.exe"
 )
 $ErrorActionPreference = "Continue"
@@ -42,12 +44,18 @@ foreach ($st in $Stands) {
         $path = Join-Path $root (Join-Path $st $sc)
         $tag = "$st/$sc".Replace(".tscn", "")
         $log = Join-Path $Out ("$st" + "_" + $sc.Replace(".tscn", "") + ".log")
+        # Бюджет времени: после срока (-Until "HH:mm") оставшиеся стенды не
+        # запускаются и идут в сводку как ПРОПУЩЕН
+        if ($Until -ne "" -and (Get-Date) -gt [datetime]$Until) {
+            $rows += [pscustomobject]@{ stand = $tag; status = "ПРОПУЩЕН"; fails = -1; errors = 0; secs = 0 }
+            continue
+        }
         if (-not (Test-Path $path)) {
             $rows += [pscustomobject]@{ stand = $tag; status = "НЕТ СЦЕНЫ"; fails = -1; errors = 0; secs = 0 }
             continue
         }
         $t0 = Get-Date
-        $p = Start-Process -FilePath $Godot -ArgumentList @("--headless", "--path", ".", "res://$st/$sc") `
+        $p = Start-Process -FilePath $Godot -ArgumentList (@("--headless", "--path", ".", "res://$st/$sc") + $(if ($Extra.Count -gt 0) { @("--") + $Extra } else { @() })) `
             -RedirectStandardOutput $log -RedirectStandardError ($log + ".err") -PassThru -NoNewWindow
         $done = $p.WaitForExit($TimeoutSec * 1000)
         if (-not $done) {

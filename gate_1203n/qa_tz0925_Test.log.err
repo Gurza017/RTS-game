@@ -1,0 +1,5 @@
+SCRIPT ERROR: Invalid call. Nonexistent function '_player_base' in base 'Node (GoblinAI.gd)'.
+   at: _block_a (res://qa_tz0925/Test.gd:175)
+   GDScript backtrace (most recent call first):
+       [0] _block_a (res://qa_tz0925/Test.gd:175)
+       [1] pframes (res://qa_tz0925/Test.gd:51)

@@ -28,8 +28,11 @@ uniform float flow_on = 1.0;        // perf_config.river_flow_fx
 uniform float flow_speed = 0.35;    // м/с вдоль русла
 uniform vec3 shallow : source_color = vec3(0.62, 0.90, 0.82);
 uniform vec3 glint : source_color = vec3(0.86, 0.97, 0.98);
+uniform float ripple = 2.0;         // perf_config.water_ripple
 
 varying vec3 wp;
+
+#include "res://shaders/water_ripple.gdshaderinc"
 
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -64,12 +67,10 @@ void fragment() {
 	float r2 = vnoise(vec2(n * 0.9 + 17.3, (s - t * 1.4) * 0.28));
 	float rip = smoothstep(0.66, 0.84, r1 * 0.6 + r2 * 0.4) * flow_on;
 	vec3 col = mix(base, base * 1.12 + vec3(0.035), rip * 0.6);
-	// Редкие блики: клетки 0.5 м, плывут быстрее разводов
-	vec2 sc = vec2(n * 2.0, (s - t * 1.8) * 2.0);
-	float h = hash12(floor(sc));
-	vec2 fc = fract(sc) - 0.5;
-	float speck = step(0.992, h) * step(dot(fc, fc), 0.06) * flow_on;
-	col = mix(col, glint, speck * 0.7);
+	// Блики: тонкие чёрточки вдоль русла, плывут быстрее разводов (ТЗ 09.12.2026:
+	// прежние кружки по клеткам 0.5 м — общий модуль water_ripple)
+	float speck = wr_glints(vec2(s - t * 1.8, n), TIME, ripple) * flow_on;
+	col = mix(col, glint, speck * 0.8);
 	// Урез: у каменной стены (Main._spawn_bank_walls) — тень от неё на воде;
 	// у брода стены нет, там прежняя светлая мель (второй заход 13.11.2026)
 	float wob = 0.35 * sin(s * 0.41) + 0.25 * sin(s * 1.07 + 1.3);

@@ -1,0 +1,4 @@
+SCRIPT ERROR: Invalid call. Nonexistent function '_die' in base 'previously freed'.
+   at: _test_kill_sources (res://qa_vet/Test.gd:374)
+   GDScript backtrace (most recent call first):
+       [0] _test_kill_sources (res://qa_vet/Test.gd:374)

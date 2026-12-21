@@ -146,9 +146,9 @@ static func ai_peace_seconds() -> float:
 ## Стартовый запас фракции: у ИИ и у игрока свои множители; орда (без склада) — база как есть
 static func starting_resources(faction: int, base: Dictionary) -> Dictionary:
 	var m: float = 1.0
-	if faction == Constants.FACTION_ENEMY:
+	if Constants.is_ai_side(faction):
 		m = _f("ai_resource_mult")
-	elif faction == Constants.FACTION_PLAYER:
+	elif Constants.is_human_side(faction):
 		m = _f("player_resource_mult")
 	else:
 		return base
@@ -175,13 +175,13 @@ static func mob_gap(base: float) -> float:
 
 ## Время найма ОДНОГО отряда с учётом сложности, секунд.
 static func train_time(faction: int, base: float) -> float:
-	if faction != Constants.FACTION_ENEMY:
+	if not Constants.is_ai_side(faction):
 		return base
 	return maxf(base * _f("ai_train_mult"), 0.5)
 
 ## Время отстройки здания с учётом сложности, секунд
 static func build_time(faction: int, base: float) -> float:
-	if faction != Constants.FACTION_ENEMY:
+	if not Constants.is_ai_side(faction):
 		return base
 	return maxf(base * _f("ai_build_mult"), 0.5)
 
@@ -236,15 +236,91 @@ static func goblin_start_squads() -> Array:
 		out.append(d)
 	return out
 
+# ── СЛОЖНОСТЬ ВОЛН ОРДЫ (ТЗ 09.12.2026, п. 10) ──────────────────────────────
+# Отдельно от общего пресета: выбирается в меню матча. «Средняя» — эталон
+# (волны и численность как прежде, все множители 1). «Лёгкая» — объём волны
+# −30 %, пауза между волнами +15 %. «Сложная» — после 30-й минуты объём +30 %,
+# пауза −30 %, ранг волн +1 к обычному (после 60-й — +2)
+const WAVES_EASY := 0
+const WAVES_NORMAL := 1
+const WAVES_HARD := 2
+const WAVES_LABELS := ["Лёгкая", "Средняя", "Сложная"]
+const WAVES_HINTS := [
+	"Волны орды на 30 % меньше, паузы между ними на 15 % длиннее",
+	"Эталон: волны и численность орды как на основной карте",
+	"Напор с 20-й минуты: волны ×1.5, к 25-й ×2.2, к 30-й ×3 и вдвое чаще; ранг +1 с 25-й, +2 с 60-й",
+]
+## ── РАМПА «СЛОЖНОЙ» (ТЗ 16.12.2026, п. 10, ручка perf_config.horde_hard_ramp) ──
+## Партия 15.12: за 31 минуту орда выслала три волны и пала. Ступени по часам
+## орды [с, объём, пауза]; между ступенями — линейно, после последней — полка
+const HARD_RAMP := [[1200.0, 1.5, 0.80], [1500.0, 2.2, 0.65], [1800.0, 3.0, 0.50]]
+const HARD_RAMP_VET_SEC := 1500.0
+const _OptD := preload("res://scripts/perf_config.gd")
+
+static func _hard_ramp(clock: float, col: int) -> float:
+	if clock < float(HARD_RAMP[0][0]):
+		return 1.0
+	for i in range(HARD_RAMP.size() - 1):
+		var a: Array = HARD_RAMP[i]
+		var b: Array = HARD_RAMP[i + 1]
+		if clock < float(b[0]):
+			return lerpf(float(a[col]), float(b[col]), (clock - float(a[0])) / (float(b[0]) - float(a[0])))
+	return float(HARD_RAMP[HARD_RAMP.size() - 1][col])
+const WAVES_LATE_SEC := 1800.0
+const WAVES_HOUR_SEC := 3600.0
+static var _waves: int = WAVES_NORMAL
+
+static func horde_waves() -> int:
+	return _waves
+
+static func set_horde_waves(v: int) -> void:
+	_waves = clampi(v, WAVES_EASY, WAVES_HARD)
+
+static func horde_waves_label(v: int = -1) -> String:
+	return String(WAVES_LABELS[clampi(v if v >= 0 else _waves, 0, 2)])
+
+## Множитель объёма волны (число отрядов в плане) на часах орды clock
+static func wave_size_mult(clock: float) -> float:
+	if _waves == WAVES_EASY:
+		return 0.7
+	if _waves == WAVES_HARD and _OptD.horde_hard_ramp:
+		return _hard_ramp(clock, 1)
+	if _waves == WAVES_HARD and clock >= WAVES_LATE_SEC:
+		return 1.3
+	return 1.0
+
+## Множитель паузы между волнами
+static func wave_gap_mult(clock: float) -> float:
+	if _waves == WAVES_EASY:
+		return 1.15
+	if _waves == WAVES_HARD and _OptD.horde_hard_ramp:
+		return _hard_ramp(clock, 2)
+	if _waves == WAVES_HARD and clock >= WAVES_LATE_SEC:
+		return 0.7
+	return 1.0
+
+## Надбавка к рангу волны сверх обычной ступени по часам
+static func wave_vet_bonus(clock: float) -> int:
+	if _waves != WAVES_HARD:
+		return 0
+	if clock >= WAVES_HOUR_SEC:
+		return 2
+	if clock >= (HARD_RAMP_VET_SEC if _OptD.horde_hard_ramp else WAVES_LATE_SEC):
+		return 1
+	return 0
+
 # ── НАСТРОЙКА НА ДИСКЕ ──
 static func load_saved() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) != OK:
 		set_current(DEFAULT)
+		set_horde_waves(WAVES_NORMAL)
 		return
 	set_current(String(cfg.get_value("game", "difficulty", DEFAULT)))
+	set_horde_waves(int(cfg.get_value("game", "horde_waves", WAVES_NORMAL)))
 
 static func save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("game", "difficulty", current())
+	cfg.set_value("game", "horde_waves", _waves)
 	cfg.save(SETTINGS_PATH)

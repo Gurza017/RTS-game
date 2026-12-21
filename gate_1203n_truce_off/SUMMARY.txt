@@ -1,0 +1,46 @@
+﻿ШЛЮЗ: стендов 44, минут 96
+qa_attack_move_vector_test/Test              КРАСНЫЙ        провалов    1  ошибок   0    172 с
+qa_battle_stress_gateway/Test                ТАЙМАУТ        провалов    2  ошибок   0    600 с
+qa_big_goblin_pair/Test                      КРАСНЫЙ        провалов    1  ошибок   0    139 с
+qa_cavalry/Test                              КРАСНЫЙ        провалов    1  ошибок   0     72 с
+qa_cliff_and_squad_behavior/Test             КРАСНЫЙ        провалов    2  ошибок   0    133 с
+qa_goblin/Test                               КРАСНЫЙ        провалов   12  ошибок   8     20 с
+qa_horde2/Test                               КРАСНЫЙ        провалов    1  ошибок   0    221 с
+qa_nav/Test                                  КРАСНЫЙ        провалов    8  ошибок   0    141 с
+qa_order_chase/Test                          КРАСНЫЙ        провалов    2  ошибок   0    510 с
+qa_red_ai_aggro/Test                         КРАСНЫЙ        провалов    1  ошибок   0    137 с
+qa_red_tactics/Test                          КРАСНЫЙ        провалов    1  ошибок   0    121 с
+qa_relic/Test                                КРАСНЫЙ        провалов    1  ошибок   0     18 с
+qa_res2/Test                                 КРАСНЫЙ        провалов    2  ошибок   0     23 с
+qa_sheep_herding/Test                        КРАСНЫЙ        провалов    1  ошибок   0     89 с
+qa_sprint18b/Test                            КРАСНЫЙ        провалов    4  ошибок   0     40 с
+qa_sprint19b/Test                            КРАСНЫЙ        провалов    8  ошибок   0    245 с
+qa_sprint19c/Test                            КРАСНЫЙ        провалов    1  ошибок   0     77 с
+qa_squad_leash_test/Test                     КРАСНЫЙ        провалов    2  ошибок   0    232 с
+qa_tz0918/Test                               КРАСНЫЙ        провалов    3  ошибок   0     51 с
+qa_tz0919/Test                               КРАСНЫЙ        провалов    4  ошибок   0    109 с
+qa_tz0925/Test                               SCRIPT ERROR   провалов    0  ошибок   1     31 с
+qa_tz1020/Test                               КРАСНЫЙ        провалов    2  ошибок   0     72 с
+qa_tz1021c/Test                              КРАСНЫЙ        провалов    6  ошибок   0    119 с
+qa_tz1022/Test                               КРАСНЫЙ        провалов    2  ошибок   0     81 с
+qa_tz1120am/Test                             КРАСНЫЙ        провалов    1  ошибок   0    242 с
+qa_aggro_fix/Test                            ok             провалов    0  ошибок   0     28 с
+qa_am_ford_all/Test                          ok             провалов    0  ошибок   0     90 с
+qa_am_front_guard/Test                       ok             провалов    0  ошибок   0    128 с
+qa_attack_move_override/Test                 ok             провалов    0  ошибок   0     68 с
+qa_audio2/Test                               ok             провалов    0  ошибок   0     76 с
+qa_boar_rider_charge/Test                    ok             провалов    0  ошибок   0     36 с
+qa_defense_forest/Test                       ok             провалов    0  ошибок   0    204 с
+qa_forced_retreat_in_combat/Test             ok             провалов    0  ошибок   0    108 с
+qa_ford_hold/Test                            ok             провалов    0  ошибок   0     96 с
+qa_forest_impassable_unstick/Test            ok             провалов    0  ошибок   0     22 с
+qa_home_guard/Test                           ok             провалов    0  ошибок   0     51 с
+qa_monk_support_positioning/Test             ok             провалов    0  ошибок   0     62 с
+qa_squad_reordering_fix/Test                 ok             провалов    0  ошибок   0    212 с
+qa_tz1023/Test                               ok             провалов    0  ошибок   0    430 с
+qa_tz1027/Test                               ok             провалов    0  ошибок   0    158 с
+qa_tz1027d/Test                              ok             провалов    0  ошибок   0     58 с
+qa_tz1103/Test                               ok             провалов    0  ошибок   0    136 с
+qa_tz1120big/Test                            ok             провалов    0  ошибок   0     67 с
+qa_vet/Test                                  ok             провалов    0  ошибок   0     26 с
+НЕ ЗЕЛЁНЫХ: 25

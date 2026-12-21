@@ -12,6 +12,7 @@ extends Building
 ## что у House / Archery).
 
 const _UCfg := preload("res://scripts/unit_stats_config.gd")
+const _OptMk := preload("res://scripts/perf_config.gd")
 
 func _ready() -> void:
 	building_id  = "market"
@@ -36,6 +37,9 @@ static func quote(from_type: int, to_type: int, amount: float) -> float:
 ## Обмен: списать amount ресурса A, зачислить B по курсу. false — не хватает
 ## запаса или рынок не годен (снесён / недострой / чужой)
 func trade(by_faction: int, from_type: int, to_type: int, amount: float) -> bool:
+	# Сетевой клиент: сделку исполняет хост (склад придёт его событием)
+	if _OptMk.net_world and GameManager.net_cmd("trade", {"b": self, "from": from_type, "to": to_type, "amount": amount}):
+		return true
 	if is_dead() or by_faction != faction or from_type == to_type or amount <= 0.0:
 		return false
 	var got: float = quote(from_type, to_type, amount)

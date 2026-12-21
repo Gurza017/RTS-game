@@ -1,0 +1,10 @@
+SCRIPT ERROR: Out of bounds get index '7' (on base: 'Array')
+   at: _a_scale (res://qa_vet9/Test.gd:170)
+   GDScript backtrace (most recent call first):
+       [0] _a_scale (res://qa_vet9/Test.gd:170)
+       [1] _run (res://qa_vet9/Test.gd:129)
+SCRIPT ERROR: Out of bounds get index '9' (on base: 'Array')
+   at: _b_curve (res://qa_vet9/Test.gd:212)
+   GDScript backtrace (most recent call first):
+       [0] _b_curve (res://qa_vet9/Test.gd:212)
+       [1] _run (res://qa_vet9/Test.gd:130)

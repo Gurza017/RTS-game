@@ -229,6 +229,14 @@ func _rush_aggro() -> void:
 	_rush_pending = false
 	if state == State.DEAD or _panicked or retreating:
 		return
+	# ── ПРИКАЗ ХОДА СИЛЬНЕЕ КОНЦА РЫВКА (qa_load1202/Knights, 02.12.2026,
+	# ручка rush_respects_move) ── приказ «уйти» гасит бег (_set_sprinting),
+	# конец бега звал этот поиск, и command_attack снимал только что отданный
+	# ход: 45-80 рыцарей из 234 разворачивались обратно в бой. Под [A]
+	# (am_group_of) поиск остаётся — там «встретил — дерётся» и есть приказ
+	if _Opt.rush_respects_move and faction == Constants.FACTION_PLAYER \
+			and player_order_active() and not GameManager.am_group_of.has(squad_id):
+		return
 	if state == State.ATTACKING and attack_target != null and is_instance_valid(attack_target):
 		return
 	var foe: Node3D = GameManager.unit_grid.best_enemy(self, RUSH_AGGRO_R, CROWD_PENALTY)
@@ -335,7 +343,7 @@ func _after_melee_hit(tgt: Node3D, dmg: float, dir: Vector3) -> void:
 		if node == null or not is_instance_valid(node) or node == tgt:
 			continue
 		var v := node as Unit
-		if v == null or v.is_dead() or v.faction == faction or v.garrisoned:
+		if v == null or v.is_dead() or (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))) or v.garrisoned:
 			continue
 		var off: Vector3 = v.global_position - mp
 		off.y = 0.0
@@ -484,6 +492,28 @@ func _threatened() -> bool:
 ## Щит поднят по угрозе — картинку разбудить, когда угроза истечёт (этап 5);
 ## в рывке — на его срок (конец рывка разбирает визуальный тик)
 func _vis_extra_wake_ms() -> int:
+	# ── ЩИТ ПЕРЕСЧИТЫВАЕТ ТОЛЬКО ВИЗУАЛЬНЫЙ ТИК, А ТИХАЯ СТРОКА ЕГО НЕ ПОЛУЧАЕТ
+	# (нагрузочный стенд qa_load1202/Knights, 02.12.2026, ручка guard_wake_lock)
+	# Удар ставит замок ленты, строка уходит в тишину до страховочного срока
+	# (секунды), и всё это время щит живёт по состоянию НА МОМЕНТ УДАРА: в ядре
+	# висит принуждение guard при логике «опущен» (387 случаев из 564) или
+	# наоборот. Будим к концу замка и к срокам ритма рукопашной
+	if _Opt.guard_wake_lock and auto_guard:
+		var w: int = 0
+		if _anim_lock_until_ms > now_ms:
+			w = _anim_lock_until_ms + 1
+		elif _guard_force_on != _guard_active:
+			w = now_ms + 34
+		if _Opt.warrior_melee_guard and now_ms < _melee_until_ms:
+			var m: int = _melee_open_until_ms if _melee_open_until_ms > now_ms else _melee_until_ms
+			if w == 0 or m < w:
+				w = m + 1
+		if w > 0:
+			if _rush_pending and _rage_until_ms > now_ms:
+				w = mini(w, _rage_until_ms)
+			elif _guard_active and _threat_until_ms > now_ms:
+				w = mini(w, _threat_until_ms)
+			return w
 	if _rush_pending and _rage_until_ms > 0:
 		return _rage_until_ms
 	if _guard_active and _threat_until_ms > 0:
@@ -629,7 +659,53 @@ func _update_guard() -> void:
 		# Обычный пересчёт идёт раз в ANIM_EVERY кадров, и стрела вполне
 		# успевает долететь за эту паузу: со стороны щит «не срабатывает»
 		mark_pose_dirty(19)
+		# ── ЛЕНТА ЩИТА — В МОМЕНТ ПЕРЕХОДА (ТЗ 02.12.2026, п. 8, ручка
+		# guard_anim_now) ── пересчёт позы вне поля зрения и у «тихой» строки
+		# откладывается, и картинка щита жила отдельно от логики: рыцари в
+		# «Вольно» стояли закрытыми, хотя угроза давно прошла. Принуждение
+		# ленты в ядре ставится/снимается здесь же, без ожидания позы
 	_guard_active = want
+	if _Opt.guard_anim_now and now_ms >= _anim_lock_until_ms:
+		_guard_look_sync(want)
+
+## ── ПРИНУЖДЕНИЕ ЛЕНТЫ ЩИТА В ЯДРЕ ВЕДЁТСЯ СВОИМ ПРИЗНАКОМ (ТЗ 02.12.2026,
+## п. 8, нагрузочный стенд qa_load1202/Knights) ──────────────────────────────
+## Ядро помнит принуждение (RowLookForce) отдельно от _anim_name: удар ставит
+## свою ленту замком и меняет _anim_name, а принуждение guard остаётся — после
+## замка LookPass снова рисует щит. Снять его мог только _set_anim(idle/walk),
+## а привязанной строке их ставит само ядро, GDScript туда не ходит. Итог под
+## настоящим обстрелом: логика «щит опущен», а 30-45 рыцарей из 240 стоят
+## закрытыми до следующего приказа. Признак _guard_force_on — что сейчас
+## заказано ядру; расходится с логикой — один вызов в ядро на ПЕРЕХОДЕ
+var _guard_force_on: bool = false
+
+func _guard_look_sync(want: bool) -> void:
+	if want == _guard_force_on:
+		return
+	if not _has_anim(GUARD_ANIM):
+		return
+	_guard_force_on = want
+	if want:
+		if _anim_name != GUARD_ANIM:
+			_set_anim(GUARD_ANIM)
+		elif _look_bound():
+			GameManager.army.row_look_force(_soa, int(_lk_names.get(GUARD_ANIM, -1)))
+	else:
+		if _look_bound():
+			GameManager.army.row_look_force(_soa, -1)
+		if _anim_name == GUARD_ANIM:
+			_set_anim(&"walk" if state == State.MOVING and _has_anim(&"walk") else &"idle")
+		mark_pose_dirty(19)
+
+## Кто бы ни поставил ленту щита (поза, переход) — признак заказа следует за ней
+func _set_anim(want: StringName) -> bool:
+	var ok: bool = super._set_anim(want)
+	if ok:
+		if want == GUARD_ANIM:
+			_guard_force_on = true
+		elif want == &"idle" or want == &"walk":
+			_guard_force_on = false
+	return ok
 
 # Анимация щита важнее walk/idle, но НЕ важнее анимации удара: пока идёт замах,
 # базовая проверка _anim_lock_until_ms не пускает сюда никого
@@ -690,6 +766,10 @@ func _process_can_sleep() -> bool:
 	# Ленту привязанной строки ведёт ядро (look_core): спрашиваем базу —
 	# она сверяет текущую ленту ядра с покоем; щит — принуждение, не покой
 	if _look_bound():
+		# Заказанное ядру принуждение щита ещё не снято (ждёт конца замка
+		# удара) — не спим, иначе щит останется нарисованным (guard_anim_now)
+		if _guard_force_on and _Opt.guard_anim_now:
+			return false
 		return not _guard_active and super._process_can_sleep()
 	if _anim_name != &"" and _anim_name != &"idle" and _anim_name != GUARD_ANIM:
 		return false

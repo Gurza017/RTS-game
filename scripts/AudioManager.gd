@@ -1950,6 +1950,11 @@ func all_asset_paths() -> PackedStringArray:
 	for cat in SFX_BANK:
 		for f in SFX_BANK[cat]:
 			add.call(sfx_path(String(f)))
+	for uv in UPG_VOICES:
+		add.call(DIR_SFX + String(uv))
+	for uk in UPG_RECIPES:
+		for ul in UPG_RECIPES[uk]:
+			add.call(_notify_path(String(ul[1])))
 	return out
 
 ## Кусок составного файла кончился — голос глушится (позиция читается в
@@ -2218,12 +2223,16 @@ func march_report(entries: Array) -> void:
 			var az: float = a1.z - lp.z
 			if ax * ax + az * az <= r2:
 				near.append(e1)
+			elif _SysM.exit_march_loud and not _exit_boost.is_empty() 					and _exit_boost.has(int((e1 as Dictionary)["sid"])) and _audible_at(a1):
+				# Только что вышедший отряд слышен и вне окна фокуса, пока он в кадре
+				near.append(e1)
 		order = near
 		# ── ДЕРЖАЩИЙ ГОЛОС СЧИТАЕТСЯ БЛИЖЕ, ЧЕМ ОН ЕСТЬ ────────────────────
 		# Без этого запаса два идущих рядом отряда отбирают голос друг у друга
 		# по нескольку раз в секунду — та же чехарда перезапусков, что давала
 		# «бах» на остановках (см. MARCH_KEEP_BIAS)
 		var held: Dictionary = _march
+		var boosted: Dictionary = _exit_boost
 		order.sort_custom(func(a, b):
 			var da: Dictionary = a
 			var db: Dictionary = b
@@ -2235,6 +2244,11 @@ func march_report(entries: Array) -> void:
 				ka *= MARCH_KEEP_BIAS
 			if held.has(int(db["sid"])):
 				kb *= MARCH_KEEP_BIAS
+			# Только что вышедший из бараков отряд — первым в очереди на голос
+			if boosted.has(int(da["sid"])):
+				ka *= 0.01
+			if boosted.has(int(db["sid"])):
+				kb *= 0.01
 			return ka < kb)
 		# Доля громкости у каждого — окно от фокуса, умноженное на зум
 		for e3 in order:
@@ -2243,6 +2257,11 @@ func march_report(entries: Array) -> void:
 			var gx: float = a3.x - lp.x
 			var gz: float = a3.z - lp.z
 			d3["gain"] = _march_gain_at(gx * gx + gz * gz, far) * zoom_gain
+			# Выход из бараков: марш этого отряда громче на EXIT_BOOST_DB
+			if not _exit_boost.is_empty():
+				if _SysM.exit_march_loud and _exit_boost.has(int(d3["sid"])):
+					d3["gain"] = maxf(float(d3["gain"]), EXIT_FLOOR_GAIN * zoom_gain)
+				d3["gain"] = float(d3["gain"]) * exit_boost_gain(int(d3["sid"]))
 	# ── ГОЛОС РАЗДАЁТСЯ ПО ОДНОМУ НА СОСТОЯНИЕ, А НЕ ДВУМ БЛИЖАЙШИМ ────────
 	# Иначе два соседних ШАГАЮЩИХ отряда займут оба голоса, и бегущий мимо
 	# отряд не зазвучит вовсе — то есть слоя «бег» на экране не будет ровно
@@ -2763,9 +2782,15 @@ func _gallop_assign(entries: Array) -> void:
 			var held: Variant = _gallop.get(kind)
 			if held != null and int((held as Dictionary)["sid"]) == int(d["sid"]):
 				key2 *= MARCH_KEEP_BIAS
+			var ex_b: bool = _SysM.exit_march_loud and not _exit_boost.is_empty() and _exit_boost.has(int(d["sid"]))
+			if ex_b:
+				key2 *= 0.01
 			if not best_k.has(kind) or key2 < float(best_k[kind]):
 				best_k[kind] = key2
 				d["gain"] = _march_gain_at(r2, far) * zoom
+				if ex_b:
+					# Конюшня: скачка вышедшего отряда — первой и громче
+					d["gain"] = maxf(float(d["gain"]), EXIT_FLOOR_GAIN * zoom) * exit_boost_gain(int(d["sid"]))
 				best[kind] = d
 	for kind in [Gallop.HERD, Gallop.LONE]:
 		var rv: Variant = _gallop.get(kind)
@@ -4057,6 +4082,7 @@ func _process_sysm(delta: float) -> void:
 	_tick_march(delta)
 	_tick_gallop(delta)   # галоп конницы (ТЗ 13.11.2026)
 	_tick_voice_clips()
+	_tick_notify()        # слои оповещения «улучшение готово» (ТЗ 07.12.2026)
 	_tick_river(delta)
 	# Очередь реплик (рог -> клич, см. play_voice_chain). ПОСЛЕ проверки паузы:
 	# на паузе приказов не отдают, и договаривать начатую цепочку не надо
@@ -4098,7 +4124,7 @@ func river_gain_at(p: Vector3) -> float:
 	var mn = GameManager.main
 	if mn == null or not is_instance_valid(mn) or not mn.has_method("river_x"):
 		return 0.0
-	if not bool(mn.RIVER_ENABLED) or not bool(mn.river_in_field(p.z)):
+	if not bool(mn.river_live()) or not bool(mn.river_in_field(p.z)):
 		return 0.0
 	var half: float = float(mn.RIVER_HALF_W)
 	var edge: float = maxf(absf(p.x - float(mn.river_x(p.z))) - half, 0.0)
@@ -4174,3 +4200,185 @@ func seconds_to_music() -> float:
 func force_music_swell() -> void:
 	if _in_game:
 		_start_music_swell()
+
+# ═════════════════════════════════════════════════════════════════════════════
+# ОПОВЕЩЕНИЕ «УЛУЧШЕНИЕ ГОТОВО» И ВЫХОД ОТРЯДА ИЗ БАРАКОВ (ТЗ 07.12.2026)
+# ═════════════════════════════════════════════════════════════════════════════
+# Синтеза здесь нет (голос босса 27.11 откачен как «химозный»): оповещение
+# собирается из ЖИВЫХ сэмплов игры — стук инструмента по роду постройки
+# (наковальня, топор, кирка, рычаг, тетива) и короткий возглас воина из того
+# же пака, что angry/excited. Слои играет свой плоский пул по расписанию
+# (секунды стены — это звук интерфейса, на паузе не звучит).
+#
+# ЖИВАЯ ФРАЗА «… upgrade complete» — ФАЙЛОМ: положите в UPG_VOICE_DIR
+# complete.wav (общая) и/или <род>.wav (smithy, castle, tower, ballista,
+# storehouse, sheep_pen, barracks, archery, stable, siege_workshop; расширения
+# .wav/.ogg/.mp3). Есть файл — звучит он вместо возгласа; подготовка сэмпла —
+# tools/voice_prep.py. Ручка perf_config.upg_done_snd.
+const UPG_VOICE_DIR := DIR_VOICE + "upgrade/"
+const UPG_VOICES := ["upg_voice_1.wav", "upg_voice_2.wav", "upg_voice_3.wav",
+	"upg_voice_4.wav", "upg_voice_5.wav"]
+## Род → слои [задержка с, файл (от DIR_SFX или res://), дБ, питч]
+const UPG_RECIPES := {
+	"smithy": [[0.0, "metal_punch_06.wav", -9.0, 0.92], [0.20, "metal_punch_06.wav", -8.0, 1.08],
+		[0.42, DIR_UI + "smith_pay.wav", -10.0, 1.0]],
+	"castle": [[0.0, "Door Close 1.wav", -8.0, 0.85], [0.18, "metal_punch_06.wav", -10.0, 0.80]],
+	"tower": [[0.0, "u_scysdwddsp-stone-effect-254998.mp3", -8.0, 1.0], [0.25, "mine 5.ogg", -9.0, 0.95]],
+	"ballista": [[0.0, "lever_pull.mp3", -7.0, 1.0], [0.30, "metal_punch_06.wav", -10.0, 1.10]],
+	"storehouse_wood": [[0.0, "chop 1.ogg", -7.0, 0.95], [0.18, "chop 3.ogg", -7.0, 1.05],
+		[0.40, "Chest Close 1.ogg", -8.0, 1.0]],
+	"storehouse_stone": [[0.0, "mine 2.ogg", -7.0, 0.95], [0.20, "mine 2.ogg", -7.0, 1.06],
+		[0.42, "Chest Close 1.ogg", -8.0, 1.0]],
+	"storehouse_gold": [[0.0, "mine 1.ogg", -7.0, 1.0], [0.22, DIR_UI + "smith_pay.wav", -8.0, 1.0]],
+	"sheep_pen": [[0.0, "nom_nom 1.wav", -8.0, 1.0], [0.30, "Chest Close 1.ogg", -9.0, 1.0]],
+	"barracks": [[0.0, "Sword Attack 1.ogg", -9.0, 0.95], [0.20, "lever_pull.mp3", -10.0, 1.0]],
+	"archery": [[0.0, "Bow Attack 1.ogg", -8.0, 1.0], [0.20, "Bow Impact Hit 1.ogg", -10.0, 1.0]],
+	"stable": [[0.0, "cav_gallop_burst_1.wav", -10.0, 1.0]],
+	"siege_workshop": [[0.0, "lever_pull.mp3", -8.0, 0.90], [0.30, "mine 5.ogg", -9.0, 1.0]],
+}
+## Возглас/фраза — после стука; громкость; окно между двумя оповещениями
+const UPG_VOICE_DELAY := 0.45
+const UPG_VOICE_DB := -7.0
+const UPG_PHRASE_DB := -4.0
+const UPG_GAP_SEC := 1.6
+const NOTIFY_VOICES := 5
+var _notify_pool: Array = []
+var _notify_next: int = 0
+var _notify_q: Array = []          # [момент с, путь, дБ, питч]
+var _upg_last: float = -999.0
+var _upg_voice_n: int = 0
+## Стендам: сколько оповещений заказано / принято, последний род и что за голос
+var upg_calls: int = 0
+var upg_played: int = 0
+var upg_last_kind: String = ""
+var upg_last_voice: String = ""
+
+func _notify_voice() -> AudioStreamPlayer:
+	if _notify_pool.is_empty():
+		for _i in range(NOTIFY_VOICES):
+			var p := AudioStreamPlayer.new()
+			p.bus = "SFX"
+			add_child(p)
+			_notify_pool.append(p)
+	var v: AudioStreamPlayer = _notify_pool[_notify_next]
+	_notify_next = (_notify_next + 1) % _notify_pool.size()
+	return v
+
+func _notify_path(f: String) -> String:
+	return f if f.begins_with("res://") else DIR_SFX + f
+
+## Фраза владельца для рода (или общая complete.*); "" — файла нет
+func upg_phrase_path(kind: String) -> String:
+	var base: String = kind
+	if kind.begins_with("storehouse"):
+		base = "storehouse"
+	for nm in [base, "complete"]:
+		for ext in [".wav", ".ogg", ".mp3"]:
+			var p: String = UPG_VOICE_DIR + String(nm) + String(ext)
+			if ResourceLoader.exists(p):
+				return p
+	return ""
+
+## Улучшение/исследование готово. kind — ключ UPG_RECIPES. true — оповещение
+## принято (в headless без звука — тоже: счётчики идут до проверки enabled)
+func upgrade_done(kind: String) -> bool:
+	upg_calls += 1
+	upg_last_kind = kind
+	var now: float = float(Time.get_ticks_msec()) * 0.001
+	if now - _upg_last < UPG_GAP_SEC:
+		return false
+	_upg_last = now
+	upg_played += 1
+	var layers: Array = UPG_RECIPES.get(kind, UPG_RECIPES["smithy"])
+	# Возглас — по кругу, без жребия (сеяные лотереи партии не сдвигаются)
+	var phrase: String = upg_phrase_path(kind)
+	var vpath: String = phrase
+	var vdb: float = UPG_PHRASE_DB
+	if vpath == "":
+		vpath = DIR_SFX + String(UPG_VOICES[_upg_voice_n % UPG_VOICES.size()])
+		_upg_voice_n += 1
+		vdb = UPG_VOICE_DB
+	upg_last_voice = vpath
+	if not enabled:
+		return true
+	for l in layers:
+		_notify_q.append([now + float(l[0]), _notify_path(String(l[1])), float(l[2]), float(l[3])])
+	_notify_q.append([now + UPG_VOICE_DELAY, vpath, vdb, 1.0])
+	return true
+
+func _tick_notify() -> void:
+	if _notify_q.is_empty():
+		return
+	var now: float = float(Time.get_ticks_msec()) * 0.001
+	var i: int = 0
+	while i < _notify_q.size():
+		var e: Array = _notify_q[i]
+		if float(e[0]) > now:
+			i += 1
+			continue
+		_notify_q.remove_at(i)
+		var s: AudioStream = _stream(String(e[1]))
+		if s == null:
+			continue
+		_unloop(s)
+		var v: AudioStreamPlayer = _notify_voice()
+		v.stream = s
+		v.volume_db = float(e[2])
+		v.pitch_scale = float(e[3])
+		v.play()
+
+## ── ВЫХОД НОВОГО ОТРЯДА ИЗ БАРАКОВ (ручка perf_config.barracks_exit_fanfare) ──
+## Клич отряда и короткий подъём громкости ЕГО марша: фон марша остаётся
+## прежним, громче звучит только вышедший отряд, EXIT_BOOST_SEC секунд, затем
+## плавно возвращается (цель громкости ведёт march_report, подтягивает тик)
+const EXIT_BOOST_DB := 7.0
+const EXIT_BOOST_SEC := 4.0
+## ТЗ 07.12.2026 вечер, п. 9 (ручка exit_march_loud): подъём сильнее и дольше,
+## действует и на скачку конницы; вышедший отряд в кадре не тише EXIT_FLOOR_GAIN
+const EXIT_LOUD_DB := 12.0
+const EXIT_LOUD_SEC := 9.0
+const EXIT_FLOOR_GAIN := 0.55
+func exit_boost_db() -> float:
+	return EXIT_LOUD_DB if _SysM.exit_march_loud else EXIT_BOOST_DB
+func exit_boost_sec() -> float:
+	return EXIT_LOUD_SEC if _SysM.exit_march_loud else EXIT_BOOST_SEC
+const EXIT_BOOST_TAIL_SEC := 2.0
+const EXIT_CRY_GAP_SEC := 6.0
+const EXIT_CRY_DB := -6.0
+var _exit_boost: Dictionary = {}       # sid → момент конца подъёма, с стены
+var _exit_cry_last: float = -999.0
+var exit_fanfares: int = 0             # стендам
+var exit_cries: int = 0
+
+func squad_exit_fanfare(sid: int, at: Vector3) -> void:
+	exit_fanfares += 1
+	var now: float = float(Time.get_ticks_msec()) * 0.001
+	if sid > 0:
+		_exit_boost[sid] = now + exit_boost_sec()
+	if now - _exit_cry_last < EXIT_CRY_GAP_SEC:
+		return
+	_exit_cry_last = now
+	exit_cries += 1
+	if not enabled or not _audible_at(at):
+		return
+	var s: AudioStream = _stream(VOICE_WAR_CRY)
+	if s == null:
+		return
+	_unloop(s)
+	var v: AudioStreamPlayer = _notify_voice()
+	v.stream = s
+	v.volume_db = EXIT_CRY_DB
+	v.pitch_scale = 1.0
+	v.play()
+
+## Множитель громкости марша отряда (1 — без подъёма); просроченные записи чистит
+func exit_boost_gain(sid: int) -> float:
+	var until: Variant = _exit_boost.get(sid)
+	if until == null:
+		return 1.0
+	var left: float = float(until) - float(Time.get_ticks_msec()) * 0.001
+	if left <= -EXIT_BOOST_TAIL_SEC:
+		_exit_boost.erase(sid)
+		return 1.0
+	var k: float = 1.0 if left >= 0.0 else 1.0 + left / EXIT_BOOST_TAIL_SEC
+	return db_to_linear(exit_boost_db() * k)

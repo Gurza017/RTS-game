@@ -75,8 +75,30 @@ var squad_cols: int = 4
 ## есть до толкотни ещё далеко), но силуэты уже не перекрываются
 var squad_spacing: float = 0.55
 
+## ── ЖИВУЧЕСТЬ ЗДАНИЙ (ТЗ 04.12.2026, ручка bld_hp_mult) ─────────────────────
+## Множитель запаса жизни готовых построек людей (игрок и красный ИИ): здание
+## не сносится за пару секунд, у игрока есть время ответить на атаку. Орда,
+## ничейные постройки и стройплощадки — без множителя. 1.0 — прежняя игра
+static func hp_mult_for(fac: int) -> float:
+	var m: float = _OptB.bld_hp_mult
+	if m == 1.0 or m <= 0.0:
+		return 1.0
+	if not Constants.is_human_side(fac):
+		return 1.0
+	return m
+
+## Множитель этой постройки (стройплощадка — без него)
+func hp_mult() -> float:
+	# Стройплощадка — единственная постройка с полем target_id (ConstructionSite)
+	if building_id.is_empty() and "target_id" in self:
+		return 1.0
+	return hp_mult_for(faction)
+
 func _ready() -> void:
+	max_health *= hp_mult()
 	current_health = max_health
+	if _OptSpawn.ruin_prewarm:
+		call_deferred("_ruin_prewarm")
 	collision_layer = Constants.LAYER_BUILDINGS
 	collision_mask = 0
 	# ── ВОРОТА ЗАВОДЯТСЯ ЗДЕСЬ, А НЕ ЛЕНИВО ─────────────────────────────────
@@ -110,6 +132,13 @@ func _ready() -> void:
 
 func _fog_hide_if_unscouted() -> void:
 	if not is_inside_tree() or GameManager.fog == null:
+		return
+	# СОЮЗНИК НЕ ПРЯЧЕТСЯ (ТЗ 15.12.2026, п. 1): обход тумана союзные группы
+	# не трогает, и крепость с башнями красного-союзника, родившиеся в первом
+	# кадре (маска ещё пуста), оставались невидимыми ВСЮ партию — бойцы
+	# выходили из «пустого места» у кузницы, а клик по крепости не ловился
+	if GameManager.fog_ours(faction):
+		set_fog_hidden(false)
 		return
 	set_fog_hidden(not (GameManager.fog as FogOfWar).is_seen(
 		global_position.x, global_position.z))
@@ -452,6 +481,12 @@ func _maybe_load_building_sprite() -> void:
 	var tex := load(path) as Texture2D
 	if tex == null:
 		return
+	_evo_base_tex = tex
+	_evo_shown = ""
+	var evo0: Texture2D = _evo_tex()
+	if evo0 != null:
+		_evo_shown = _evo_path()
+		tex = evo0
 	for child in get_children():
 		if child == selection_ring:
 			continue
@@ -459,7 +494,8 @@ func _maybe_load_building_sprite() -> void:
 			continue
 		child.visible = false
 	var quad := QuadMesh.new()
-	quad.size = sprite_quad_size(tex, build_size)
+	_evo_k_shown = evo_extra_scale() if not _evo_shown.is_empty() else 1.0
+	quad.size = sprite_quad_size(tex, build_size) * _evo_w_mult(tex) * _evo_k_shown
 	# ЗДАНИЕ СТОИТ НАМЕРТВО. Раньше здесь был цилиндрический билборд, и при
 	# орбите камеры замок/бараки доворачивались к зрителю — читалось как
 	# вращение постройки на месте вокруг своей оси. Теперь ориентация мировая:
@@ -495,6 +531,110 @@ func _maybe_load_building_sprite() -> void:
 	# И ФОРМА ПОПАДАНИЯ ЛУЧА — ТУДА ЖЕ (см. _fit_pick_to_sprite)
 	_fit_pick_to_sprite(tex, quad)
 	_add_ground_shadow()
+	_evo_roof_fit(tex)
+
+# ── НОВЫЙ ДИЗАЙН ЗДАНИЙ ПО УРОВНЯМ (ТЗ 17.12.2026, блок 5) ───────────────────
+# Галочка настроек «Применить новый дизайн зданий» (game_settings.new_building_art):
+# рисунок башни лучников, башни-баллисты, бараков и крепости берётся из
+# assets/buildings_evo/<цвет>/<вид>_L<1..3>.png по ступени улучшения. Снята —
+# прежний рисунок. Логика (фундамент, запас, гарнизон) не меняется вовсе
+const _GSEvo := preload("res://scripts/game_settings.gd")
+var _evo_base_tex: Texture2D = null
+var _evo_shown: String = ""
+
+## Вид рисунка нового набора ("" — у постройки его нет)
+func evo_art_key() -> String:
+	return ""
+
+## Ступень рисунка 1..3
+func evo_art_level() -> int:
+	return 1
+
+## Доп. масштаб рисунка нового набора сверх его ступени (ТЗ 18.12.2026: у
+## башни 4 ступени на 3 рисунка — 3-я крупнее 2-й). 1.0 — без изменений
+var _evo_k_shown: float = 1.0
+func evo_extra_scale() -> float:
+	return 1.0
+
+func _evo_path() -> String:
+	if not _OptB.new_building_art or not _GSEvo.new_building_art():
+		return ""
+	var key: String = evo_art_key()
+	if key.is_empty():
+		return ""
+	var p: String = _GSEvo.evo_sprite(GameManager.color_of(faction), key, evo_art_level())
+	return p if not p.is_empty() and ResourceLoader.exists(p) else ""
+
+func _evo_tex() -> Texture2D:
+	var p: String = _evo_path()
+	return (load(p) as Texture2D) if not p.is_empty() else null
+
+## Новый рисунок шире исходного — квад растёт в ту же долю (пиксель того же размера)
+func _evo_w_mult(tex: Texture2D) -> float:
+	if _evo_base_tex == null or tex == _evo_base_tex or _evo_shown.is_empty():
+		return 1.0
+	var w0: float = _evo_base_tex.get_size().x
+	return tex.get_size().x / w0 if w0 > 0.0 else 1.0
+
+## Настил крыши на новом рисунке стоит на своей высоте (таблица game_settings.EVO_PLATFORM)
+func _evo_roof_fit(tex: Texture2D) -> void:
+	var rf: Variant = get("_roof")
+	if rf == null:
+		return
+	if not rf.has_meta("foot0"):
+		rf.set_meta("foot0", float(rf.foot_frac))
+		rf.set_meta("flank0", float(rf.flank_foot_frac))
+	var f0: float = float(rf.get_meta("foot0"))
+	var fl0: float = float(rf.get_meta("flank0"))
+	var up: float = _GSEvo.evo_platform_px(evo_art_key(), evo_art_level()) if not _evo_shown.is_empty() else 0.0
+	var h: float = tex.get_size().y
+	if up > 0.0 and h > 0.0 and _evo_base_tex != null:
+		var k: float = _evo_base_tex.get_size().y / h
+		rf.foot_frac = up / h
+		rf.flank_foot_frac = up / h + (fl0 - f0) * k
+	else:
+		rf.foot_frac = f0
+		rf.flank_foot_frac = fl0
+	if rf.has_method("relayout"):
+		rf.call("relayout")
+	if rf.has_method("sync"):
+		rf.call("sync")
+	var bl: Variant = get("_ballista")
+	if bl != null and bl.has_method("_place_nodes"):
+		bl.call("_place_nodes")
+
+## Сменить рисунок на месте (ступень выросла, галочку переключили). Узлы
+## постройки не пересоздаются: меняется текстура и размер того же квада
+func evo_refresh() -> void:
+	if evo_art_key().is_empty() or _evo_base_tex == null or _sprite_mat == null or is_dead():
+		return
+	var want: String = _evo_path()
+	var want_k: float = evo_extra_scale() if not want.is_empty() else 1.0
+	if want == _evo_shown and is_equal_approx(want_k, _evo_k_shown):
+		return
+	_evo_k_shown = want_k
+	var spr := get_node_or_null("BuildingSprite") as MeshInstance3D
+	if spr == null or not (spr.mesh is QuadMesh):
+		return
+	_evo_shown = want
+	var tex: Texture2D = (load(want) as Texture2D) if not want.is_empty() else _evo_base_tex
+	if tex == null:
+		tex = _evo_base_tex
+		_evo_shown = ""
+	if _evo_shown.is_empty():
+		_evo_k_shown = 1.0
+	var quad := spr.mesh as QuadMesh
+	quad.size = sprite_quad_size(tex, build_size) * _evo_w_mult(tex) * _evo_k_shown
+	_sprite_mat.set_shader_parameter("albedo_tex", tex)
+	spr.position.y = quad.size.y * 0.5
+	_draw_z = sprite_front_shift(tex, quad)
+	spr.position.z = _draw_z
+	_fit_marker_to_sprite(tex, quad)
+	if _OptB.build_stand_close:
+		_sprite_mat.set_shader_parameter("depth_push", sort_push(_draw_base_y))
+	_fit_pick_to_sprite(tex, quad)
+	_add_ground_shadow()
+	_evo_roof_fit(tex)
 
 # ── ТЕНЬ У ОСНОВАНИЯ (ТЗ 30.10.2026, скриншот Tiny Swords) ───────────────────
 # Готовых подложек у построек нет — постройка «парила» над травой. Плоский
@@ -793,6 +933,34 @@ func ring_center() -> Vector3:
 		return global_position
 	return global_position + Vector3(_draw_cx, _draw_base_y, 0.0)
 
+## ── ОВАЛ ОСАДЫ (ТЗ 19.12.2026, ручка bld_ring_oval) ────────────────────────
+## Рукопашные обступали постройку КРУГОМ радиуса «полширины рисунка»: на
+## экране (камера 45°) это широкое кольцо, далеко отстоящее от рисунка сверху
+## и снизу (скриншот владельца: павшие лежат в полутора корпусах от руин).
+## Теперь «стена» для рукопашного — овал по рисунку: по X — полширина рисунка;
+## к зрителю — до низа рисунка на земле (wall_front_z: ближе бойца закрыл бы
+## сам рисунок); вглубь — OVAL_BACK полуширины. Возвращает расстояние от центра
+## постройки до овала в направлении (dx, dz). Стрелки, башни и туман меряют
+## кругом, как прежде; при непроходимых фундаментах (building_obstacles) и у
+## постройки без рисунка овала нет — круг
+const OVAL_BACK := 0.65
+const OVAL_FRONT_MIN := 0.25
+func oval_pad(dx: float, dz: float) -> float:
+	var a: float = ring_radius()
+	var l: float = sqrt(dx * dx + dz * dz)
+	if l < 1e-4 or a <= 0.01 or _draw_half_w < 0.0 or _OptB.building_obstacles:
+		return a
+	dx /= l
+	dz /= l
+	var zf: float = clampf(wall_front_z(), a * OVAL_FRONT_MIN, a)
+	var zb: float = a * OVAL_BACK
+	var b: float = (zf + zb) * 0.5
+	var cz: float = (zf - zb) * 0.5         # центр овала — в (0, cz)
+	var qa: float = dx * dx / (a * a) + dz * dz / (b * b)
+	var qb: float = -2.0 * dz * cz / (b * b)
+	var qc: float = cz * cz / (b * b) - 1.0
+	return (-qb + sqrt(maxf(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa)
+
 ## Радиус кольца на земле, метры
 func ring_radius() -> float:
 	if _draw_half_w < 0.0:
@@ -857,6 +1025,76 @@ func work_position(from: Vector3) -> Vector3:
 	var dir: Vector3 = o.normalized()
 	return global_position + dir * (edge_distance(dir) + REPAIR_WORK_PAD)
 
+## ── АРТЕЛЬ ВСТАЁТ РЯДАМИ, А НЕ КУЧЕЙ (ТЗ 19.12.2026, ручка build_slots) ─────
+## work_position даёт БЛИЖАЙШУЮ к рабочему точку стены: артель, пришедшая с
+## одной стороны, получала одну и ту же точку (угол основания) и сбивалась в
+## ком — расталкивание разводит тела, но места у всех совпадают. Теперь у
+## каждого своё место: ряд вдоль передней грани с шагом WORK_SLOT_STEP, не
+## влезли — второй ряд за первым вразбежку. Место закрепляется за рабочим
+## (ближайшее свободное в самом ближнем к стене ряду) и освобождается, когда
+## он сменил цель или погиб
+const WORK_SLOT_STEP := 0.62
+const WORK_ROW_STEP := 0.58
+var _work_slots: Dictionary = {}    # id рабочего → номер места
+var _work_slot_who: Dictionary = {} # номер места → рабочий (сырая ссылка)
+
+func _work_row_cols() -> int:
+	var hx: float = build_size.x * 0.5
+	if _draw_half_w >= 0.0:
+		hx = minf(hx, _draw_half_w)
+	# Ряд на место шире основания с каждого края: артель охватывает стройку
+	return maxi(int(floor(2.0 * hx / WORK_SLOT_STEP)) + 3, 5)
+
+## Мировая точка места idx
+func work_slot_point(idx: int) -> Vector3:
+	var cols: int = _work_row_cols()
+	var row: int = idx / cols
+	var col: int = idx % cols
+	var x: float = (float(col) - float(cols - 1) * 0.5) * WORK_SLOT_STEP
+	if row % 2 == 1:
+		x += WORK_SLOT_STEP * 0.5
+	var fz: float = wall_front_z() + STAND_FRONT_GAP
+	return global_position + Vector3(_draw_cx + x, 0.0, fz + float(row) * WORK_ROW_STEP)
+
+## Место рабочего w у этой постройки (стройка, ремонт)
+func work_slot(w: Node3D) -> Vector3:
+	if not _OptB.build_slots or w == null:
+		return work_position(w.global_position if w != null else global_position)
+	var id: int = w.get_instance_id()
+	var have: Variant = _work_slots.get(id)
+	if have != null:
+		return work_slot_point(int(have))
+	# Места ушедших и павших освобождаются
+	for k in _work_slot_who.keys():
+		var o = _work_slot_who[k]
+		if o == null or not is_instance_valid(o):
+			_work_slot_who.erase(k)
+		elif (o as Node).get("build_target") != self or bool((o as Node).call("is_dead")):
+			_work_slot_who.erase(k)
+	_work_slots.clear()
+	for k2 in _work_slot_who:
+		_work_slots[(_work_slot_who[k2] as Node).get_instance_id()] = int(k2)
+	var cols: int = _work_row_cols()
+	var from: Vector3 = w.global_position
+	var best: int = -1
+	for row in range(8):
+		var best_d: float = INF
+		for col in range(cols):
+			var i: int = row * cols + col
+			if _work_slot_who.has(i):
+				continue
+			var d: float = work_slot_point(i).distance_squared_to(from)
+			if d < best_d:
+				best_d = d
+				best = i
+		if best >= 0:
+			break
+	if best < 0:
+		return work_position(from)
+	_work_slots[id] = best
+	_work_slot_who[best] = w
+	return work_slot_point(best)
+
 func add_builder(w: Node) -> void:
 	if w == null or not is_instance_valid(w) or _dead:
 		return
@@ -912,6 +1150,14 @@ var last_hit_ms: int = -1000000
 func take_damage(amount: float, attacker: Node = null) -> void:
 	if _dead:
 		return
+	if GameManager.net_puppet and not GameManager.net_applying:
+		return
+	# Союзник по лобби постройку не ранит (ручка lobby_alliances)
+	if Constants.alliances_on and attacker != null and is_instance_valid(attacker):
+		var _aaf: Variant = attacker.get("faction")
+		if _aaf != null and int(_aaf) != faction and Constants.allied(faction, int(_aaf)):
+			GameManager.ally_dmg_blocked += 1
+			return
 	# Орда не сносит крепость ИИ (GameManager.goblin_may_raze): брызги, снаряд
 	# и дубина доходят сюда мимо приказа — страховка на самом уроне
 	if attacker != null and is_instance_valid(attacker) and attacker is Unit \
@@ -1095,6 +1341,9 @@ func train_from_config(unit_id: String, front: bool = false) -> bool:
 ## тоже — прогресс по нему просто пропадает.
 ## Возвращает true, если что-то отменили.
 func cancel_order(unit_name: String) -> bool:
+	# Сетевой клиент: очередь ведёт хост (perf_config.net_cmds)
+	if GameManager.net_cmd("cancel", {"b": self, "name": unit_name}):
+		return true
 	for i in range(production_queue.size() - 1, -1, -1):
 		var order: Dictionary = production_queue[i]
 		if String(order.get("name", "")) != unit_name:
@@ -1106,15 +1355,188 @@ func cancel_order(unit_name: String) -> bool:
 ## очереди — HUD._order_slot). В отличие от cancel_order(), снимает РОВНО ТУ
 ## заявку, по которой кликнули, даже если рядом стоят заявки того же типа.
 func cancel_order_at(index: int) -> bool:
+	if GameManager.net_cmd("cancel_at", {"b": self, "i": index}):
+		return true
 	if index < 0 or index >= production_queue.size():
 		return false
 	var order: Dictionary = production_queue[index]
+	# Улучшение в общей очереди (bld_queue_unified): начатое отменяет своя
+	# машина (она же вернёт цену), ждущее — возврат цены из записи
+	if order.has("upg") and bool(order.get("started", false)):
+		production_queue.remove_at(index)
+		_production_timer = 0.0
+		_bq_cancel_native(order)
+		bq_changed.emit()
+		return true
 	var refund: Dictionary = order.get("cost", {})
 	for key in refund:
 		ResourceManager.add_resource(faction, int(key), float(refund[key]))
 	production_queue.remove_at(index)
 	if index == 0:
 		_production_timer = 0.0     # отменили тот, что уже строился
+	if order.has("upg"):
+		bq_changed.emit()
+	return true
+
+## ═══════════════════════════════════════════════════════════════════════════
+## ЕДИНАЯ ОЧЕРЕДЬ ЗДАНИЯ (ТЗ 17.12.2026, блок 4 п. 2, ручка bld_queue_unified)
+## ═══════════════════════════════════════════════════════════════════════════
+## Было: найм шёл своей очередью, а улучшения — каждое своими часами
+## (оборона Castle.def_*, хозяйство/темп найма GameManager.eco_*, ранг рыцарей
+## keep_vet_*) — параллельно найму и друг другу. Стало (у людских сторон):
+## улучшение встаёт В ТУ ЖЕ production_queue записью с ключом "upg" и ждёт
+## своей очереди. Цена списывается при заказе и едет в записи (отмена ждущего
+## возвращает её). Дошла очередь — запись запускает ПРЕЖНЮЮ машину улучшения
+## уже оплаченной ("started"), и очередь стоит, пока та не закончит: радары
+## кнопок, значок работ, сейв работ и сеть читают прежние поля без изменений.
+## ИИ (Constants.is_ai_side) — по-старому: его улучшения идут параллельно найму
+signal bq_changed
+
+func bq_on() -> bool:
+	return _OptB.bld_queue_unified and Constants.is_human_side(faction) \
+		and not Constants.is_ai_side(faction) and not GameManager.net_puppet
+
+## Есть ли в очереди хоть одно улучшение (хозяин общей очереди складов)
+func bq_has_upg() -> bool:
+	for o in production_queue:
+		if (o as Dictionary).has("upg"):
+			return true
+	return false
+
+## Место улучшения в очереди ЭТОГО здания (−1 — нет)
+func bq_find(kind: String, key: String = "") -> int:
+	for i in range(production_queue.size()):
+		var o: Dictionary = production_queue[i]
+		if o.has("upg") and String(o["upg"]) == kind and String(o.get("key", "")) == key:
+			return i
+	return -1
+
+## Улучшение заказано и ещё ждёт своей очереди (кнопка — «в очереди»)
+func bq_waiting(kind: String, key: String = "") -> bool:
+	var i: int = bq_find(kind, key)
+	return i >= 0 and not bool((production_queue[i] as Dictionary).get("started", false))
+
+## Заказать улучшение: kind — "def" (оборона), "eco" (ветка ECO_UPGRADES key),
+## "keep_vet" (ранг рыцарей). false — предел, уже заказано, не по карману
+func bq_add(kind: String, key: String = "") -> bool:
+	if is_dead() or is_in_group("construction_sites"):
+		return false
+	if not _bq_can(kind, key):
+		return false
+	if GameManager.bq_locate(faction, kind, key, self if kind == "def" else null).size() > 0:
+		return false
+	var cost: Dictionary = _bq_cost(kind, key)
+	if not ResourceManager.spend(faction, cost):
+		return false
+	var nm: String = "@" + kind + ("" if key == "" else ":" + key)
+	production_queue.append({"name": nm, "upg": kind, "key": key,
+		"time": maxf(_bq_time(kind, key), 0.01), "cost": cost.duplicate(), "started": false})
+	set_process(true)
+	# Очередь пуста — работы начинаются сразу (как было до общей очереди)
+	if production_queue.size() == 1:
+		_bq_head_tick()
+	bq_changed.emit()
+	return true
+
+## Можно ли заказать (предел/занято своей машиной); цена и время — отдельно
+func _bq_can(kind: String, key: String) -> bool:
+	if kind == "eco":
+		return not GameManager.eco_next(faction, key).is_empty() and not GameManager.eco_busy(faction, key)
+	if kind == "keep_vet":
+		return GameManager.keep_vet_next(faction) != 0 and not GameManager.keep_vet_researching(faction)
+	return false
+
+func _bq_cost(kind: String, key: String) -> Dictionary:
+	if kind == "eco":
+		return GameManager.eco_cost(faction, key)
+	if kind == "keep_vet":
+		return GameManager.keep_vet_cost(faction)
+	return {}
+
+func _bq_time(kind: String, key: String) -> float:
+	if kind == "eco":
+		return float(GameManager.eco_next(faction, key).get("time", GameManager.ECO_UPG_TIME))
+	if kind == "keep_vet":
+		return GameManager.keep_vet_time(faction)
+	return 0.0
+
+## Запуск оплаченного улучшения своей машиной: 1 — пошло, 0 — нечего
+## запускать (предел: цену вернуть), 2 — машина занята чужим заказом, ждать
+func _bq_start_native(order: Dictionary) -> int:
+	var kind: String = String(order["upg"])
+	var key: String = String(order.get("key", ""))
+	if kind == "eco":
+		if GameManager.eco_busy(faction, key):
+			return 2
+		if not GameManager.eco_start_paid(faction, key):
+			return 0
+		GameManager.eco_note_site(faction, key, self)
+		return 1
+	if kind == "keep_vet":
+		if GameManager.keep_vet_researching(faction):
+			return 2
+		return 1 if GameManager.keep_vet_start_paid(faction) else 0
+	return 0
+
+func _bq_native_busy(order: Dictionary) -> bool:
+	var kind: String = String(order["upg"])
+	if kind == "eco":
+		return GameManager.eco_busy(faction, String(order.get("key", "")))
+	if kind == "keep_vet":
+		return GameManager.keep_vet_researching(faction)
+	return false
+
+func _bq_native_progress(order: Dictionary) -> float:
+	var kind: String = String(order["upg"])
+	if kind == "eco":
+		return GameManager.eco_progress(faction, String(order.get("key", "")))
+	if kind == "keep_vet":
+		return GameManager.keep_vet_progress(faction)
+	return 0.0
+
+## Отмена начатого: запись из очереди уже снята, цену возвращает сама машина
+func _bq_cancel_native(order: Dictionary) -> void:
+	var kind: String = String(order["upg"])
+	if kind == "eco":
+		GameManager.eco_cancel(faction, String(order.get("key", "")))
+	elif kind == "keep_vet":
+		GameManager.keep_vet_cancel(faction)
+
+## Головная запись — улучшение: запустить / дождаться / снять готовое.
+## true — голова занята улучшением (найм в этом такте не идёт)
+func _bq_head_tick() -> bool:
+	if production_queue.is_empty():
+		return false
+	var o: Dictionary = production_queue[0]
+	if not o.has("upg"):
+		return false
+	# Сетевой клиент: очередь ведёт хост (состав и шкала приходят снимком)
+	if GameManager.net_puppet:
+		return true
+	if not bool(o.get("started", false)):
+		var r: int = _bq_start_native(o)
+		if r == 1:
+			o["started"] = true
+			_production_timer = 0.0
+			bq_changed.emit()
+		elif r == 0:
+			var refund: Dictionary = o.get("cost", {})
+			for k in refund:
+				ResourceManager.add_resource(faction, int(k), float(refund[k]))
+			production_queue.pop_front()
+			_production_timer = 0.0
+			bq_changed.emit()
+		return true
+	if _bq_native_busy(o):
+		# Шкала ячейки очереди читает _production_timer / time
+		_production_timer = _bq_native_progress(o) * float(o.get("time", 1.0))
+		return true
+	production_queue.pop_front()
+	_production_timer = 0.0
+	bq_changed.emit()
+	# Следующий заказ — тоже улучшение: запустить в этом же такте
+	if not production_queue.is_empty() and (production_queue[0] as Dictionary).has("upg"):
+		_bq_head_tick()
 	return true
 
 ## Сколько заказов этого типа сейчас в очереди (для цифры на иконке)
@@ -1140,6 +1562,43 @@ func spawning_count(unit_name: String) -> int:
 			n += 1
 	return n
 
+## ── ОКНО ВЫХОДА ДЛЯ ЛИМИТА НАСЕЛЕНИЯ (ТЗ 10.12.2026, п. 4: «20 / 19») ─────
+## Заказ снят из очереди, отряд заведён в реестре, но бойцы выходят шеренгами
+## следующими кадрами (а при двух заказах подряд — за выходом прошлого отряда).
+## Всё это окно ворота найма (GameManager.pop_squads_with_orders) не видели
+## отряда ни в очереди, ни среди живых — и пропускали лишний заказ.
+## Ответ: сколько ОТРЯДОВ (не рабочих) выходит, а живых бойцов у них ещё нет
+func spawning_squads_unborn() -> int:
+	if _pending_spawns.is_empty():
+		return 0
+	var n := 0
+	var last_sid: int = -1
+	for job in _pending_spawns:
+		var j: Dictionary = job
+		var sid: int = int(j.get("squad", 0))
+		if sid == last_sid or sid <= 0 or String(j.get("name", "")) == "worker":
+			continue
+		last_sid = sid
+		var sq: Variant = GameManager.squads.get(sid)
+		var born: bool = false
+		if sq != null:
+			for m in ((sq as Dictionary)["members"] as Array):
+				if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+					born = true
+					break
+		if not born:
+			n += 1
+	return n
+
+## Бойцов (не рабочих), ещё не вышедших из ворот: место в лимите голов они
+## уже заняли (заказ оплачен), но среди живых их пока нет
+func spawning_heads() -> int:
+	var n := 0
+	for job in _pending_spawns:
+		if String((job as Dictionary).get("name", "")) != "worker":
+			n += 1
+	return n
+
 ## Заказ этого типа ещё «в работе»: либо в очереди, либо выходит из ворот
 func in_progress_count(unit_name: String) -> int:
 	# Выходящий отряд — это ОДИН заказ, сколько бы бойцов в нём ни осталось
@@ -1152,10 +1611,19 @@ func orders_in_progress() -> int:
 	return production_queue.size() + (1 if not _pending_spawns.is_empty() else 0)
 
 func queue_unit(unit_name: String, cost: Dictionary, build_time: float) -> bool:
+	# Сетевой клиент: найм исполняет хост — цена, лимиты, очередь там
+	if GameManager.net_cmd("queue", {"b": self, "name": unit_name, "cost": cost, "time": build_time}):
+		return true
 	# ИГРА БЕЗ МОНАХА (ТЗ 09.11.2026): ворота найма для ВСЕХ сторон — кнопку
 	# спрятал HUD, а здесь закрыт любой иной путь заказа (ИИ, стенды, горячие
 	# клавиши). До spend(): за отклонённый заказ не платят
 	if unit_name == "monk" and _GSBld.no_monk():
+		return false
+	# НАЁМ ТОЛЬКО В ПРОФИЛЬНОМ ЗДАНИИ (ТЗ 15.12.2026, п. 1): кузница, рынок,
+	# дома, склады не выпускают ни рабочих, ни войск — даже прямым заказом
+	# (ИИ, сеть, стенды). Профиль — таблица TRAINING; узел без building_id
+	# (заготовка стенда) не судится
+	if building_id != "" and not _UCfgB.TRAINING.has(building_id):
 		return false
 	# РОД ПОД УЛУЧШЕНИЕМ ЗАМКА (ТЗ 09.11.2026, второе письмо): двуручники
 	# игрока — только после «Школы двуручников». Тоже до spend()
@@ -1276,6 +1744,8 @@ func _process(delta: float) -> void:
 		# обход дерева. Просыпаемся в queue_unit() и в add_builder() (ремонт)
 		if _pending_spawns.is_empty() and not _needs_tick() and _repairers.is_empty():
 			set_process(false)
+	if not production_queue.is_empty() and _bq_head_tick():
+		return
 	if not production_queue.is_empty():
 		_production_timer += delta
 		var current = production_queue[0]
@@ -1344,6 +1814,8 @@ func _process(delta: float) -> void:
 			if r_has:
 				var want_r: float = sqrt(float(maxi(sz, 1))) * 0.5 * GameManager.SQUAD_SPOT_SPACING + 0.4
 				r_spot = GameManager.free_squad_spot(sid, r_pos, {}, want_r)
+				if _OptSpawn.rally_block:
+					r_spot = _rally_block_spot(sid, r_pos, want_r, r_spot)
 			for i in range(sz):
 				_pending_spawns.append({
 					"name": unit_name, "idx": i, "cols": cols, "spacing": sp,
@@ -1352,6 +1824,50 @@ func _process(delta: float) -> void:
 				})
 
 const _OptSpawn := preload("res://scripts/perf_config.gd")
+
+## ── ПАЧКА ОТРЯДОВ У ФЛАЖКА — РОВНЫМ БЛОКОМ (ТЗ 07.12.2026 вечер, п. 8, ручка
+## rally_block) ── девять-десять заказов на одну точку сбора ложились по
+## спирали поиска свободного места. Теперь клетки блока: RALLY_BLOCK_COLS в
+## ряд (центр, слева, справа), ряды уходят от постройки. Клетка занята, пока
+## отряд, которому она выдана, жив и стоит/идёт в неё, либо место занято
+## другим своим отрядом (free_squad_spot сдвинул бы точку). fallback — ответ
+## прежнего поиска
+const RALLY_BLOCK_COLS := 3
+const RALLY_BLOCK_CELLS := 18
+var _rally_cells: Dictionary = {}
+var _rally_cells_at: Vector3 = Vector3.INF
+func _rally_block_spot(sid: int, r_pos: Vector3, want_r: float, fallback: Vector3) -> Vector3:
+	if _rally_cells_at.distance_squared_to(r_pos) > 0.25:
+		_rally_cells.clear()
+		_rally_cells_at = r_pos
+	var gate: Vector3 = _gate_position()
+	var fwd: Vector3 = r_pos - gate
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length_squared() > 1.0 else Vector3.BACK
+	var side := Vector3(-fwd.z, 0.0, fwd.x)
+	var pitch: float = want_r * 2.0 + GameManager.SQUAD_SPOT_GAP + 1.2
+	for k in range(RALLY_BLOCK_CELLS):
+		var row: int = k / RALLY_BLOCK_COLS
+		var ci: int = k % RALLY_BLOCK_COLS
+		var lat: float = 0.0 if ci == 0 else (-1.0 if ci == 1 else 1.0)
+		var cell: Vector3 = r_pos + side * (lat * pitch) + fwd * (float(row) * pitch)
+		var c2: Vector2 = GameManager.clamp_to_map(cell.x, cell.z)
+		if absf(c2.x - cell.x) > 0.01 or absf(c2.y - cell.z) > 0.01 or not GameManager.is_passable(cell.x, cell.z):
+			continue
+		var held: Variant = _rally_cells.get(k)
+		if held != null and GameManager.squads.has(int(held)):
+			var hm: Array = (GameManager.squads[int(held)] as Dictionary).get("members", [])
+			if hm.is_empty():
+				continue
+			var hc: Vector3 = GameManager._squad_spot_centre(int(held))
+			if not hc.is_finite() or Vector2(hc.x - cell.x, hc.z - cell.z).length() < pitch * 0.75:
+				continue
+		var got: Vector3 = GameManager.free_squad_spot(sid, cell, {}, want_r)
+		if Vector2(got.x - cell.x, got.z - cell.z).length() > 1.0:
+			continue
+		_rally_cells[k] = sid
+		return Vector3(cell.x, r_pos.y, cell.z)
+	return fallback
 static var _spawn_frame: int = -1
 static var _spawn_frame_n: int = 0
 func _drain_pending_spawns(delta: float = 0.0) -> void:
@@ -1418,6 +1934,13 @@ func _drain_pending_spawns(delta: float = 0.0) -> void:
 	# маршем (у брода тролли били идущих к флажку, те не отвечали)
 	if SPAWN_WHOLE_SQUAD and last_sid > 0 and bool(first.get("has_rally", false)) 			and (_pending_spawns.is_empty() or int((_pending_spawns[0] as Dictionary).get("squad", 0)) != last_sid):
 		GameManager.call_deferred("rally_attack_move", last_sid, faction)
+	# ВЫХОД НОВОГО ОТРЯДА (ТЗ 07.12.2026, ручка barracks_exit_fanfare): клич и
+	# подъём громкости марша этого отряда; рабочие и чужие — молча
+	if _OptSpawn.barracks_exit_fanfare and SPAWN_WHOLE_SQUAD and last_sid > 0 \
+			and faction == Constants.FACTION_PLAYER \
+			and (_pending_spawns.is_empty() or int((_pending_spawns[0] as Dictionary).get("squad", 0)) != last_sid) \
+			and GameManager.squad_type(last_sid) != "worker":
+		AudioManager.squad_exit_fanfare(last_sid, _gate_position())
 	_row_gate = ROW_RELEASE_SEC
 	# Остаток того же отряда выходит следующим кадром, без паузы шеренги
 	if SPAWN_WHOLE_SQUAD and last_sid > 0 and not _pending_spawns.is_empty() 			and int((_pending_spawns[0] as Dictionary).get("squad", 0)) == last_sid:
@@ -1999,6 +2522,8 @@ var _rally_visible: bool = false
 
 ## Назначить точку сбора. Y берётся с рельефа
 func set_rally_point(pos: Vector3) -> void:
+	# Сетевой клиент: флажок ставится и здесь (картинка), а сбор ведёт хост
+	GameManager.net_cmd("rally", {"b": self, "pos": pos})
 	# ТОЧКА СБОРА ЗАЖИМАЕТСЯ В ГРАНИЦЫ МИРА. Сюда приходит СЫРАЯ точка земли из
 	# SelectionManager._handle_right_click: клик мимо карты даёт пересечение
 	# луча с плоскостью y=0 за краем поля (сотни метров в черноте). Слоты строя
@@ -2357,6 +2882,29 @@ func _die() -> void:
 # Ставится в момент смерти, до queue_free(): дети умирающего узла уходят вместе
 # с ним, поэтому руина цепляется к РОДИТЕЛЮ, а не к себе.
 # ─────────────────────────────────────────────────────────────────────────────
+## ── РУИНА ГРЕЕТСЯ ПРИ ПОСТРОЙКЕ, А НЕ ПРИ ОБРУШЕНИИ (ТЗ 17.12.2026, п. 3) ───
+## Зонд qa_tz1217/Hut: первый снос хижины стоил 5.5 мс против 0.35 у следующих —
+## картинка пепелища читалась с диска и её непрозрачная рамка считалась по
+## пикселям (BillboardUtil.opaque_rect) прямо в кадре боя. Теперь это делает
+## появление первой постройки рода; ссылка держит текстуру в кэше. Ручка ruin_prewarm
+static var _ruin_keep: Dictionary = {}
+static var ruin_prewarms: int = 0
+
+func _ruin_prewarm() -> void:
+	if _dead or building_id.is_empty() or is_in_group("construction_sites"):
+		return
+	var path: String = ruin_sprite_override()
+	if path.is_empty():
+		path = GameManager.ruin_sprite_path(faction, building_id)
+	if path.is_empty() or _ruin_keep.has(path) or not ResourceLoader.exists(path):
+		return
+	var tex := load(path) as Texture2D
+	if tex == null:
+		return
+	_ruin_keep[path] = tex
+	_BBUtil.opaque_rect(tex)
+	ruin_prewarms += 1
+
 func spawn_ruin() -> Node3D:
 	var parent := get_parent()
 	if parent == null or building_id.is_empty():

@@ -1,0 +1,11 @@
+SCRIPT ERROR: Invalid call. Nonexistent function 'tick' in base 'Node (GoblinAI.gd)'.
+   at: think (res://qa_goblin_loop/Test.gd:63)
+   GDScript backtrace (most recent call first):
+       [0] think (res://qa_goblin_loop/Test.gd:63)
+       [1] _run (res://qa_goblin_loop/Test.gd:120)
+       [2] pframes (res://qa_goblin_loop/Test.gd:40)
+SCRIPT ERROR: Invalid access to property or key '_awake' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _run (res://qa_goblin_loop/Test.gd:121)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://qa_goblin_loop/Test.gd:121)
+       [1] pframes (res://qa_goblin_loop/Test.gd:40)

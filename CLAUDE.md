@@ -155,41 +155,59 @@ ERROR, в .exe — 0xc0000005 (02.11.2026: `(m as Node).get_instance_id()` у
   `<godot> --path . res://qa_visual_smoke/Shot.tscn -- --out=<путь без .png>`.
   Разбор — `docs/CLAUDE_ARCHIVE.md`, раздел «Визуальный дым».
 
-### Главный шлюз после правок логики
+### Главный шлюз — МАТРИЦА 1-К-1 (ТЗ 18.12.2026, решение владельца)
 
-`qa_bugpass qa_goblin qa_spear qa_guard qa_hold qa_settle qa_crowd qa_squad
-qa_vet qa_target_lock qa_combat_lock qa_disengage qa_army qa_res2 qa_ai qa_ai2
-qa_volley qa_fog qa_recon qa_forge qa_sel2 qa_corpse qa_wound qa_facing
-qa_orders qa_leash qa_cavalry qa_push qa_bldattack qa_difficulty qa_pivot
-qa_wall qa_balance qa_keep qa_panic qa_mega_battle qa_clash qa_full_game_4k
-qa_sprint13 qa_monk_healing qa_river_crossing qa_boar_rider_charge
-qa_swordsmen_charge qa_performance_stress qa_gnoll_behavior qa_volley_fix
-qa_gnoll_fix qa_monk_vfx qa_monk qa_gold_mine qa_formation_keys qa_goblin_mine
-qa_goblin_loop qa_ai_loop qa_aggro_fix qa_menu_loader qa_audio18 qa_audio
-qa_audio2 qa_voice qa_sprint18b qa_bones_fix qa_lair_ai
-qa_sprint19 qa_sprint19b qa_sprint19c qa_nav qa_archer_bench qa_helpbuild
-qa_reform qa_sprint20 qa_keep_elite qa_worker_queue qa_ai_scenarios
-qa_fix_pack qa_home_guard qa_tz0918 qa_tz0919 qa_combat_gate qa_monk_fix
-qa_archer_fix qa_monk_auto qa_cliff_bypass qa_big_goblin_pair qa_reserve_sleep
-qa_building_block qa_ai_audit qa_audio_update qa_building_navigation
-qa_garrison_archers_test qa_monk_move qa_reform_idle qa_lair_freeze
-qa_wave_wake qa_scout_raid qa_vet_ui2 qa_sheep_herding qa_attack_move
-qa_tz0923 qa_tz0924 qa_tz0924b qa_economy90 qa_tz0925 qa_tz0928
-qa_sheep_performance_test qa_cliff_and_squad_behavior qa_horde_spawn
-qa_tz1010 qa_minimap qa_relic qa_restart qa_forge_queue qa_tz1011 qa_horde2 qa_tz1012 qa_red_ai_aggro
-qa_battle_stress_gateway qa_goblin_base_assault qa_movement_trajectories
-qa_forest_wall_navigation qa_squad_reordering_fix qa_autosave qa_tz1014
-qa_tz1014b qa_tz1020 qa_tz1021 qa_houses_and_phalanx_march qa_menu_ui qa_menu_loader
-qa_tz1021c qa_forced_retreat_in_combat qa_attack_move_override qa_tz1022
-qa_squad_leash_test qa_attack_move_vector_test qa_monk_support_positioning
-qa_forest_impassable_unstick qa_formation_running_in_place_fix
-qa_session_audit_1022 qa_log_1023 qa_tz1023 qa_box_front qa_tz1024ui qa_log_1025 qa_tz1025 qa_tz1025b qa_log_1026 qa_tz1026 qa_tz1027 qa_tz1027b qa_tz1027c qa_tz1027d qa_tz1027e qa_tz1028 qa_log_1028 qa_economy_late qa_last_survivor qa_goblin_forge qa_pig_boss qa_pig_ram qa_raise_cap qa_forge_endgame qa_squad_arrival qa_panic_flee qa_tz1030 qa_am_front_guard qa_red_tactics qa_vet9 qa_red_defeat qa_tz1030ui qa_sandbox qa_pig_hitrun qa_eco_upgrades qa_army_hq qa_forge_spear qa_save_full qa_tz1103 qa_float_markers qa_dust_fx qa_forest_los qa_save_phases qa_tz1031g qa_am_army qa_forest_gap qa_am_resume qa_ford_hold qa_red_castles qa_ballista qa_state_markers qa_walk_jitter qa_am_split qa_castle_click qa_ford_front qa_hq_groups qa_crash1113 qa_tz1113 qa_house_fame qa_wall_charge qa_ally_pass qa_archer_chain qa_no_control qa_defeat_ui qa_group_front qa_tz1119 qa_horde_front qa_tz1120 qa_tz1120ui qa_tz1120big qa_tz1120am qa_red_front qa_am_archers_save qa_tz1123 qa_order_chase qa_archer_assault qa_am_ford_all qa_build_place qa_defense_forest` (+ отдельно `qa_campaign`, ~10 мин, зонд `qa_campaign/Long` — FPS на 30-й минуте в окне, и `qa_am_map/Probe` — сцена НЕ Test.tscn, ~6 мин при `speed=2`)
+**Старые стенды (517 папок `qa_*`) перенесены в `_trash/qa_old/`** (там
+`.gdignore` — движок их не видит). «400 стендов имитируют работу» — правило
+владельца: одна правка = один целевой стенд, проверяющий свою правку и её
+регрессии (с A/B по ручке, где правка под ручкой). Старый стенд по нужной
+теме можно вернуть копированием папки в корень. Ссылки на `qa_*` в разделах
+ниже — это стенды из `_trash/qa_old`.
 
-**Экономика ИИ без подмоги — `qa_red_economy`** (~15 мин стены, отсоединённо).
+Сборка и проверка одной командой —
+`powershell -ExecutionPolicy Bypass -File tools\build_check.ps1`
+(dotnet build → импорт → дым Main → все `qa_m18_*` и `qa_m19_*/Test.tscn`; сводка по
+«провалов:», SCRIPT ERROR, Failed to load script/Parse Error, «нет итога»).
+Каркас стендов — `qa_lib/Base.gd` (Main с новыми иконками, ИИ заглушён,
+`flat_spot`, помощники, итог «провалов: N»).
 
-**Длинная партия — зонд `qa_ai_loop/Smoke`** (`-- minutes=N`, ускорение ×4,
-~1.3 мин стены на игровую минуту): гонять после правок ИИ и условий победы,
-SCRIPT ERROR в нём — регрессия.
+| Стенд | Правка ТЗ 18.12.2026 |
+|---|---|
+| `qa_m18_01_icons` | новые значки везде: мясо без дублей, кнопка = очередь = значок над зданием; ряд команд отряда [A]/[C]/[S] — плитки набора |
+| `qa_m18_02_arrow` | зелёная стрелка улучшения — правый нижний угол, не перекрывает значок |
+| `qa_m18_03_brand` | заказанное/идущее улучшение своего цвета; «радар» не гасит кнопку (`radar_dim` 0.26) |
+| `qa_m18_04_queue_size` | ячейки очереди замка/бараков +30 % |
+| `qa_m18_05_panel_width` | ширина панели не прыгает при заказе (склад, загон) |
+| `qa_m18_06_work_badges` | значки работ над зданием: найм — портрет рода |
+| `qa_m18_07_barracks_roof` | бараки с крышей — без секции гарнизона |
+| `qa_m18_08_tower_stages` | башня: 4 ступени L1/L2/L3/L3×1.2, цена растёт, двойная баллиста на 3-й |
+| `qa_m18_09_tuning` | `game_tuning.json` песочницы: плашка-предупреждение, совместный марш вровень |
+| `qa_m18_10_forest_edge` | крайний слой леса проходим пешим, 3 отряда копейщиков в проходе |
+| `qa_m18_11_forbid` | знак запрета меньше и один |
+| `qa_m18_12_fort_rmb` | ПКМ крепостью/башней: в радиусе — огонь, вне — точка сбора |
+| `qa_m18_14_ford_depth` | брод с глубиной строя: вход/выход брода разнесены как строй, отряд в русле не сплющивается (A/B `ford_keep_depth`) |
+| `qa_m18_15_load_march` | загрузка сейва, снятого на марше: посты как в файле, отряд доходит строем, стоящий не тронут (A/B `load_march_to_post`) |
+| `qa_m18_16_mob_reach` | добор общей цели не дёргает идущего маршем: цель за длиной оружия не выдаётся, бой не хуже (A/B `mob_reach_only`) |
+| `qa_m18_13_roof_seat` | посадка стрелков и баллист на досках настила своей ступени (башни, бараки, крепость), A/B `roof_deck_fit`; оконный `Shot` |
+| `qa_m19_01_roof_rows` | посадка рядами и кольцом: бараки — полные шеренги без одиночки, башня — центр + кольцо, крепость — середина и полубашни поровну (A/B `roof_seat_rows`) |
+| `qa_m19_02_deco_ground` | мелкий декор (грибы, тыквы, камни) стоит на грунте, не тонет (A/B `deco_on_ground`) |
+| `qa_m19_03_build_rows` | строители у стройки — местами в 1-2 ряда, не кучей (A/B `build_slots`) |
+| `qa_m19_05_form_inplace` | кнопка строя перестраивает каждый отряд на своём месте, группа не вытягивается в одну линию (A/B `form_inplace_per_squad`, РАЗВОРОТ 23.11) |
+| `qa_m19_06_exit_edge` | место отряда у кромки карты/на занятом месте ищется кольцами к центру карты (A/B `spot_free_ring`) |
+| `qa_m19_07_siege_unstack` | катапульты не слипаются в один спрайт (A/B `siege_unstack`) |
+| `qa_m19_08_stone_hit` | камень катапульты: попадание в постройку следа не оставляет, отскок ложится вокруг, за постройкой мельче (A/B `stone_hit_clean`) |
+| `qa_m19_09_siege_oval` | обступание постройки узким овалом по рисунку, урон не падает (A/B `bld_ring_oval`) |
+| `qa_m19_10_foot_cav` | пеший отряд игрока без приказа за конницей не бегает; напавших бьёт, приказ игрока исполняет (A/B `foot_no_chase_cav`) |
+| `qa_m19_11_forge_tabs` | кузница: «Башни» после лучников, значок — пустая башня, описания без оговорок (A/B `forge_tab_order`) |
+| `qa_m19_12_store_queue` | склады: одна очередь на все, значок работ над хозяином, компактная панель, значок очереди во всю ячейку (A/B `eco_queue_shared`) |
+| `qa_m19_13_twin_ballista` | две баллисты башни: своя цель и разворот у каждой, стреляют по очереди общим темпом (A/B `twin_ballista_indep`) |
+| `qa_m19_14_roof_fill_top` | 3-я ступень обороны крепости и бараков: настил занят целиком по строевой сетке (бараки 24 = 6×4, крепость 44 = 28 + 8 + 8), потолок отрядов крыши растёт (A/B `roof_fill_top`) |
+| `qa_m19_15_fire_no_bld` | «Огненные стрелы»: множителя ×1.5 по постройкам нет, +25 % урона крыш остались, полевой лучник не тронут (A/B `fire_no_bld_mult`) |
+| `qa_m19_16_radar_contrast` | индикатор идущего улучшения: сектор темнее (0.50), размытие узкое (1 px) — значок читается; оконный замер `Shot` (РАЗВОРОТ `radar_dim` 0.26 от 18.12) |
+
+Оконные снимки для глаз (вердиктов нет): `qa_m18_shot/Shot` (панели во всех
+состояниях, башни L2/L3, значки над зданиями), `qa_m19_shot/Store` (склад во всех состояниях, вкладки кузницы), `qa_m19_shot/Deco` (декор крупным планом) и обязательный после правки
+отрисовки `qa_visual_smoke/Shot`.
 
 ### Чем что стережётся (по темам)
 
@@ -494,22 +512,7 @@ SCRIPT ERROR в нём — регрессия.
 
 Последние записи (кратко):
 
-- 22.11, патч по 10 скриншотам + сейв «good»: **кромки брода — вода** (`ford_drown_edge`, `Main.ford_walk_half()` = FORD_HALF − 4, ядро `SetFordWalk`; тонет за 0.9 с, всплеск +30 %), **паника гирляндой** (`panic_garland`: скруглённый «!» 1.35 м, флаг белый ↔ флаг стороны, …
-- 21.11 вечер, ТЗ-5 (скриншоты + сейвы «qwerty» 4/5/6): **красный и орда били своих** — `SquadCommander._front_target` звал `front_pairs` с FACTION_PLAYER, а [A] теперь ведут штабы красного и орды (~270 бойцов с целью-своим на сейве 4 → 0); страховка `ff_guard` (`squad_attack_squad`, …
-- 21.11 ночь, четыре письма: **простой штаб красного** (`red_hq_simple`, `scripts/ai/RedHQ.gd`: сбор у базы по 1-2 отряда, ОДИН [A] на точку пень → брод → рудники → база, без повторов) и **орды** (`horde_hq_simple`, `GoblinAI._simple_tick`: один [A] группами ≤ 3, стенд `qa_horde_simple`; стенды …
-- 21.11, **лучники и рубеж красного**: дошедшие под [A] стрелки стоят и бьют тех, кто в радиусе (`am_archer_hold_at_dest`, `am_archer_watch` false), гистерезис центра/курса рубежа и пропуск подталкивания у места (`red_line_calm`, `RED_LINE_CENTRE_HOLD_M` 12, `RED_LINE_COURSE_HOLD_DEG` 8); **разбор …
-- 21.11 ночь, **разбор партии .exe 00:44-01:57** (только диагностика): .exe собран ДО правок красного; .exe грузит `game_tuning.json` песочницы 18.11 — копейщик обеих сторон урон 30/пауза 1.05/скорость 3/напор 5 (×4.1 DPS); «мечники не рубят» — урон проходит, на сейве 62 меча против 400-580 красных …
-- 20.11 вечер, письма 2-4: **штаб орды фронтом** (`horde_front`, `scripts/goblin/HordeFront.gd`: встаёт линией в 34 м, ввод порциями, туши первыми `horde_front_prio` — РАЗВОРОТ группового агро штурма), **брод под [A]** = «Защита» принималась за стрелка (`am_ranged_by_kind`), ядро …
-- 20.11, **аудит FPS и багов по партии .exe 19.11**: .exe быстрее редактора ×1.65-1.85 (стенды пессимистичны); провалы 25-29 FPS = штурм орды по часам + волна вожака (2000-2850 гоблинов разом); **темп орды** (`horde_pacing`: рейды после 60:00 сняты — РАЗВОРОТ ТЗ 27.10, паузы волн +23/+33 %, волна …
-- 20.11 ночь, письма о коннице/тушах/значках/«Come on»: **конница на сейве 2 стояла у врага 3-6 с** — подтяг «своя цель в 0.4 м за длиной оружия — шаг к ней без поиска» не проверял, двигает ли шаг (всадник упирался в чужое тело, ветка pa24); теперь поиск идёт, если с прошлой проверки сдвиг < 0.15 м …
-- 20.11, **единая панель отряда**: ряд приёмов по факту, без резерва на 5 кнопок (`squad_panel_tight`), несколько отрядов одного рода — та же панель с заголовком «… (N отр.)» и шкалой опыта наименее опытного (`squad_panel_uniform`, только при `army_count_badge`), портреты и заголовки …
-- 19.11 поздняя ночь, **пачка рабочих по Tab и меню**: Tab на 2+ рабочих раскладывает карточки (`worker_tab_pack`, `HUD.wpack_*`), выбранный с приказом выпадает (хуки `SelectionManager._wpack_note`, стройка, «В замок»), Tab из одного — в список, из списка — в кучу; светящаяся тёмно-коричневая …
-- 19.11 ночь, **поток орды и аномалии брода**: перерасчёт штаба больше не обнуляет выданное (`horde_order_damp`: задача та же — приказа нет, дерущийся заслон не выдёргивается, повтор отряду не чаще 3 с; HOLD −31 %), «статуи» = бег не гас в атаке (`attack_sprint_contact`), лучник в упор — по …
-- 19.11 поздний вечер, **аудит по классам**: детектор перебора цели `tgt_spam_probe` (строка `[ЗОНД tgt_spam]`, >10 выборов за 5 с), **рабочие `worker_lite`** (склад на ходку, шаг пакетом ядра, добор у жилы раз в 0.2 с: −48 % тика рабочих), стяжка конницы без перебора (`cav_cohesion_sticky`), зонды …
-- 22.11 день, разбор партии .exe 22.11 + 9 пунктов (лучники под [A], клик цели, отход в крепость, гоблины/мечники красного под [A], склад красного у ресурсов, гирлянда паники, Tab у рабочих, значок конницы) — `docs/REPORT_2026-11-22_B.md`
-- 23.11, UI-пакет: кнопка Tab только на 2+ БОЕВЫХ отрядах (`HUD._tab_army_squads`, рабочие — одиночные отряды «worker»), карточка ресурса по ЛКМ (`scripts/ui/ResourceInfoPanel.gd`), бездельник из факта (`Worker.has_job`), кнопки [1]/[2]/[3] перестраивают выделенное сразу (`form_button_apply_now`); макет 2+8 слотов крепости — `docs/castle_slots_mockup_2026-11-23.*`; стенд `qa_tz1123`
-- 23.11, **крепость 2 + 8** по макету `docs/castle_slots_mockup_2026-11-23`: крыша-«Гарнизон» только ПКМ лучниками (`request_garrison(..., manual)`), 8 «Лечения» раздельно, очередь у стены (`Castle._heal_wait`, белый «!» `KIND_QUEUE`), то же у красного (`red_heal_queue`); башня/бараки — прежнее; ручка `castle_slots_2_8`, стенд `qa_castle_slots`
-- 23.11, корни по 16 скриншотам: bob/поза по факту (`bob_fact`, `walk_pose_fact`), сухие углы маршрута (`route_dry`), застой от лучшего (`stuck_best_progress`), лучники за лесом/под замком, «Защита» по A* (`def_wall_nav`), `order_gen_split`, пень в ядре (`bld_wait_core`), «!» 1.35 м, постройки без наложения — `docs/REPORT_2026-11-23.md`
+- 19–23.11 (16 записей: кромки брода, ТЗ-5, штабы красного и орды, аудит FPS, панель отряда, Tab рабочих, аудит по классам, партия 22.11, UI-пакет 23.11, крепость 2 + 8, корни по 16 скриншотам) — в `docs/ARCHIVE_TZ_JOURNAL.md`
 - 24.11, 11 скриншотов: FPS Жёлтого — не цвет (A/B `qa_color_ab`), а ПКМ по пню через брод (`player_form_approach_bld`: тик 12→7 мс, `qa_ford_stump`); `panic_drop_am`, `red_hq_assist`, `crowd_arrive`, `worker_resume_after_fight`, `build_dense`/`build_cursor_centre`, `form_inplace_front_post`, `bld_finger_all`, ауры босса, экран поражения, UI п. 7
 - 24.11 вечер, FPS сейва с Жёлтыми (~43): сцена сама тяжёлая (3948 живых, 287 отрядов, 826 в бою по всей карте); в партии 23.11 параллельно шли шлюзы стендов другой сессии (кадр ×1.5-2 в средних фазах). Стенды `res://qa_*` теперь ждут закрытия .exe (`qa_wait_owner_game`, `-- nowait=1`); приоритет Idle замерен — не помогает; зонд `qa_yellow_scene/Probe`
 - 25.11, разбор партии .exe 24.11: ошибок 0; **ПКМ по далёкой постройке терялся** — замок читается и в пустом поле, поводок 45 м на постройку не действует, срок подхода строем тоже (`lock_bld_resume`, `fa_bld_no_deadline`, стенд `qa_lock_bld_resume`); `nav_loop` только без смещения (`nav_loop_progress`); листы с диска в «тяжёлом кадре»
@@ -519,8 +522,8 @@ SCRIPT ERROR в нём — регрессия.
 - 26.11, сейв 25.11 + 7 пунктов: фермеры не смыкаются (`squad_is_single_agent` в `squad_close_ranks`), центр орды по живым после загрузки, щит мечника только по урону/обстрелу (`warrior_shield_on_hit`, РАЗВОРОТ «Защиты» под щитом), одиночный всадник ≤2 тел (`cav_lone_cap`), «-новобранцев», слоты по мечнику (`slot_fig_crop`), после боя — в разметку приказа ≤30 м (`reform_return_post`, РАЗВОРОТ 29.10); очередь в замес измерена и снята
 - 26.11 вечер, подход в ядре: цель за поводком отряда — шаг ведёт ядро, будит выход бойца за поводок (`approach_leash_core`, `ArmyCore.AutopilotLeash`): шагов подхода в GDScript ×4.8 меньше, но честный тик свалки НЕ изменился (17.0 против 17.0 мс на 5000) — дорог контакт, не подход; `rider_autopilot` перемерен, снова в шуме, ВЫКЛ; нарезка 6 шардов даёт «бег на месте» ×6
 - 26.11 ночь, упор и хвост в ядре: замес под дрёмой (`mix_core`, `ArmyCore.AtkSnoozeArmMix`, проверка ряда в ядре), сводка отряда для смыкания/подтяга/морали и масса сторон (`tail_core`, части битами `tail_core_parts`; `morale_epoch` — кэш базы морали): −1.5 мс тика на 5000; `qa_box_front` C5 мигает 77-83 %; честные часы `tag_meter`, «ЭТАПЫ ТИКА»
-- 27.11, **предпаника** (`prepanic`: на 30 % живых — полый белый «!» `KIND_PREPANIC`, бой идёт; бегство с `PANIC_ALIVE_FRAC` 0.17), **ветеранство 6 рангов + легенда** (`LEGEND_TIER` 7, белые 1-3/золотые 4-6, суммы прибавок и опыт до легенды прежние, сейв `vet_scale` 10 → 7; РАЗВОРОТ шкалы 30.10, `qa_vet9` красный), **флаг «ласточкин хвост» с галочками** (`banner_swallow`, утверждён владельцем), поле по цвету стороны из настроек (`banner_side_color`: синий/красный/жёлтый, на жёлтом старшие галочки красные); оконный снимок `qa_prepanic/Shot`; `qa_vet` 4/6 читает `hud._scmd_keys()` (F1 снят из ряда 05.11)
-- 27.11 ночь, партия .exe 00:55: **выделение** — рамку фигуры проходят все кандидаты клика, свой сильнее чужого (`lmb_pick_figure`), рамка ловит фигуру, крошечная пустая = клик, отпускание над панелью не гасит, рисуется из `_input` (`box_select_figure`), знамя — только полотнище (`banner_click_cloth`); `focus_order_all`; сторож не считает паузу; прогрев лент копейщика; стенд `qa_select`. FPS: «стена кадра» bigstand — интервал ФИЗкадра (шагов физики ≤ 1 на кадр), не FPS; .exe на 4900 в свалке 44 FPS
+- 27.11, **предпаника** (`prepanic`, полый белый «!» на 30 % живых, бегство с 0.17), **ветеранство 6 рангов + легенда** (РАЗВОРОТ шкалы 30.10, `qa_vet9` красный), флаг «ласточкин хвост» (`banner_swallow`, `banner_side_color`); снимок `qa_prepanic/Shot` — подробно в `docs/ARCHIVE_TZ_JOURNAL.md`
+- 27.11 ночь, партия .exe 00:55: выделение рамкой и кликом по фигуре (`lmb_pick_figure`, `box_select_figure`, `banner_click_cloth`), `focus_order_all`, стенд `qa_select`; «стена кадра» bigstand — интервал физкадра, не FPS — подробно в `docs/ARCHIVE_TZ_JOURNAL.md`
 - 27.11 утро, брод и рывки партии 00:55: **рывки 45-80 мс «между кадрами» = обработчик клика** — панель читала значки с диска на каждое выделение и выгружала при снятии (`ui_tex_keep`: `HUD.tex_keep`, прогрев `prewarm_panel_art`; сторож подписывает «ввод»); **приказ у кромки воды рвал отряд рекой** (`order_bank_fit`, `GameManager.squad_bank_fit`); зонды `qa_click_cost/Probe` (оконный), `qa_ford_jam/Probe`
 - 27.11 день: `order_bank_fit` считал лес водой (строй уходил в чащу, `qa_forest_wall_navigation` C3) — проба «в воде» только в полосе русла и не лес (`_bank_wet`); голос Свинобосса (`boss_voice`, синтез) — ОТКАЧЕН по заказу владельца 27.11 (звучал химозно): код, файлы boss_*.wav, `tools/pig_voice_synth.py`, `qa_pig_voice` удалены, босс звучит как до правки
 - 27.11 вечер: 8 пунктов по скриншотам (`sandbox_cfg_chain`, `am_archer_guard_keep`/`lock_archer_way_fire`, `rally_attack_move`, `red_recovery`, `boar_charge_strict`, `slot_fig_fit_height`, `barracks_gar_like_tower`) + звук (`sound_pack_1127`: щиты, обрушение, «Huh?», «Ahh, shoot!», виолончель первой встречи, клич Ages, камень; `gallop_fix`); `qa_archer_chain` A1 8/10 — от `lock_archer_way_fire`
@@ -548,6 +551,50 @@ SCRIPT ERROR в нём — регрессия.
 - 01.12 ночь, UI по 2 скриншотам: 15 стартовых рабочих и потолок 15 без крепости (`start_workers_15`), наведение на карточку отряда — статы значками с «★» ранга (`squad_card_stats_tip`, `qa_squad_tip/Shot`), компактный гарнизон башни без сдвига при 1/1 (`tower_gar_compact`)
 - 02.12, рабочие красного 15 при старте (`start_workers_15` → `ai_start_army_limit.start_workers()`, `Main` раскладка 5 колонок); потолок ИИ 40×сложность не тронут; аудит сейвов test/test 2 (FPS, лучники под [A]) — `docs/REPORT_2026-12-02_TEST_SAVES.md`, зонд `qa_test_saves/Archers`
 - 02.12, билд для раздачи: экспорт `E:\Games\Release_2026-12-02\Alfa_2.1\` (exe с вшитым pck + data_* с автономным .NET 8), из пака исключены qa_*/_trash/tools/docs/voice_models (`export_presets.cfg` exclude_filter); проверен запуск из чужой папки с пробелами (меню и Main, 0 ошибок)
+- 02.12, ТЗ 8 пунктов (без сейвов): группа зданий по двойному клику (`bld_group_panel`), копья по разметке ≤3 рядов только с «Фалангой» (`spear_rows3`), перемирие для красного (`truce_red_calm`), склад ИИ у ресурсов (`ai_store_first`), щит по логике (`guard_anim_now`), `reform_tidy`, `autosave_calm`, Tab рабочих; стенд `qa_tz1202` — `docs/REPORT_2026-12-02_TZ8.md`
+- 02.12 вечер, нагрузочный стенд `qa_load1202` (Big/Knights/Clicks): 59 FPS на 720×720, 38-44 на ×2, худший кадр — раздача приказа 143-269 мс; щит рыцаря: заказ ленты `_guard_force_on`, `guard_wake_lock`, `rush_respects_move`; шлюз 225 сцен в 5 потоков — `docs/REPORT_2026-12-02_LOAD.md`
+- 03.12, аудит развития орды (без правок): кузница орды 12 узлов выучивается к 15-55 мин и дальше рост ноль, волны — вечные новобранцы (ранг убийствами за 65 мин — 0), орду держит еда (живых 900-1350 при потолке 2700), золото копится впустую; зонд `qa_horde_growth/Probe` — `docs/AUDIT_2026-12-03_GOBLIN_GROWTH.md`
+- 03.12 вечер, боевая прогрессия орды (блок 1): кузница 5 рядов по часам (`goblin_forge_ages`), золото в ранг/еду/кузницу (`horde_gold_use`), ранг волн 1/2/3 к 30/45/60 мин и пороги туши (`horde_wave_vet`); стенд `qa_horde_prog` — `docs/REPORT_2026-12-03_HORDE_PROGRESSION.md`
+- 03.12, партия .exe 03.12 (ошибок 0) + склады ИИ + плашка рабочего: потолок 6 складов держали склады у выработанных жил, авто-цикл рабочего ИИ искал кучу от себя, лесоруб — вглубь чащи (`ai_store_reach`, стенд `qa_ai_store`, зонд `qa_ai_store/Probe`); плашка рабочих без добора «воздухом» до окошка строя (`worker_panel_compact`, оконный `qa_worker_panel/Shot`) — `docs/REPORT_2026-12-03.md`
+- 03.12 ночь, каркас лобби (черновик): 4 слота Игрок/Компьютер/Пусто и команды 1–4 (`lobby_slots` ВЫКЛ, `scripts/lobby/LobbySetup.gd`, кнопка «Лобби» в меню, состав в лог старта `[ЛОББИ]`, в бой пока не вмешивается); стенд `qa_lobby`; сводка конницы — `docs/CAVALRY_DEFENSE_2026-12-03.md`
+- 03.12 ночь-2, лобби и кооп: союзы применяются к бою (`lobby_alliances`: матрица `Constants.allied` + `ArmyCore.SetAllied`/`_foe`, отказ цели и урона союзника, красный-союзник воюет с ордой — `EnemyAI._foe_f`, победа коопа по постройкам орды), масштаб карты `coop_map_scale` (`Main.set_map_scale`, полуоси — static var, сейв `meta.map_scale`); стенды `qa_lobby` C, `qa_coop_map` — `docs/REPORT_2026-12-03_LOBBY_COOP.md`
+- 04.12, под большую орду: побудка спрятанных туманом и общий обход спящих в ядре (`fog_wake_core`, `sleep_wake_core` — старые обходы будили ОДНОГО за проход), «отряд в бою» по признаку цели строки (`combat_core`); −1…−2 мс/кадр; шлюз 224: 34 красных от ручек перемирия — подробно в `docs/ARCHIVE_TZ_JOURNAL.md`
+- 04.12, пакет обороны (всё под ручками, выкл.): живучесть зданий игрока/красного `bld_hp_mult` (`Building.hp_mult_for`), ступени башни/баллисты растят и урон `tower_upg3`, вкладка «Башни» в кузнице `forge_tower_tab` (9 узлов: авторемонт, огненные стрелы, двойной заряд), автопосадка лучников `roof_auto_seat` (`TowerDirector`), рост башни `tower_grow`; числа — `scripts/defense/TowerTech.gd`; стенды `qa_bld_hp`, `qa_tower_def` — `docs/REPORT_2026-12-04_DEFENSE.md`; `forge_tower_tab`, `tower_upg3` ВКЛ и `bld_hp_mult` 2.0 по умолчанию (решение владельца 04.12)
+- 05.12, лобби 4 слота + сеть этап 1: стороны слотов 3–4 = фракции 4/5 со своим EnemyAI, общий туман (`ArmyCore.SetFogTeam`), победа командой, карта ×1.3 с лесом/рудой по площади (`lobby_map_scale`, `map_density_scale`); хост-клиент ENet `scripts/net/NetSession.gd` (`net_play`); стенды `qa_slots4`, `qa_net` — `docs/REPORT_2026-12-05_MP_LOBBY.md`
+- 05.12 вечер, два окна с отрисовкой (`qa_net/WindowProbe.gd`: хост ~150-180 FPS в бою, клиент ~350-390) + сеть этап 2: команды клиента в модели (`GameManager.net_cmd`), недострои/очереди/кузница (`net_sites`), стрелы и удары (`net_fx`, `GameManager.net_tap`), часы хоста; призраки клиента (снос под `net_applying`) — `docs/REPORT_2026-12-05_MP_STAGE2.md`
+- 05.12 ночь, сеть этап 3: гарнизон у клиента и посадка/выпуск с клиента (`net_garrison`, перехват в `Castle`), болты баллисты (`net_tower_fx`, `note_bolt`), исход у клиента от хоста (`net_end`, `Main.net_outcome`), «Создать/Подключиться» в лобби (`net_menu`); зерно стенда больше не затирается (`Main._ready`); `qa_net` 21 (N15 — лог клиента), `qa_net/Menu`; `qa_res2` C3 под «кучу от склада» — `docs/REPORT_2026-12-05_MP_STAGE3.md`
+- 06.12, к тесту на двух ПК: `net_live` (Заново/В меню закрывают сессию у обоих, `NetSession.shutdown` снимает сетевой режим целиком, обрыв — сообщение и меню), `net_stats_sec` (пинг/потери в лог), адрес хоста в статусе, `tools/net_lobby.cmd`; `qa_net` 23 — `docs/CHECKLIST_2026-12-06_TWO_PC.md`, `docs/REPORT_2026-12-06_TWO_PC_READY.md`
+- 06.12, кооп на одном ПК (Игрок + красный К1 против орды): зонд `qa_coop_horde/Probe` 5/5 — огня по союзнику нет, красный ~1500 бойцов к 21:00, в бой с ордой с 23:00, деревню за 30 мин не трогает, золото копит до 55 тыс.; правок кода нет — `docs/CHECKLIST_2026-12-06_COOP_ONE_PC.md`
+- 06.12 вечер, меню режимов без ручек: `lobby_slots` ВКЛ по умолчанию; главная «Сражение» (классика в памяти) / «Мультиплеер» (слоты, карта Обычная/×1.3 `LobbySetup.map_scale`, «Начать матч», сеть); старт партии не читает `lobby.cfg`; стенд `qa_menu_flow` — `docs/REPORT_2026-12-06_MENU_MODES.md`
+- 07.12, значок работ над постройкой (`bld_work_icon`), звук «готово» (`upg_done_snd`), клич на выходе из бараков (`barracks_exit_fanfare`), «В замок» только раненым (`heal_wounded_only`), две башни (`tower_two_kinds`), огненные стрелы (`fire_arrow_fx`); стенд `qa_tz1207` — `docs/REPORT_2026-12-07_UPGRADE_FX.md`
+- 07.12 вечер, клик атаки на сейвах «тест» (50 → 39 FPS): дорог не клик, а проснувшаяся армия (идут 596 → 1410, тик 6.7 → 9.9 мс); ручки `archer_idle_wait`, `banner_still_skip`, `snooze_own_quiet` (−0.2…−0.8 мс тика), зонд `qa_atk_click/Probe` — `docs/REPORT_2026-12-07_ATTACK_FPS.md`
+- 07.12 вечер, ТЗ 12 пунктов: ручной посадки на крышу нет — оборона крепости/бараков кнопкой на 3 ступени, башни с лучниками сразу (`roof_upgrade`, РАЗВОРОТ гарнизона 2+8 и секций «Гарнизон»), `tower_one_upgrade`, `bld_auto_repair` + IV ряд вкладки «Башни», `gather_slot_passable`, `rally_block`, `queue_big_cells`, `aura_plus_hide`; стенд `qa_tz1207b` — `docs/REPORT_2026-12-07_TZ12.md`
+- 08.12, **редактор карт и свои карты** (`map_editor`, `scenes/MapEditor.tscn`, `scripts/map/*`, ядро `SetCustomMap`): поймы и шлюзы (`map_flood`), орда по достижимости (`horde_map_adapt`), `river_live()` вместо `RIVER_ENABLED`; стенд `qa_map_editor` — `docs/REPORT_2026-12-08_MAP_EDITOR.md`
+- 08.12 вечер, кооп-карта «Оплот у ручья» (`maps/coop_bastion.ttsmap`, `builtin_maps`), подменю «Сражение» (`battle_setup`), строка `[FPS]` в логе (`fps_probe`), поле дорог орды в ядре (`map_field_core`); бот `qa_coop_bastion/Live` — `docs/REPORT_2026-12-08_COOP_BASTION.md`
+- 08.12 ночь, кооп 90 мин (`qa_coop_bastion/Live`, 17/18): зона добычи ИИ (`ai_gather_safe`), рынок выравнивает склад (`ai_market_balance`), рывки штабов нарезаны (`horde_order_ms`, `horde_dormant_slice`, `horde_spawn_now_n`, `red_hq_slice`: тяжёлых кадров 17 → 3) — `docs/REPORT_2026-12-08_COOP_LONG.md`
+- 09.12, «толпление» орды = измеритель (`moved_recently` — флаг картинки; L9 по факту смещения, 18/18) и предрелизный аудит: `sprite_node_quiet` (2767 невидимых AnimatedSprite3D листали ленту: +5 FPS на 5000), `net_cmd_strict`, пресет «Высокий FPS» (`game_settings.perf_preset`), вылеты/утечки — `docs/REPORT_2026-12-09_PRERELEASE_AUDIT.md`
+- 09.12 вечер, доводка по аудиту: сейв работ (`save_jobs`, `qa_save_jobs`), сеть этап 4 (`net_world`: жилы, ветеранство, реликвии, рынок; `qa_net` 29), ядро `squad_pick_core`/`rear_press_batch`/`sweep_slice` (в шуме), −68 ручек, −1847 строк — `docs/REPORT_2026-12-09_PRERELEASE_FINISH.md`
+- 09.12 день, полный шлюз 260 сцен: 140 зелёных; регрессий доводки нет; красные — развороты 07.12, перемирие, старые; исправлены песочница (СТАРТ после «Очистить», `DevSandbox._centre_xz`) и метка времени `NetSession` — `docs/REPORT_2026-12-09_FULL_GATE.md`
+
+- 09.12 вечер-2, аудит карт и сети: чистка карты (`map_sanitize`), поймы в сейве и у клиента (`map_flood_sync`), сторож пакетов и команды строя/способностей/башни (`net_guard`), загрузка хостом по сети (`net_reload`), протокол 2; `qa_map_fuzz`, `qa_net_fuzz` — `docs/REPORT_2026-12-09_MAP_NET_AUDIT.md`
+- 09.12 ночь, ревизия стендов: вердикты `qa_red_tactics` B3, монах M3, лучники C4 — тест; закрепление `roof_upgrade`/`truce_override` в 20 стендах; 36 ручек `perf_config` по разделам; долгие `qa_campaign`, `qa_red_economy` — `docs/REPORT_2026-12-09_STANDS_REVISION.md`
+- 09.12 ночь, превью карты в меню (`map_preview`, `scripts/map/MapPreview.gd`) и карты «Шлюзовая долина», «Золотой холм» (`scripts/map/BuiltinMaps.gd`, сборка `qa_new_maps/Build`); стенд `qa_new_maps`, оконный `qa_new_maps/Shot` — `docs/REPORT_2026-12-09_MAP_PREVIEW_NEW_MAPS.md`
+- 09.12 ночь, вода: блики-чёрточки плывут с водой вместо квадратных искр по `floor(TIME)` (`shaders/water_ripple.gdshaderinc`, ручка `water_ripple` 0/1/2, пресет слабого ПК — 1), пена у берега своей карты, рябь в редакторе; оконный `qa_water/Shot` — `docs/REPORT_2026-12-09_WATER.md`
+- 09.12 поздно, 10 пунктов по партии: меню влезает в окно (`_fit_menu_height`), рудник рабочими (`mine_worker_claim`), стройка не на воде/горе, союзник без форы и уязвим для орды, разброс рабочих ИИ, сбор блоком, волны Лёгк./Ср./Слож.; `qa_tz1209` — `docs/REPORT_2026-12-09_TZ10_LIVE.md`
+- 10.12, 5 багов по скриншотам: ПКМ отменяет ранг рыцарей (`keep_vet_cancel`), песок под бродом своей карты, стройка ИИ только на достижимом грунте + брошенная недостижимой площадка не берётся цепочкой и сносится (`unreachable_giveups`), окно выхода из ворот в лимите отрядов, союзник не цель (`_foe_fac`); `qa_tz1210` — `docs/REPORT_2026-12-10_TZ5.md`
+- 10.12 вечер, редактор карт: палитра значками и плитка кистей (`scripts/map/EditorArt.gd`), спрайты партии и призрак под курсором (зел./жёлт./красн.), рельеф объёмом с горизонталями, «Залить поймы», «✦ Сгенерировать» (`scripts/map/MapQuickGen.gd`, симметрично, зерно = карта); стенд `qa_map_editor/Gen` — `docs/REPORT_2026-12-10_MAP_EDITOR_UX.md`
+- 10.12 вечер-2, комплексная проверка: шлюз 267 без новых регрессий (`qa_am_ford_all`/`qa_state_markers` судила настройка `armistice` — в стендах `truce_override=0`), `qa_new_maps/Live` на новых картах, FPS в окне 67-97; находка: красный нанимает рабочих сверх работы (L7) — `docs/REPORT_2026-12-10_FULL_CHECK.md`
+- 15.12, партия .exe 14.12 + сейвы test/Тест-2 + 5 скриншотов: крепость/башни союзника были НЕВИДИМЫ (туман прятал при рождении, обход союзные не трогал), найм только в зданиях из `TRAINING`, лагерь орды ≥115 м от стартов (`CustomWorld.keep_camps_off_starts`), скала — FORBID и отказ приказа, превью на паузе, пойма без тыкв и стройки, мягкий урез (`CustomMap.bed_soft` = `ArmyCore.SetCustomSoft`), список карт открыт; `qa_tz1215` — `docs/REPORT_2026-12-15_TZ5.md`
+- 16.12, кооп на «Сложной», 12 скриншотов: союзник без форы (`ally_equal_start`), перемирие орды и башен (`truce_peace_floor`, `truce_tower_calm`), `ai_idle_first`, вылазки гноллов (`gnoll_warband`, РАЗВОРОТ зоны пня), `horde_hard_ramp`, стык воды; `qa_tz1216` — `docs/REPORT_2026-12-16_COOP_HARD.md`
+- 16.12 вечер, доводка: орда бьёт в стык (`horde_wedge`), тролль режет колонну (`troll_ford_cut`), союзник — пачка 6 с общим темпом, отвод потрёпанных, излишки в лимит (`ally_fist`, `ally_pull_weak`, `ally_surplus_army`); `qa_tz1216` 24; шлюз 43 — регрессий нет
+- 16.12 ночь, третье письмо: пни своих карт ходят к переправам (`lair_ford_custom`), всадник держит цель (`cav_tgt_calm`, `cav_coh_hold`: перебор 21 → 3), прогрев полоски и пепелища (`ruin_prewarm`); зонды `qa_tz1217/*` (`Frame`, оконный: кадр свалки — логика, отрисовка ~4 из 21 мс) — `docs/REPORT_2026-12-16_NAV_CAV_FPS.md`
+- 17.12, ТЗ 5 блоков (все ручки — блок «ТЗ 17.12.2026» в `perf_config`): счётчик отрядов без стрелков крыш, победа и постройки за кромкой, очередь рождения орды/приказов гноллов, рабочие, конница, осада кольцом, редактор, единая очередь здания, новый дизайн зданий и иконки (галочки настроек); стенды `qa_tz1217a/m/w/c/v/q/e`
+- 18.12, разбор билда: «копейщики как конница» = `game_tuning.json` песочницы (→ `.bak`, плашка), иконки/стрелка/цвет/очередь/ширина панелей, башня 4 ступени + 2 баллисты, опушка леса, запрет, ПКМ крепости; старые стенды → `_trash/qa_old`, матрица `qa_m18_*` — `docs/REPORT_2026-12-18_BUILD_REVIEW.md`
+
+- 18.12 вечер, диагностика: посадка на крышах по настилам (`roof_deck_fit`, `game_settings.EVO_DECK`, `qa_m18_13_roof_seat`); три сейва — кадр ест тик бойцов, брод теряет глубину строя, загрузка марша комкала отряд — починено (`ford_keep_depth`, `load_march_to_post`, стенды 14-15); зонды `qa_m18_saves/Probe|Raw` — `docs/REPORT_2026-12-18_DIAG_SAVES_FPS.md`
+- 18.12 ночь, поток приказов атаки у брода: кадр не душит (0,28 мс из 10 мс тика); петля «добор выдал цель — боец бросил — возобновил марш» погашена (`mob_reach_only`, стенд 16): −19 % приказов, −62 % возобновлений марша, тик без изменений; заслон на марше не тронут; зонд `Probe ord=1` (`cmd_atk_probe`)
+- 19.12, 19 скриншотов: посадка рядами/кольцом, декор на грунте, строители рядами, строй на месте по отрядам (РАЗВОРОТ 23.11), `spot_free_ring`, катапульты и камни, овал осады, `foot_no_chase_cav`, кузница, одна очередь складов, две баллисты; матрица `qa_m19_*` — `docs/REPORT_2026-12-19_FIXPACK.md`
+- 19.12 вечер: «Огненные стрелы» без ×1.5 по постройкам (`fire_no_bld_mult`), индикатор темнее и чётче (`radar_dim` 0.50, 1 px — РАЗВОРОТ 0.26), 3-я ступень — весь настил (`roof_fill_top`: бараки 24, крепость 44); стенды 14-16; коммиты — только владелец — `docs/REPORT_2026-12-19_POINT_FIXES.md`
 
 ## Отряды и бой (главное)
 
@@ -961,7 +1008,7 @@ SCRIPT ERROR в нём — регрессия.
 
 ## Известные ограничения
 
-Нет мультиплеера; поиск пути — сетка A* ядра (скалы, вода, фундаменты). Фракция в меню меняет только папку спрайтов.
+Мультиплеер — только хост-клиент под `net_play` (этап 3, кнопки в лобби под `lobby_slots`); поиск пути — сетка A* ядра (скалы, вода, фундаменты). Фракция в меню меняет только папку спрайтов.
 
 **МАСШТАБ ЗАМЕРЕН ТОЧНО (26.08.2026), И СОСТАВ АРМИИ РЕШАЕТ БОЛЬШЕ ЧИСЛЕННОСТИ.**
 `qa_mass_siege` на 3000×3000 смешанным составом (как в партии) укладывается в

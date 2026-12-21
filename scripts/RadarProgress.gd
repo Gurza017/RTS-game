@@ -57,6 +57,9 @@ func _ready() -> void:
 		_sq_mat = ShaderMaterial.new()
 		_sq_mat.shader = _SQ_SHADER
 		_sq_mat.set_shader_parameter("progress", progress)
+		# ТЗ 18.12.2026: идущее улучшение держит фирменный цвет кнопки
+		_sq_mat.set_shader_parameter("dim", _PerfR.radar_dim)
+		_sq_mat.set_shader_parameter("blur_px", _PerfR.radar_blur_px)
 		_sq.material = _sq_mat
 		add_child(_sq)
 		_sq.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -80,7 +83,7 @@ func _draw() -> void:
 		draw_colored_polygon(_sector(c, r, a0, a_done), DONE)
 	# Невыполненная доля — затемнена: цифра под ней читается, но приглушённо
 	if progress < 0.999:
-		draw_colored_polygon(_sector(c, r, a_done, a0 + TAU), DIM)
+		draw_colored_polygon(_sector(c, r, a_done, a0 + TAU), Color(DIM.r, DIM.g, DIM.b, _PerfR.radar_dim))
 	# Луч развёртки на кромке заполнения
 	if progress > 0.001 and progress < 0.999:
 		var tip: Vector2 = c + Vector2(cos(a_done), sin(a_done)) * r

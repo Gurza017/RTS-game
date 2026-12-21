@@ -73,12 +73,48 @@ func flash_ping(screen_pos: Vector2, run: bool = false) -> void:
 	set_process(true)
 	queue_redraw()
 
+## ── ЗНАК ЗАПРЕТА У КУРСОРА (ТЗ 15.12.2026, п. 2) ────────────────────────
+## Приказ в скалу отклонён: красное кольцо с косой чертой, гаснет за FORBID_SEC
+const FORBID_SEC := 0.9
+const FORBID_R := 8.0    # ТЗ 18.12.2026: было 13 — знак крупнее курсора
+const FORBID_COL := Color(0.92, 0.16, 0.12, 0.95)
+var _forbid_screen: Vector2 = Vector2.ZERO
+var _forbid_left: float = 0.0
+var forbid_flashes: int = 0       # стендам
+
+func flash_forbid(screen_pos: Vector2) -> void:
+	_forbid_screen = screen_pos
+	_forbid_left = FORBID_SEC
+	forbid_flashes += 1
+	visible = true
+	set_process(true)
+	queue_redraw()
+
+func _draw_forbid() -> void:
+	if _forbid_left <= 0.0:
+		return
+	var k: float = clampf(_forbid_left / FORBID_SEC, 0.0, 1.0)
+	var col := FORBID_COL
+	col.a *= minf(1.0, k * 2.0)
+	var sh := Color(0.0, 0.0, 0.0, 0.55 * col.a)
+	var c := _forbid_screen
+	var d := Vector2(FORBID_R, -FORBID_R).normalized() * FORBID_R
+	draw_arc(c, FORBID_R, 0.0, TAU, 24, sh, 4.0, true)
+	draw_line(c - d, c + d, sh, 4.0, true)
+	draw_arc(c, FORBID_R, 0.0, TAU, 24, col, 2.0, true)
+	draw_line(c - d, c + d, col, 2.0, true)
+
 func _set_run_tint(run: bool) -> void:
 	_run_tint = run
 	if run:
 		run_flashes += 1
 
 func _process(delta: float) -> void:
+	# ПАУЗА ДЕРЖИТ ПРЕВЬЮ (ТЗ 15.12.2026, п. 2): узел живёт под ALWAYS-родителем
+	# (SelectionManager), и призрак строя/вспышка [A] догорали за 1-2 с паузы —
+	# снять скриншот расстановки было нельзя. На паузе сроки стоят
+	if get_tree() != null and get_tree().paused:
+		return
 	var busy := false
 	if _ghost_left > 0.0:
 		_ghost_left -= delta
@@ -92,6 +128,9 @@ func _process(delta: float) -> void:
 		if _ping_left <= 0.0:
 			_ping_left = 0.0
 	if _am_tick(delta):
+		busy = true
+	if _forbid_left > 0.0:
+		_forbid_left = maxf(_forbid_left - delta, 0.0)
 		busy = true
 	if busy:
 		queue_redraw()
@@ -123,7 +162,7 @@ func hide_all() -> void:
 	# ВИДИМОСТЬ СНИМАЕТСЯ, ТОЛЬКО ЕСЛИ НЕЧЕГО ПОКАЗЫВАТЬ. hide_all зовётся по
 	# отпусканию ПКМ — то есть ровно в тот миг, когда приказ отдан и призрак
 	# ТОЛЬКО ЧТО зажёгся. Гаси мы узел безусловно, призрак не увидел бы никто
-	if _ghost_left <= 0.0 and _ping_left <= 0.0 and _am_left <= 0.0:
+	if _ghost_left <= 0.0 and _ping_left <= 0.0 and _am_left <= 0.0 and _forbid_left <= 0.0:
 		visible = false
 	queue_redraw()
 
@@ -157,6 +196,7 @@ func _draw() -> void:
 	# ПРИЗРАК И КОЛЬЦО РИСУЮТСЯ ВСЕГДА, независимо от растяга: они и заведены
 	# ради клика, у которого растяга нет
 	_draw_am()
+	_draw_forbid()
 	# Призрак строя клика [A] не рисуется: его места считаны ДО очереди клика и
 	# расходились с контурами отрядов (ТЗ 18.11.2026, письмо 13) — треугольники
 	# [A] рисует сам маркер, по той же разметке, что и контур

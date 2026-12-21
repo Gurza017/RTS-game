@@ -78,6 +78,165 @@ public partial class ArmyCore : RefCounted
     private float[] _plat = System.Array.Empty<float>();
     private float _platGentle = 14.0f, _platSteep = 4.5f, _platCone = 0.75f;
 
+    // ── СВОЯ КАРТА (редактор карт, ТЗ 08.12.2026, ручка perf_config.map_editor) ──
+    // Сетка клеток cell метров от угла (ox, oz) — та же, что сетка навигации.
+    // bedFord — мель (на клетках брода И глубокой воды), bedSunk — добавка дна
+    // глубокой воды и поймы, elev — подъём (холмы, горы), block — непроходимо,
+    // wet — вода сейчас (глубокая или залитая пойма; меняется затоплением).
+    // Глубина и подъём — билинейно по ЦЕНТРАМ клеток; формулы обязаны совпадать
+    // с scripts/map/CustomMap.gd (depth_at / elev_at), как Height с Main
+    private bool _cmOn = false;
+    private int _cmCols, _cmRows;
+    private float _cmOx, _cmOz, _cmCell = 2.0f;
+    private float[] _cmFord = System.Array.Empty<float>();
+    private float[] _cmSunk = System.Array.Empty<float>();
+    private float[] _cmElev = System.Array.Empty<float>();
+    private byte[] _cmBlock = System.Array.Empty<byte>();
+    private byte[] _cmWet = System.Array.Empty<byte>();
+
+    public void SetCustomMap(bool on, float ox, float oz, float cell, int cols, int rows,
+        float[] bedFord, float[] bedSunk, float[] elev, byte[] block, byte[] wet)
+    {
+        int n = cols * rows;
+        _cmOn = on && n > 0 && bedFord != null && bedSunk != null && elev != null && block != null
+            && wet != null && bedFord.Length == n && bedSunk.Length == n && elev.Length == n
+            && block.Length == n && wet.Length == n;
+        if (!_cmOn) return;
+        _cmOx = ox; _cmOz = oz; _cmCell = cell; _cmCols = cols; _cmRows = rows;
+        _cmFord = bedFord; _cmSunk = bedSunk; _cmElev = elev; _cmBlock = block; _cmWet = wet;
+    }
+
+    // ── МЯГКИЙ УРЕЗ (ТЗ 15.12.2026, п. 3): вес воды клетки, размытый в
+    // CustomMap._build_soft; пустой/чужой длины массив — прежняя глубина
+    private float[] _cmSoft = System.Array.Empty<float>();
+    public void SetCustomSoft(float[] soft)
+    {
+        _cmSoft = (soft != null && soft.Length == _cmCols * _cmRows) ? soft : System.Array.Empty<float>();
+    }
+    // Та же формула, что CustomMap.soft_noise
+    private static float CmSoftNoise(float x, float z)
+        => 0.10f * (0.62f * Mathf.Sin(x * 0.71f + z * 0.23f) * Mathf.Sin(z * 0.63f - x * 0.29f)
+            + 0.38f * Mathf.Sin(x * 1.37f - z * 1.71f + 1.3f));
+
+    // Затопление/осушение: меняется только признак воды клеток
+    public void SetCustomWet(byte[] wet)
+    {
+        if (_cmOn && wet != null && wet.Length == _cmCols * _cmRows) _cmWet = wet;
+    }
+    public bool CustomMapOn() { return _cmOn; }
+
+    // ── ПОЛЕ ДОСТИЖИМОСТИ ОРДЫ НА СВОЕЙ КАРТЕ (ТЗ 08.12.2026 вечер, ручка map_field_core) ──
+    // Волна в ширину от клетки src по 8 соседям без срезания углов: число шагов
+    // до клетки, −1 — недостижима. Тот же порядок обхода, что у GDScript-версии
+    // (CustomWorld._ensure_field): ответ совпадает клетка в клетку. В GDScript
+    // это 150-190 мс на карте 260×150 (рывок при старте, загрузке, шлюзе)
+    // Маска «клетка непроходима для дороги орды»: вода/скала или перепад высоты
+    // с соседом по стороне больше dh (то же, что CustomWorld._steep + solid_cell)
+    public byte[] CmSolid(byte[] wet, byte[] block, float[] elev, int cols, int rows, float dh)
+    {
+        int n = cols * rows;
+        var solid = new byte[n];
+        if (wet == null || block == null || elev == null || wet.Length != n || block.Length != n || elev.Length != n) return solid;
+        for (int i = 0; i < n; i++)
+        {
+            if (wet[i] != 0 || block[i] != 0) { solid[i] = 1; continue; }
+            int c = i % cols;
+            float e = elev[i];
+            if ((c > 0 && Math.Abs(elev[i - 1] - e) > dh)
+                || (c < cols - 1 && Math.Abs(elev[i + 1] - e) > dh)
+                || (i >= cols && Math.Abs(elev[i - cols] - e) > dh)
+                || (i + cols < n && Math.Abs(elev[i + cols] - e) > dh))
+                solid[i] = 1;
+        }
+        return solid;
+    }
+
+    public int[] CmField(byte[] solid, int cols, int rows, int src)
+    {
+        int n = cols * rows;
+        var field = new int[n];
+        for (int i = 0; i < n; i++) field[i] = -1;
+        if (solid == null || solid.Length != n || src < 0 || src >= n) return field;
+        var queue = new int[n];
+        int head = 0, tail = 0;
+        queue[tail++] = src;
+        field[src] = 0;
+        while (head < tail)
+        {
+            int cur = queue[head++];
+            int cc = cur % cols;
+            int cr = cur / cols;
+            int d = field[cur] + 1;
+            for (int dr = -1; dr <= 1; dr++)
+            {
+                int rr = cr + dr;
+                if (rr < 0 || rr >= rows) continue;
+                for (int dc = -1; dc <= 1; dc++)
+                {
+                    if (dr == 0 && dc == 0) continue;
+                    int c2 = cc + dc;
+                    if (c2 < 0 || c2 >= cols) continue;
+                    int j = rr * cols + c2;
+                    if (field[j] >= 0 || solid[j] != 0) continue;
+                    if (dr != 0 && dc != 0 && (solid[cr * cols + c2] != 0 || solid[rr * cols + cc] != 0)) continue;
+                    field[j] = d;
+                    queue[tail++] = j;
+                }
+            }
+        }
+        return field;
+    }
+
+    private int CmCell(float x, float z)
+    {
+        int c = (int)Math.Floor((x - _cmOx) / _cmCell);
+        int r = (int)Math.Floor((z - _cmOz) / _cmCell);
+        if (c < 0 || r < 0 || c >= _cmCols || r >= _cmRows) return -1;
+        return r * _cmCols + c;
+    }
+    private bool CmWet(float x, float z) { int i = CmCell(x, z); return i >= 0 && _cmWet[i] != 0; }
+    private bool CmBlock(float x, float z) { int i = CmCell(x, z); return i >= 0 && _cmBlock[i] != 0; }
+
+    // Билинейные веса по центрам клеток (края зажаты)
+    private void CmBil(float x, float z, out int i00, out int i10, out int i01, out int i11,
+        out float tx, out float tz)
+    {
+        float fx = (x - _cmOx) / _cmCell - 0.5f, fz = (z - _cmOz) / _cmCell - 0.5f;
+        int c0 = (int)Math.Floor(fx), r0 = (int)Math.Floor(fz);
+        tx = fx - c0; tz = fz - r0;
+        int c1 = c0 + 1, r1 = r0 + 1;
+        if (c0 < 0) c0 = 0; if (c0 >= _cmCols) c0 = _cmCols - 1;
+        if (c1 < 0) c1 = 0; if (c1 >= _cmCols) c1 = _cmCols - 1;
+        if (r0 < 0) r0 = 0; if (r0 >= _cmRows) r0 = _cmRows - 1;
+        if (r1 < 0) r1 = 0; if (r1 >= _cmRows) r1 = _cmRows - 1;
+        i00 = r0 * _cmCols + c0; i10 = r0 * _cmCols + c1; i01 = r1 * _cmCols + c0; i11 = r1 * _cmCols + c1;
+    }
+    private static float Bil(float a, float b, float c, float d, float tx, float tz)
+        => (a + (b - a) * tx) * (1.0f - tz) + (c + (d - c) * tx) * tz;
+
+    private float CmDepth(float x, float z)
+    {
+        CmBil(x, z, out int a, out int b, out int c, out int d, out float tx, out float tz);
+        float ford = Bil(_cmFord[a], _cmFord[b], _cmFord[c], _cmFord[d], tx, tz);
+        if (_cmSoft.Length == _cmSunk.Length && _cmSoft.Length > 0)
+        {
+            float sm = Mathf.Max(Mathf.Max(_cmSunk[a], _cmSunk[b]), Mathf.Max(_cmSunk[c], _cmSunk[d]));
+            if (sm <= 0.0f) return ford;
+            float ws = Bil(_cmSoft[a], _cmSoft[b], _cmSoft[c], _cmSoft[d], tx, tz);
+            return ford + sm * Mathf.Clamp((ws + CmSoftNoise(x, z) - 0.45f) / 0.30f, 0.0f, 1.0f);
+        }
+        float sunk = Bil(_cmSunk[a], _cmSunk[b], _cmSunk[c], _cmSunk[d], tx, tz);
+        if (sunk <= 0.0f) return ford;
+        float w = Bil(_cmSunk[a] > 0.0f ? 1.0f : 0.0f, _cmSunk[b] > 0.0f ? 1.0f : 0.0f,
+            _cmSunk[c] > 0.0f ? 1.0f : 0.0f, _cmSunk[d] > 0.0f ? 1.0f : 0.0f, tx, tz);
+        return ford + sunk * Mathf.Clamp((w - 0.45f) / 0.4f, 0.0f, 1.0f);
+    }
+    private float CmElev(float x, float z)
+    {
+        CmBil(x, z, out int a, out int b, out int c, out int d, out float tx, out float tz);
+        return Bil(_cmElev[a], _cmElev[b], _cmElev[c], _cmElev[d], tx, tz);
+    }
+
     public void SetPlateaus(float[] data, float gentle, float steep, float cone)
     {
         _plat = data ?? System.Array.Empty<float>();
@@ -117,7 +276,7 @@ public partial class ArmyCore : RefCounted
                 float dhx = DryHeight(x + h2, z, reliefAmp) - DryHeight(x - h2, z, reliefAmp);
                 float dhz = DryHeight(x, z + h2, reliefAmp) - DryHeight(x, z - h2, reliefAmp);
                 float slope = Math.Max(Math.Abs(dhx), Math.Abs(dhz)) / cell;
-                if (slope > slopeThr) { _cliff[r * cols + c] = 1; CliffCells++; }
+                if (slope > slopeThr || (_cmOn && CmBlock(x, z))) { _cliff[r * cols + c] = 1; CliffCells++; }
             }
         }
         _cliffThr = slopeThr; _cliffAmp = reliefAmp;
@@ -350,6 +509,50 @@ public partial class ArmyCore : RefCounted
         return filled;
     }
 
+    // ── ОПУШКА ПРОХОДИМА ДЛЯ ПЕШИХ (ТЗ 18.12.2026, ручка forest_edge_open) ──
+    // Клетка навигации (2 м) закрывалась лесом, если ствол (круг 1.25-1.6 м)
+    // задевал её хоть краем: вокруг рощи лежала «обтекаемая стена» в 1-2 м
+    // пустой травы, клик туда давал красный запрет, а строй не входил в
+    // крайний ряд деревьев. Теперь крайняя лесная клетка (соседствует по 4
+    // сторонам со свободной землёй) помечается 2: для шага пехоты и лучников,
+    // для Passable/клика и сбора застрявших она проходима везде, кроме самих
+    // кругов стволов (сырая маска _forest). A* её по-прежнему обходит (дорога
+    // идёт вдоль опушки), а тяжёлым строкам (_fHeavy: конница, гиганты,
+    // тролли) шаг туда закрыт, как прежде. Ровно один слой: выход из такой
+    // клетки на свободную землю — один шаг
+    public bool ForestEdgeOpen = true;
+    public int ForestEdgeCells = 0;
+    public void SetForestEdgeOpen(bool on) { ForestEdgeOpen = on; }
+
+    private int NavMarkForestEdge(byte[] navForest)
+    {
+        int got = 0;
+        for (int r = 0; r < _navRows; r++)
+            for (int c = 0; c < _navCols; c++)
+            {
+                int i = r * _navCols + c;
+                if (navForest[i] != 1) continue;
+                for (int k = 0; k < 4; k++)
+                {
+                    int nc = c + NavDc[k], nr = r + NavDr[k];
+                    if (nc < 0 || nr < 0 || nc >= _navCols || nr >= _navRows) continue;
+                    int j = nr * _navCols + nc;
+                    if (_nav[j] == 0 && navForest[j] == 0) { navForest[i] = 2; got++; break; }
+                }
+            }
+        return got;
+    }
+
+    // Клетка навигации под точкой — опушка (2)
+    public bool ForestEdgeAt(float x, float z)
+    {
+        if (ForestCells <= 0 || _navForest.Length != _nav.Length || _navCell <= 0.0f) return false;
+        int nc = (int)Math.Floor((x - _navOx) / _navCell);
+        int nr = (int)Math.Floor((z - _navOz) / _navCell);
+        if (nc < 0 || nr < 0 || nc >= _navCols || nr >= _navRows) return false;
+        return _navForest[nr * _navCols + nc] == 2;
+    }
+
     public bool ForestAt(float x, float z)
     {
         if (ForestCells <= 0) return false;
@@ -361,7 +564,9 @@ public partial class ArmyCore : RefCounted
         int nc = (int)Math.Floor((x - _navOx) / _navCell);
         int nr = (int)Math.Floor((z - _navOz) / _navCell);
         if (nc < 0 || nr < 0 || nc >= _navCols || nr >= _navRows) return false;
-        return _navForest[nr * _navCols + nc] != 0;
+        byte v = _navForest[nr * _navCols + nc];
+        if (v == 2 && ForestEdgeOpen) return false;
+        return v != 0;
     }
 
     // ── ГЛУХОЙ ЛЕС МЕЖДУ ДВУМЯ ТОЧКАМИ (ТЗ 03.11.2026, письмо 4, п. 5) ─────
@@ -393,8 +598,21 @@ public partial class ArmyCore : RefCounted
 
     // Шаг строки упирается в скалу или лес-стену. Рабочий лес не замечает;
     // уже стоящий в лесу (вытолкнут, рождён) вправе из него выйти
+    // Скала/лес для строки i: тяжёлым (конница, гиганты, тролли) открытая
+    // опушка — лес (ТЗ 18.12.2026, ForestEdgeOpen)
+    private bool CliffForRow(int i, float x, float z)
+    {
+        if (IsCliffAt(x, z)) return true;
+        return ForestEdgeOpen && ForestCells > 0 && _fHeavy[i] != 0 && (_flags[i] & FWorking) == 0
+            && ForestEdgeAt(x, z);
+    }
+
     private bool StepHitsCliff(int i, float x, float z, float nx, float nz)
     {
+        // Опушка тяжёлым — лес, как прежде (см. ForestEdgeOpen)
+        if (ForestEdgeOpen && ForestCells > 0 && _fHeavy[i] != 0 && (_flags[i] & FWorking) == 0
+            && ForestEdgeAt(nx, nz) && !ForestEdgeAt(x, z) && !ForestAt(x, z))
+            return true;
         if (ForestCells > 0 && ForestAt(nx, nz))
         {
             if ((_flags[i] & FWorking) == 0 && !ForestAt(x, z)) return true;
@@ -500,6 +718,8 @@ public partial class ArmyCore : RefCounted
     private bool SlopeCliffAt(float x, float z)
     {
         if (!_cliffOn || !CliffNear(x, z)) return false;
+        // Своя карта: клетка «непроходимо» — скала целиком, и на плоской макушке
+        if (_cmOn && CmBlock(x, z)) return true;
         float gx, gz;
         return CliffGrad(x, z, out gx, out gz) > _cliffThr;
     }
@@ -572,6 +792,7 @@ public partial class ArmyCore : RefCounted
 
     private float RiverDepth(float x, float z)
     {
+        if (_cmOn) return CmDepth(x, z);
         if (!_riverOn || Mathf.Abs(z) > _riverHalfZ) return 0.0f;
         float d = Mathf.Abs(x - RiverX(z));
         float edge = _riverHalfW + _riverBank;
@@ -598,7 +819,8 @@ public partial class ArmyCore : RefCounted
               0.55f * Mathf.Sin(x * 0.031f + z * 0.017f)
             + 0.30f * Mathf.Sin(x * 0.013f - z * 0.041f + 1.7f)
             + 0.15f * Mathf.Sin(x * 0.077f + z * 0.059f + 3.1f))
-            + HillHeight(x, z) + PlateauHeight(x, z) - RiverDepth(x, z);
+            + HillHeight(x, z) + PlateauHeight(x, z) - RiverDepth(x, z)
+            + (_cmOn ? CmElev(x, z) : 0.0f);
     }
 
     // Вода реки — то же правило, что Main.is_water для русла
@@ -607,6 +829,7 @@ public partial class ArmyCore : RefCounted
     // проходимым — «юниты сидят ногами в воде»
     private bool RiverWater(float x, float z)
     {
+        if (_cmOn) return CmWet(x, z);
         if (!_riverOn || Mathf.Abs(z) > _riverHalfZ) return false;
         if (InFordWalk(z)) return false;
         if (InFord(z))
@@ -1403,7 +1626,25 @@ public partial class ArmyCore : RefCounted
     // Значение с запасом: 3 занято (игрок / красные / гоблины), 4-й слот —
     // место под нейтралов. Память: массив голов сетки это w*h*Factions int,
     // на типовой карте это единицы мегабайт и он переиспользуется между кадрами.
-    public const int Factions = 4;
+    // ТЗ 05.12.2026 (лобби на 4 слота): стороны слотов 3–4 — фракции 4 и 5,
+    // число списков растёт до 6 ТОЛЬКО в такой партии (SetFactionCount из
+    // GameManager до рождения строк). Классика — прежние 4.
+    public static int Factions = 4;
+    public const int FactionsClassic = 4;
+
+    /// Число списков сетки по фракциям. Матрица союзов сбрасывается во «враг
+    /// всем», массивы голов растут сразу под текущую сетку
+    public void SetFactionCount(int n)
+    {
+        n = Math.Clamp(n, FactionsClassic, 8);
+        if (n == Factions && _foe.Length == n * n) return;
+        Factions = n;
+        _foe = MakeFoe();
+        int total = _gw * _gh * Factions;
+        if (_head.Length < total) Array.Resize(ref _head, total);
+        int ctotal = _cw * _chh * Factions;
+        if (_coarse.Length < ctotal) Array.Resize(ref _coarse, ctotal);
+    }
 
     /// Номер списка для фракции. Отрицательные и вышедшие за таблицу сводятся
     /// в последний слот: строка без фракции не должна ронять индексацию
@@ -1412,6 +1653,28 @@ public partial class ArmyCore : RefCounted
         if (f < 0 || f >= Factions) return Factions - 1;
         return f;
     }
+
+    // ── СОЮЗЫ СТОРОН (ТЗ 03.12.2026, каркас лобби, ручка lobby_alliances) ──
+    // Матрица «чужой ли»: _foe[a * Factions + b]. По умолчанию враг — любая
+    // другая фракция (как было: «fs == mySlot — пропустить»). Союзная сторона
+    // выпадает из поиска целей, счёта чужих, блока тел и контакта; своей она
+    // при этом не становится (строй, расталкивание своих — только своя фракция)
+    private bool[] _foe = MakeFoe();
+    private static bool[] MakeFoe()
+    {
+        var m = new bool[Factions * Factions];
+        for (int a = 0; a < Factions; a++)
+            for (int b = 0; b < Factions; b++)
+                m[a * Factions + b] = a != b;
+        return m;
+    }
+    public void SetAllied(int a, int b, bool allied)
+    {
+        if (a < 0 || b < 0 || a >= Factions || b >= Factions || a == b) return;
+        _foe[a * Factions + b] = !allied;
+        _foe[b * Factions + a] = !allied;
+    }
+    public bool Hostile(int a, int b) => _foe[FacSlot(a) * Factions + FacSlot(b)];
 
     private int[] _head = Array.Empty<int>();
     private int[] _next = Array.Empty<int>();
@@ -1757,7 +2020,7 @@ public partial class ArmyCore : RefCounted
         Array.Resize(ref _pcls, cap);
         for (int w = oldW; w < cap; w++) { _tgtW[w] = 1.0f; _tgtWc[w] = 1.0f; }
         Array.Resize(ref _speed, cap);
-        Array.Resize(ref _sepT, cap); Array.Resize(ref _sepR, cap); Array.Resize(ref _wetPad, cap); Array.Resize(ref _gapR, cap); Array.Resize(ref _van, cap); Array.Resize(ref _anch, cap); Array.Resize(ref _visR, cap);
+        Array.Resize(ref _sepT, cap); Array.Resize(ref _sepR, cap); Array.Resize(ref _wetPad, cap); Array.Resize(ref _fHeavy, cap); Array.Resize(ref _gapR, cap); Array.Resize(ref _van, cap); Array.Resize(ref _anch, cap); Array.Resize(ref _visR, cap);
         Array.Resize(ref _bodyR, cap);
         Array.Resize(ref _slX, cap); Array.Resize(ref _slZ, cap);
         Array.Resize(ref _stpX, cap); Array.Resize(ref _stpZ, cap);
@@ -1765,6 +2028,9 @@ public partial class ArmyCore : RefCounted
         Array.Resize(ref _st, cap); Array.Resize(ref _fac, cap); Array.Resize(ref _sq, cap);
         Array.Resize(ref _sqNext, cap); Array.Resize(ref _sqPrev, cap); Array.Resize(ref _rank, cap);
         Array.Resize(ref _atkHalf, cap);
+        Array.Resize(ref _ownQuiet, cap);
+        Array.Resize(ref _sleepHid, cap);
+        Array.Resize(ref _hasTgt, cap);
         Array.Resize(ref _flags, cap); Array.Resize(ref _attackers, cap);
         Array.Resize(ref _tgt, cap); Array.Resize(ref _effSpeed, cap);
         Array.Resize(ref _contactRow, cap);
@@ -1810,7 +2076,7 @@ public partial class ArmyCore : RefCounted
         // Фаза разбора наложения разводится по номеру строки: иначе весь отряд,
         // вышедший из барака одним заказом, разбирается в один и тот же кадр
         _sepT[i] = (i & 7) * 0.008f;
-        _sepR[i] = 0.0f; _wetPad[i] = 0.0f;
+        _sepR[i] = 0.0f; _wetPad[i] = 0.0f; _fHeavy[i] = 0;
         _gapR[i] = 0.0f;
         if (i < _lkFlipHold.Length) { _lkFlipHold[i] = 0; _lkFlipSince[i] = 0; _lkFlipOk[i] = 0; }
         _van[i] = 0;
@@ -1824,8 +2090,8 @@ public partial class ArmyCore : RefCounted
         _mdTX[i] = 0.0f; _mdTZ[i] = 0.0f; _pushC[i] = 0;
         _thX[i] = 1e9f; _thZ[i] = 1e9f; _thY[i] = 0;
         _st[i] = 0; _fac[i] = -1; _sq[i] = 0; _flags[i] = 0; _attackers[i] = 0;
-        _sqNext[i] = -1; _sqPrev[i] = -1; _rank[i] = 0; _atkHalf[i] = 0;
-        _tgt[i] = -1; _effSpeed[i] = 0.0f; _contactRow[i] = -1;
+        _sqNext[i] = -1; _sqPrev[i] = -1; _rank[i] = 0; _atkHalf[i] = 0; _ownQuiet[i] = 0;
+        _tgt[i] = -1; _effSpeed[i] = 0.0f; _contactRow[i] = -1; _hasTgt[i] = 0;
         return i;
     }
 
@@ -1845,13 +2111,13 @@ public partial class ArmyCore : RefCounted
         _st[i] = 0;
         _fac[i] = -1;
         if (_sq[i] > 0) SqUnlink(i, _sq[i]);
-        _sq[i] = 0; _rank[i] = 0; _atkHalf[i] = 0;
+        _sq[i] = 0; _rank[i] = 0; _atkHalf[i] = 0; _ownQuiet[i] = 0;
         _sepAccX[i] = 0.0f; _sepAccZ[i] = 0.0f;
         _mdX[i] = 0.0f; _mdZ[i] = 0.0f;
         _mdTX[i] = 0.0f; _mdTZ[i] = 0.0f; _pushC[i] = 0;
         if (_bodyR[i] > 0.0f) SetBodyRadius(i, 0.0f);
         _attackers[i] = 0;
-        _tgt[i] = -1;
+        _tgt[i] = -1; _hasTgt[i] = 0;
         _unitOf[i] = null;
         if (_freeCount < _free.Length) _free[_freeCount++] = i;
         _used--;
@@ -1915,6 +2181,12 @@ public partial class ArmyCore : RefCounted
     // один личный тик; дельту пропущенного тика боец добирает сам
     // (Unit._last_pf). Байт, а не бит флагов: свободных бит в _flags нет
     private byte[] _atkHalf = Array.Empty<byte>();
+    // Род со своими часами (FTickAlways) объявил, что на время дрёмы
+    // перезарядки этим часам делать нечего: строка не отдаётся в тик, пока
+    // стоит FAtkSnooze в ATTACKING (ручка snooze_own_quiet). Отдельная колонка —
+    // свободных битов во _flags нет
+    private byte[] _ownQuiet = Array.Empty<byte>();
+    public void OwnQuietSet(int i, bool on) { if (i >= 0 && i < _capacity) _ownQuiet[i] = (byte)(on ? 1 : 0); }
     public void AtkHalfSet(int i, bool on) { if (i >= 0 && i < _capacity) _atkHalf[i] = (byte)(on ? 1 : 0); }
     public int TickHalved;   // сколько строк пропущено полутактом последним TickRows
     // Состав списка на тик (стендам): ATTACKING в досягаемости / в зоне контакта
@@ -2017,6 +2289,43 @@ public partial class ArmyCore : RefCounted
         return res;
     }
 
+    /// ── ВЫБОР МОДЕЛИ В ОТРЯДЕ-ЦЕЛИ (предрелиз 09.12.2026, ручка squad_pick_core) ──
+    /// GameManager.squad_pick_member и Unit._nearest_of_squad шли по списку узлов
+    /// отряда (is_instance_valid, приведение, чтение позиции у каждого из 30-100) на
+    /// каждого спросившего. Здесь — один обход списка строк отряда.
+    /// crowd > 0: счёт = дистанция + атакующие × crowd, призраки пропускаются
+    /// (правило squad_pick_member); crowd <= 0: ближайший живой по квадрату
+    /// (правило _nearest_of_squad). Ответ — (строка + 1) + строк в списке отряда << 20;
+    /// 0 — отряда в ядре нет. Число строк сверяется со списком узлов отряда:
+    /// расходится — в списке павшие, GDScript чистит его прежним путём
+    public long SquadPick(int sid, float x, float z, float crowd)
+    {
+        int h;
+        if (!_sqHead.TryGetValue(sid, out h)) return 0;
+        long rows = 0;
+        int dead = DeadState;
+        int best = -1;
+        float bs = float.MaxValue;
+        bool byCrowd = crowd > 0.0f;
+        for (int i = h; i >= 0; i = _sqNext[i])
+        {
+            rows++;
+            if (_st[i] == dead) { rows += 1L << 30; continue; }
+            float dx = _px[i] - x, dz = _pz[i] - z;
+            float s;
+            if (byCrowd)
+            {
+                if ((_flags[i] & FGhost) != 0) continue;
+                s = Mathf.Sqrt(dx * dx + dz * dz) + _attackers[i] * crowd;
+            }
+            else s = dx * dx + dz * dz;
+            // Ничья — младшая строка: ответ не зависит от порядка списка
+            if (s < bs || (s == bs && i < best)) { bs = s; best = i; }
+        }
+        // Мёртвая строка в списке — число заведомо не сойдётся с живым списком узлов
+        return (long)(best + 1) + (rows << 20);
+    }
+
     /// Строк в списке отряда (стендам)
     public int SquadRows(int sid)
     {
@@ -2045,6 +2354,32 @@ public partial class ArmyCore : RefCounted
     public void SetAttackers(int i, int n) { if (i >= 0 && i < _capacity) _attackers[i] = n; }
     /// Строка цели атаки. Пишется по событию из Unit.set_attack_target
     public void SetTarget(int i, int t) { if (i >= 0 && i < _capacity) _tgt[i] = t; }
+    /// Строка цели и признак «цель есть вообще» (здание и ресурс — тоже цель,
+    /// хотя строки у них нет). Признак читает SquadAnyTarget (ручка combat_core)
+    private byte[] _hasTgt = Array.Empty<byte>();
+    public void SetTargetHas(int i, int t, bool has)
+    {
+        if (i < 0 || i >= _capacity) return;
+        _tgt[i] = t; _hasTgt[i] = (byte)(has ? 1 : 0);
+    }
+    /// «Есть ли у живых отряда цель» (GameManager.squad_in_combat): строк | живых << 12 |
+    /// есть цель << 24; 0 — отряда в ядре нет или строк больше 4095
+    public int SquadAnyTarget(int sid)
+    {
+        int h;
+        if (!_sqHead.TryGetValue(sid, out h)) return 0;
+        int dead = DeadState;
+        int rows = 0, live = 0, any = 0;
+        for (int i = h; i >= 0; i = _sqNext[i])
+        {
+            rows++;
+            if (_st[i] == dead) continue;
+            live++;
+            if (_hasTgt[i] != 0) any = 1;
+        }
+        if (rows > 4095) return 0;
+        return rows | (live << 12) | (any << 24);
+    }
     public float FacingX(int i) => (i >= 0 && i < _capacity) ? _fx[i] : 0.0f;
     public float FacingZ(int i) => (i >= 0 && i < _capacity) ? _fz[i] : 0.0f;
 
@@ -2276,7 +2611,7 @@ public partial class ArmyCore : RefCounted
                 int slot = (b + cx) * Factions;
                 for (int f = 0; f < Factions; f++)
                 {
-                    if (f == mine) continue;
+                    if (!_foe[mine * Factions + f]) continue;
                     if (_coarse[slot + f] > 0) return true;
                 }
             }
@@ -2324,7 +2659,7 @@ public partial class ArmyCore : RefCounted
                 {
                     for (int fs = 0; fs < Factions && !hit; fs++)
                     {
-                        if (fs == mySlot) continue;
+                        if (!_foe[mySlot * Factions + fs]) continue;
                         int j = _head[(b + cx) * Factions + fs];
                         while (j != -1)
                         {
@@ -2474,7 +2809,7 @@ public partial class ArmyCore : RefCounted
             {
                 for (int fs = 0; fs < Factions; fs++)
                 {
-                    if (fs == mySlot) continue;
+                    if (!_foe[mySlot * Factions + fs]) continue;
                     int j = _head[(b + cx) * Factions + fs];
                     while (j != -1)
                     {
@@ -3007,7 +3342,7 @@ public partial class ArmyCore : RefCounted
             {
                 for (int fs = 0; fs < Factions; fs++)
                 {
-                    if (fs == mySlot) continue;
+                    if (!_foe[mySlot * Factions + fs]) continue;
                     int j = _head[(b + cx) * Factions + fs];
                     while (j != -1)
                     {
@@ -3178,7 +3513,7 @@ public partial class ArmyCore : RefCounted
             {
                 for (int fs = 0; fs < Factions; fs++)
                 {
-                    if (fs == mySlot) continue;
+                    if (!_foe[mySlot * Factions + fs]) continue;
                     int j = _head[(b + cx) * Factions + fs];
                     while (j != -1)
                     {
@@ -3237,7 +3572,7 @@ public partial class ArmyCore : RefCounted
             {
                 for (int fs = 0; fs < Factions; fs++)
                 {
-                    if (fs == mySlot) continue;
+                    if (!_foe[mySlot * Factions + fs]) continue;
                     int j = _head[(b + cx) * Factions + fs];
                     while (j != -1)
                     {
@@ -3418,7 +3753,7 @@ public partial class ArmyCore : RefCounted
                 int slot = (b + cx) * Factions;
                 for (int side = 0; side < Factions; side++)
                 {
-                    if (side == mySlot) continue;
+                    if (!_foe[mySlot * Factions + side]) continue;
                     int j = _head[slot + side];
                     while (j != -1)
                     {
@@ -3469,7 +3804,7 @@ public partial class ArmyCore : RefCounted
                 int slot = (b + cx) * Factions;
                 for (int side = 0; side < Factions; side++)
                 {
-                    if (side == mySlot) continue;
+                    if (!_foe[mySlot * Factions + side]) continue;
                     int j = _head[slot + side];
                     while (j != -1)
                     {
@@ -3587,7 +3922,7 @@ public partial class ArmyCore : RefCounted
                 int slot = (b + cx) * Factions;
                 for (int side = 0; side < Factions; side++)
                 {
-                    if (side == fac) continue;
+                    if (!_foe[FacSlot(fac) * Factions + side]) continue;
                     int j = _head[slot + side];
                     while (j != -1)
                     {
@@ -3819,15 +4154,15 @@ public partial class ArmyCore : RefCounted
                 // градиенту: знак градиента не говорит, сверху боец или снизу
                 float bx = -sx * CliffBack, bz = -sz * CliffBack;
                 float ux = tx * side + bx, uz = tz * side + bz;
-                if (IsCliffAt(x + ux, z + uz))
+                if (CliffForRow(i, x + ux, z + uz))
                 {
                     side = -side;
                     ux = tx * side + bx; uz = tz * side + bz;
-                    if (IsCliffAt(x + ux, z + uz))
+                    if (CliffForRow(i, x + ux, z + uz))
                     {
                         // Вогнутый угол: назад по шагу, прочь от стены
                         ux = bx * 2.0f; uz = bz * 2.0f;
-                        if (ux * ux + uz * uz < 1e-10f || IsCliffAt(x + ux, z + uz))
+                        if (ux * ux + uz * uz < 1e-10f || CliffForRow(i, x + ux, z + uz))
                         {
                             // Стоим НА стене (рождены там, вытолкнуты): скатываемся
                             // вниз по склону — у стены есть подножие, и оно ровное
@@ -4351,7 +4686,7 @@ public partial class ArmyCore : RefCounted
         int r = _contactRow[i];
         if (r < 0 || r >= _capacity) return null;
         if ((_flags[r] & FPosValid) == 0 || _st[r] == DeadState || (_flags[r] & FGhost) != 0) return null;
-        if (_fac[r] == _fac[i]) return null;
+        if (!_foe[FacSlot(_fac[r]) * Factions + FacSlot(_fac[i])]) return null;
         var u = _unitOf[r];
         if (u == null || !GodotObject.IsInstanceValid(u)) return null;
         return u;
@@ -4379,7 +4714,7 @@ public partial class ArmyCore : RefCounted
             {
                 for (int fs = 0; fs < Factions; fs++)
                 {
-                    if (fs == mySlot) continue;
+                    if (!_foe[mySlot * Factions + fs]) continue;
                     int j = _head[(b + cx) * Factions + fs];
                     while (j != -1)
                     {
@@ -4505,6 +4840,14 @@ public partial class ArmyCore : RefCounted
     // ПЕРЕДОМ корпуса: перёд был на суше и уходит в воду — шаг не идёт (по
     // осям — скольжение вдоль кромки). Уже нависший выходит свободно
     private float[] _wetPad = Array.Empty<float>();
+    // Тяжёлая строка (конница, гигант, тролль): опушка леса для неё — лес
+    // (ТЗ 18.12.2026, ForestEdgeOpen). Один вызов на рождение
+    private byte[] _fHeavy = Array.Empty<byte>();
+    public void SetForestHeavy(int row, bool on)
+    {
+        if (row < 0 || row >= _capacity) return;
+        _fHeavy[row] = (byte)(on ? 1 : 0);
+    }
     public void SetWetPad(int row, float r)
     {
         if (row < 0 || row >= _capacity) return;
@@ -4578,7 +4921,7 @@ public partial class ArmyCore : RefCounted
             }
             int j = _giants[k];
             if (j == row || j >= _capacity || _st[j] == dead) continue;
-            if ((_flags[j] & FPosValid) == 0 || FacSlot(_fac[j]) == mySlot) continue;
+            if ((_flags[j] & FPosValid) == 0 || !_foe[mySlot * Factions + FacSlot(_fac[j])]) continue;
             float rr = blockR + _bodyR[j];
             float dx = nx - _px[j];
             float dz = nz - _pz[j];
@@ -5093,7 +5436,7 @@ public partial class ArmyCore : RefCounted
         if (r < 0 || r >= _capacity) return false;
         int fl = _flags[r];
         if ((fl & FPosValid) == 0 || (fl & FGhost) != 0 || _st[r] == DeadState) return false;
-        if (_fac[r] == _fac[i] || _fac[r] < 0) return false;
+        if (_fac[r] < 0 || !_foe[FacSlot(_fac[r]) * Factions + FacSlot(_fac[i])]) return false;
         float dx = _px[r] - _px[i], dz = _pz[r] - _pz[i];
         return dx * dx + dz * dz <= lim2;
     }
@@ -5655,6 +5998,16 @@ public partial class ArmyCore : RefCounted
     private float[] _fogSrcX = new float[256], _fogSrcZ = new float[256], _fogSrcR = new float[256];
     private int _fogSrcN;
 
+    // ── ОБЩИЙ ТУМАН КОМАНДЫ (ТЗ 05.12.2026, лобби) ──────────────────────────
+    // Маска «наших» фракций битами: союзник по команде — тоже источник обзора,
+    // и его бойцы не прячутся пеленой. 0 — как было: «наш» только переданный
+    // номер фракции (одиночная игра не меняется ни на бит)
+    private int _fogTeam;
+    public void SetFogTeam(int mask) { _fogTeam = mask; }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private bool FogOurs(int fac, int viewer)
+        => _fogTeam != 0 ? fac >= 0 && fac < 31 && ((_fogTeam >> fac) & 1) != 0 : fac == viewer;
+
     public Godot.Collections.Array FogRefreshRows(int faction, float visMult, float visMin,
         float srcCell, float pad, float[] extra)
     {
@@ -5667,7 +6020,7 @@ public partial class ArmyCore : RefCounted
         for (int k = 0; k < _liveCount; k++)
         {
             int i = _liveRows[k];
-            if ((_flags[i] & FPosValid) == 0 || _fac[i] != faction || _st[i] == dead) continue;
+            if ((_flags[i] & FPosValid) == 0 || !FogOurs(_fac[i], faction) || _st[i] == dead) continue;
             float r = (_visR[i] > 0.0f ? _visR[i] : Math.Max(_atkRange[i] * visMult, visMin)) + pad;
             int kx = (int)Mathf.Floor(_px[i] * inv);
             int kz = (int)Mathf.Floor(_pz[i] * inv);
@@ -5709,6 +6062,89 @@ public partial class ArmyCore : RefCounted
         _fogPacked = false;
         return _fogSrcN;
     }
+    /// Спящие по картинке чужие строки, чьё место сейчас освещено (04.12.2026,
+    /// ручка fog_wake_core): обход пробуждения спрятанных туманом шёл в GDScript
+    /// по всем скрытым (тысячи при большой орде) ради десятков вышедших на свет.
+    /// Ответ — номера строк; кто из них скрыт пеленой, решает GDScript.
+    private int[] _fogWakeBuf = new int[256];
+    public int[] FogSleepLitRows(int playerFac)
+    {
+        if (_fogCols <= 0 || _fogLit.Length != _fogCols * _fogRows) return Array.Empty<int>();
+        int n = 0;
+        int need = FSleepDraw | FPosValid;
+        int dead = DeadState;
+        for (int k = 0; k < _liveCount; k++)
+        {
+            int i = _liveRows[k];
+            if ((_flags[i] & need) != need || _sleepHid[i] == 0) continue;
+            if (FogOurs(_fac[i], playerFac) || _st[i] == dead) continue;
+            int cx = (int)((_px[i] + _fogHalfX) / _fogCell);
+            int cz = (int)((_pz[i] + _fogHalfZ) / _fogCell);
+            if (cx < 0 || cz < 0 || cx >= _fogCols || cz >= _fogRows) continue;
+            if (_fogLit[cz * _fogCols + cx] == 0) continue;
+            if (n == _fogWakeBuf.Length) Array.Resize(ref _fogWakeBuf, n * 2);
+            _fogWakeBuf[n++] = i;
+        }
+        if (n == 0) return Array.Empty<int>();
+        var res = new int[n];
+        Array.Copy(_fogWakeBuf, res, n);
+        return res;
+    }
+
+    /// Уснул по картинке: признак сна строки и «уснул скрытым туманом» одним вызовом
+    private byte[] _sleepHid = Array.Empty<byte>();
+    public void SleepMark(int i, bool hidden)
+    {
+        if (i < 0 || i >= _capacity) return;
+        _flags[i] |= FSleepDraw;
+        _sleepHid[i] = (byte)(hidden ? 1 : 0);
+    }
+
+    /// Кого из спящих по картинке будить (04.12.2026, ручка sleep_wake_core) —
+    /// правило GameManager._wake_returned_far_units по колонкам: скрытый туманом —
+    /// когда его место освещено; прочий — когда рядом с камерой или (чужой)
+    /// когда его накрыл туман. Обход в GDScript шёл по всем спящим (тысячи).
+    public int[] SleepWakeRows(float viewX, float viewZ, float viewR2, int playerFac, bool fogOn, int nearCap)
+    {
+        int nearN = 0;
+        bool fog = fogOn && _fogCols > 0 && _fogLit.Length == _fogCols * _fogRows;
+        int n = 0;
+        int need = FSleepDraw | FPosValid;
+        int dead = DeadState;
+        for (int k = 0; k < _liveCount; k++)
+        {
+            int i = _liveRows[k];
+            if ((_flags[i] & need) != need || _st[i] == dead) continue;
+            float x = _px[i], z = _pz[i];
+            bool lit = true;
+            if (fog)
+            {
+                int cx = (int)((x + _fogHalfX) / _fogCell);
+                int cz = (int)((z + _fogHalfZ) / _fogCell);
+                lit = cx >= 0 && cz >= 0 && cx < _fogCols && cz < _fogRows
+                    && _fogLit[cz * _fogCols + cx] != 0;
+            }
+            bool wake;
+            if (_sleepHid[i] != 0) wake = lit;
+            else
+            {
+                float dx = x - viewX, dz = z - viewZ;
+                // Рядом с камерой — не больше nearCap за проход: прежний обход
+                // GDScript обрывался на первом разбуженном (запись удалялась из
+                // словаря при переборе), и стоящих в кадре он по кругу не будил
+                if (dx * dx + dz * dz <= viewR2) wake = nearN++ < nearCap;
+                else wake = fog && !FogOurs(_fac[i], playerFac) && !lit;
+            }
+            if (!wake) continue;
+            if (n == _fogWakeBuf.Length) Array.Resize(ref _fogWakeBuf, n * 2);
+            _fogWakeBuf[n++] = i;
+        }
+        if (n == 0) return Array.Empty<int>();
+        var res = new int[n];
+        Array.Copy(_fogWakeBuf, res, n);
+        return res;
+    }
+
     public byte[] FogLit() => _fogLit;
     public byte[] FogSeen() => _fogSeen;
     public byte[] FogRgba() => _fogRgba;
@@ -5772,17 +6208,19 @@ public partial class ArmyCore : RefCounted
         {
             int i = _liveRows[q];
             int f = _fac[i];
-            if (f < 0 || f >= palN || f > 3) continue;
+            // Стороны слотов 3–4 (фракции 4, 5) — точки палитры 9, 10
+            int pc = f <= 3 ? f : f + 5;
+            if (f < 0 || pc >= palN) continue;
             if ((_flags[i] & FPosValid) == 0 || (_flags[i] & FGarrisoned) != 0 || _st[i] == dead) continue;
             float wx = _px[i], wz = _pz[i];
-            if (fog && f != myFac)
+            if (fog && !FogOurs(f, myFac))
             {
                 int fcx = (int)((wx + _fogHalfX) / _fogCell), fcz = (int)((wz + _fogHalfZ) / _fogCell);
                 if (fcx < 0 || fcz < 0 || fcx >= _fogCols || fcz >= _fogRows) continue;
                 if (_fogLit[fcz * _fogCols + fcx] == 0) continue;
             }
             int px = (int)((wx + halfX) * sx), py = (int)((wz + halfZ) * sz);
-            MmRect(buf, w, h, px, py, px + 1, py + 1, pal, f);
+            MmRect(buf, w, h, px, py, px + 1, py + 1, pal, pc);
             dots++;
         }
         MinimapDots = dots;
@@ -5912,6 +6350,23 @@ public partial class ArmyCore : RefCounted
         _pressX[i] = tx; _pressZ[i] = tz;
         _pressV[i] = speed; _pressStop[i] = stop;
         _flags[i] |= FRearPress;
+    }
+
+    /// Взвод напора пачкой (ручка rear_press_batch): data — по 4 числа на строку
+    /// (tx, tz, speed, stop). Один переход границы на отряд вместо одного на бойца
+    public void RearPressArmBatch(int[] rows, float[] data)
+    {
+        int n = rows.Length;
+        if (data.Length < n * 4) n = data.Length / 4;
+        for (int k = 0; k < n; k++)
+        {
+            int i = rows[k];
+            if (i < 0 || i >= _capacity) continue;
+            int o = k * 4;
+            _pressX[i] = data[o]; _pressZ[i] = data[o + 1];
+            _pressV[i] = data[o + 2]; _pressStop[i] = data[o + 3];
+            _flags[i] |= FRearPress;
+        }
     }
 
     public void RearPressClear(int i)
@@ -7283,6 +7738,17 @@ public partial class ArmyCore : RefCounted
                 // Свои часы рода молчат до срока аренды марша (см. _mQuiet)
                 if ((fl & FAutopilot) != 0 && _gateMode[i] == GateMarch && _mQuiet[i] != 0
                     && st != attackingState) { skipped++; continue; }
+                // Род со своими часами тоже вправе ждать такт агро в ядре, если
+                // сам взвёл ожидание (стоящий стрелок без снайперских дел,
+                // ручка archer_idle_wait): правило и таймер — те же, что ниже
+                if (_ownQuiet[i] != 0 && (fl & FAtkSnooze) != 0 && st == attackingState) { skipped++; continue; }
+                if ((fl & FIdleWait) != 0 && st == idleState)
+                {
+                    float ta = _aggroT[i] - delta;
+                    _aggroT[i] = ta;
+                    if (ta > 0.0f) { skipped++; continue; }
+                    _flags[i] = fl & ~FIdleWait;
+                }
             }
             else
             {
@@ -7299,7 +7765,7 @@ public partial class ArmyCore : RefCounted
                 }
             }
             bool slow = false;
-            if (fogOk && _fac[i] != playerFac && st != attackingState && (fl & FPosValid) != 0)
+            if (fogOk && !FogOurs(_fac[i], playerFac) && st != attackingState && (fl & FPosValid) != 0)
             {
                 int cx = (int)((_px[i] + _fogHalfX) / _fogCell);
                 int cz = (int)((_pz[i] + _fogHalfZ) / _fogCell);
@@ -8128,7 +8594,7 @@ public partial class ArmyCore : RefCounted
                 float qx = _px[i], qz = _pz[i];
                 if (_vqWake[i] > 0 && nowMs >= _vqWake[i]) { wake = true; why = 0; }
                 // Туман: лит по маске ядра (та же, что копия GDScript)
-                if (!wake && fogOk && _fac[i] != playerFac)
+                if (!wake && fogOk && !FogOurs(_fac[i], playerFac))
                 {
                     int cx = (int)((qx + _fogHalfX) / _fogCell);
                     int cz = (int)((qz + _fogHalfZ) / _fogCell);
@@ -8909,6 +9375,7 @@ public partial class ArmyCore : RefCounted
         }
         if (ForestPocketFill && ForestCells > 0) ForestPockets += NavFillForestPockets(navForest);
         if (ForestPocketFill) NavIsolatedFilled = NavFillIsolated(navForest);
+        if (ForestCells > 0) ForestEdgeCells = NavMarkForestEdge(navForest);
         _navBase = (byte[])_nav.Clone();
         _navForest = navForest;
         _navWanted = true;
@@ -9032,6 +9499,17 @@ public partial class ArmyCore : RefCounted
         }
     }
 
+    // Компонента связности ближайшей свободной клетки в пределах rad клеток; 0 — нет
+    // (ТЗ 09.12.2026, п. 8: стройка на плато, куда рабочие не поднимутся)
+    public int NavCompAt(float x, float z, int rad)
+    {
+        if (_navComp.Length != _nav.Length || _nav.Length < 2) return 0;
+        int c = Math.Clamp((int)Math.Floor((x - _navOx) / _navCell), 0, _navCols - 1);
+        int r = Math.Clamp((int)Math.Floor((z - _navOz) / _navCell), 0, _navRows - 1);
+        int i = NavNearestFree(c, r, rad);
+        return i < 0 ? 0 : _navComp[i];
+    }
+
     public void SetNavEnabled(bool on) { _navWanted = on; _navOn = on && _nav.Length > 1; }
     public bool NavEnabled() { NavSync(); return _navOn; }
     public float NavCellSize() { return _navCell; }
@@ -9117,7 +9595,10 @@ public partial class ArmyCore : RefCounted
         }
         bool bldOn = (mask & PassBld) != 0 && BldCount > 0;
         if (bldOn && BldPenetration(x, z, bldClear, out _, out _) > 0.0f) return false;
-        if ((mask & PassPocket) != 0 && _navOn && NavBlockedAt(x, z))
+        // Открытая опушка (ForestEdgeOpen): клетка сетки закрыта для A*, но
+        // точка вне кругов стволов — законное место (стволы ловит PassCliff)
+        if ((mask & PassPocket) != 0 && _navOn && NavBlockedAt(x, z)
+            && !(ForestEdgeOpen && ForestEdgeAt(x, z) && !ForestAt(x, z)))
         {
             if (!(bldOn && BldPenetration(x, z, pocketPad, out _, out _) > 0.0f)) return false;
         }

@@ -29,6 +29,20 @@ const _SheepScript := preload("res://scripts/goblin/Sheep.gd")
 const _GnollScene := preload("res://scenes/units/Gnoll.tscn")
 const _OptL := preload("res://scripts/perf_config.gd")
 const _SpawnL := preload("res://scripts/spawn_config.gd")
+const _SpotL := preload("res://scripts/map/SpawnSpot.gd")
+
+## ── ТОЧКА РОЖДЕНИЯ У ПНЯ (ТЗ 17.12.2026, lair_spawn_passable) ───────────────
+## Желаемая точка кольца или ближайшая проходимая и достижимая (SpawnSpot);
+## Vector2.INF — годной нет в радиусе: рождения нет, строка в лог.
+## birth_refused — стендам
+var birth_refused: int = 0
+func _birth_spot(px: float, pz: float, who: String) -> Vector2:
+	if not _OptL.lair_spawn_passable:
+		return Vector2(px, pz)
+	var q: Vector2 = _SpotL.near_lair(global_position, px, pz, who)
+	if not q.is_finite():
+		birth_refused += 1
+	return q
 
 ## Множитель охраны пня (ТЗ 31.10.2026, ручка lair_guard_x3)
 static func guard_mult() -> int:
@@ -346,7 +360,11 @@ func spawn_big_squads(n: int) -> int:
 		var r: float = _GobCfgL.GNOLL_PATROL_RADIUS * 0.45
 		var px: float = global_position.x + cos(a) * r
 		var pz: float = global_position.z + sin(a) * r
-		var base: Vector3 = GameManager.land_target(Vector3(px, 0.0, pz))
+		var bsb: Vector2 = _birth_spot(px, pz, "туши")
+		if not bsb.is_finite():
+			big_squads_total += 1
+			continue
+		var base: Vector3 = GameManager.land_target(Vector3(bsb.x, 0.0, bsb.y))
 		var sid: int = int(main.call("spawn_goblin_squad", "big_goblin", size, base,
 			false, 0, not _OptL.lair_spawn_at_lair))
 		if sid <= 0:
@@ -388,25 +406,38 @@ func spawn_gnoll_squads(n: int) -> int:
 		var r: float = _GobCfgL.GNOLL_PATROL_RADIUS * 0.55
 		var px: float = global_position.x + cos(a) * r
 		var pz: float = global_position.z + sin(a) * r
+		var bsg: Vector2 = _birth_spot(px, pz, "гноллы")
+		if not bsg.is_finite():
+			gnoll_squads_total += 1
+			continue
 		var base: Vector3 = GameManager.land_target(
-			Vector3(px, 0.0, pz))
+			Vector3(bsg.x, 0.0, bsg.y))
 		var sid: int = int(main.call("spawn_goblin_squad", "gnoll", size, base,
-			false, 0, not _OptL.lair_spawn_at_lair))
+			_spawn_sliced, 0, not _OptL.lair_spawn_at_lair))
 		if sid <= 0:
 			continue
 		gnoll_squads.append(sid)
 		gnoll_squads_total += 1
 		made += 1
+		if _spawn_sliced:
+			# Опоздавших из очереди рождения усыновляет adopt_gnoll (Main._horde_late_join)
+			(GameManager.squads[sid] as Dictionary)["lair_node"] = self
 		# Каждый гнолл узнаёт свой пень: по нему считаются патруль и фланг
 		for u in GameManager.squad_members(sid):
 			if u == null or not is_instance_valid(u):
 				continue
-			u.set("lair", self)
-			u.set("home_pos", global_position)
-			var hg: Vector3 = (u as Unit).horde_goal
-			(u as Unit).post_pos = hg if hg.is_finite() else (u as Unit).global_position
-			gnolls.append(u)
+			adopt_gnoll(u)
 	return made
+
+var _spawn_sliced: bool = false
+
+## Гнолл узнаёт свой пень (и родившийся сразу, и опоздавший из очереди рождения)
+func adopt_gnoll(u: Node) -> void:
+	u.set("lair", self)
+	u.set("home_pos", global_position)
+	var hg: Vector3 = (u as Unit).horde_goal
+	(u as Unit).post_pos = hg if hg.is_finite() else (u as Unit).global_position
+	gnolls.append(u)
 
 ## Стартовая стая: GNOLL_START_SQUADS отрядов при появлении пня.
 ## Отложенно, как и стадо: в _ready точка узла ещё нулевая
@@ -550,6 +581,9 @@ func release_gnoll(g: Unit) -> void:
 	var r: float = maxf(build_size.x, build_size.z) * 0.5 + 2.5
 	var spot: Vector3 = GameManager.land_target(global_position
 		+ Vector3(cos(a) * r, 0.0, sin(a) * r))
+	var bsr: Vector2 = _birth_spot(spot.x, spot.z, "гнолл из пня")
+	if bsr.is_finite():
+		spot = Vector3(bsr.x, 0.0, bsr.y)
 	g.global_position = Vector3(spot.x, GameManager.get_terrain_height(spot.x, spot.z), spot.z)
 	g.add_to_group(Constants.unit_group(g.faction))
 	g.set_draw(true)
@@ -618,7 +652,12 @@ func _on_gnoll_wave() -> void:
 	gnoll_wave += 1
 	var span: int = maxi(_GobCfgL.GNOLL_SPAWN_MAX - _GobCfgL.GNOLL_SPAWN_MIN + 1, 1)
 	var n: int = _GobCfgL.GNOLL_SPAWN_MIN + (gnoll_wave - 1) % span
+	# Волна по часам рождается общей очередью орды (ТЗ 17.12.2026, ручка
+	# wave_spawn_ms): 5-8 стай по 12 одним кадром — рывки 40-60 мс «вне этапов»
+	# с +120…192 узлами (лог партии 17.12, t=1288…1956)
+	_spawn_sliced = _OptL.wave_spawn_ms > 0.0
 	spawn_gnoll_squads(n)
+	_spawn_sliced = false
 	_arm_gnoll_clock(_DiffL.mob_gap(_GobCfgL.GNOLL_SPAWN_SEC))
 
 func _start_flock() -> void:
@@ -687,6 +726,11 @@ func spawn_sheep(n: int) -> int:
 		var a: float = TAU * float(sheep_born) * 0.618 + 1.3
 		var r: float = maxf(build_size.x, build_size.z) * 0.5 + _GobCfgL.LAIR_DECOR_RING + 3.0 + 4.0 * fposmod(float(sheep_born) * 0.37, 1.0)
 		var p: Vector3 = GameManager.land_target(Vector3(global_position.x + cos(a) * r, 0.0, global_position.z + sin(a) * r))
+		var bss: Vector2 = _birth_spot(p.x, p.z, "овца")
+		if not bss.is_finite():
+			sheep_born += 1
+			continue
+		p = Vector3(bss.x, 0.0, bss.y)
 		var s: Node3D = _SheepScript.new()
 		s.set("lair", self)
 		s.set("home", global_position)
@@ -770,6 +814,10 @@ func _build_decor() -> void:
 
 func _add_spike(file: String, at: Vector3, rng: RandomNumberGenerator, idx: int) -> void:
 	var path: String = ART_DIR + file
+	# Кол за кромкой карты не ставится (ТЗ 17.12.2026: тотемы в черноте за краем).
+	# Жребий rng ниже при этом не тратится — только у пня вплотную к кромке
+	if _OptL.map_bounds_strict and not GameManager.inside_map(global_position.x + at.x, global_position.z + at.z, 1.0):
+		return
 	if not ResourceLoader.exists(path):
 		return
 	var tex := load(path) as Texture2D
@@ -829,6 +877,12 @@ func spawn_guards(n: int) -> Array:
 	if parent == null:
 		return out
 	for i in range(n):
+		var a0: float = TAU * float(_spawned_total) * 0.618 + 0.4
+		var r0: float = maxf(build_size.x, build_size.z) * 0.5 + 3.0
+		var bs: Vector2 = _birth_spot(global_position.x + cos(a0) * r0, global_position.z + sin(a0) * r0, "тролль")
+		if not bs.is_finite():
+			_spawned_total += 1
+			continue
 		var u: Unit = _TrollScene.instantiate()
 		u.faction = Constants.FACTION_GOBLIN
 		u.set("lair", self)
@@ -838,6 +892,8 @@ func spawn_guards(n: int) -> Array:
 		var r: float = maxf(build_size.x, build_size.z) * 0.5 + 3.0
 		var px: float = global_position.x + cos(a) * r
 		var pz: float = global_position.z + sin(a) * r
+		px = bs.x
+		pz = bs.y
 		u.global_position = Vector3(px, GameManager.get_terrain_height(px, pz), pz)
 		u.sync_row()
 		var sid: int = GameManager.new_squad(Constants.FACTION_GOBLIN, "troll")

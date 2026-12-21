@@ -287,6 +287,7 @@ func _physics_process(delta: float) -> void:
 func _tick_carriers() -> void:
 	if GameManager.unit_grid == null:
 		return
+	var merged: Variant = null
 	for r in relics:
 		var d: Dictionary = r
 		var c = d["carrier"]
@@ -318,13 +319,59 @@ func _tick_carriers() -> void:
 				p.y = 0.0
 				d["pos"] = p
 			continue
-		var who: Unit = _picker_at(d["pos"])
+		var who: Unit = _picker_at(d["pos"], int(d["level"]))
 		if who != null:
+			# I + I → II (ТЗ 17.12.2026, banner_merge_rank): отряд со своим
+			# штандартом I ранга поднял павший I ранга — своё знамя растёт
+			if _Opt.banner_merge_rank and _Opt.standard_squad and _squad_has_standard(who.squad_id):
+				_merge_standard(d, who)
+				if merged == null:
+					merged = []
+				(merged as Array).append(d)
+				continue
 			d["carrier"] = who
 			pickups += 1
 			GameManager.probes.note_standard("pickup", who.squad_id, int(d["level"]), who)
 			_refresh_visual(d)
 			_aura_t = 0.0
+	# Слитые знамёна снимаются после обхода (список правится не в цикле)
+	if merged != null:
+		for md in (merged as Array):
+			var n = (md as Dictionary)["node"]
+			if n != null and is_instance_valid(n):
+				if n.get_parent() != null:
+					n.get_parent().remove_child(n)
+				n.queue_free()
+			relics.erase(md)
+
+## Сколько раз павшее знамя слилось со знаменем подобравшего отряда
+var merges: int = 0
+## Ранги, которые складываются при подборе: свой MERGE_FROM + павший MERGE_FROM
+const MERGE_FROM := 1
+
+## Может ли отряд со штандартом своего уровня поднять павший уровня level
+func can_merge(own_level: int, level: int) -> bool:
+	return _Opt.banner_merge_rank and own_level == MERGE_FROM and level == MERGE_FROM \
+		and own_level + 1 <= _RCfg.STANDARD_MAX_LEVEL
+
+## Слить павшее знамя d со штандартом отряда подобравшего: уровень +1
+func _merge_standard(d: Dictionary, who: Unit) -> void:
+	var sid: int = who.squad_id
+	var lvl: int = mini(standard_level(sid) + 1, _RCfg.STANDARD_MAX_LEVEL)
+	var sq: Variant = GameManager.squads.get(sid)
+	if sq != null:
+		(sq as Dictionary)["elite"] = true
+		(sq as Dictionary)["elite_lvl"] = lvl
+	var r: Variant = relic_of_squad(sid)
+	if r != null:
+		(r as Dictionary)["level"] = lvl
+		_refresh_visual(r)
+	GameManager.refresh_squad_banner(sid)
+	pickups += 1
+	merges += 1
+	_aura_t = 0.0
+	GameManager.probes.note_standard("pickup", sid, lvl, who)
+	GameManager.tm_event("standard_merge", {"sid": sid, "lvl": lvl, "fac": int(who.faction)})
 
 ## Наследник штандарта — центральный живой боец отряда прежнего носителя
 ## (отряд — из записи bsid: павший носитель мог быть уже освобождён)
@@ -349,7 +396,7 @@ func _drop(d: Dictionary) -> void:
 
 ## Ближайший живой боец любой фракции в PICK_RADIUS. Рабочие, овцы и
 ## безоружные реликвию не поднимают; уже несущий — тоже
-func _picker_at(pos: Vector3) -> Unit:
+func _picker_at(pos: Vector3, level: int = 0) -> Unit:
 	var rows: PackedInt32Array = GameManager.unit_grid.query_radius_rows(pos, _RCfg.PICK_RADIUS)
 	if rows.is_empty():
 		return null
@@ -369,7 +416,8 @@ func _picker_at(pos: Vector3) -> Unit:
 		if u is Worker or relic_of_unit(u) != null:
 			continue
 		# Один штандарт на отряд (ТЗ 29.10.2026): отряд со своим упавший не берёт
-		if _Opt.standard_squad and _squad_has_standard(u.squad_id):
+		if _Opt.standard_squad and _squad_has_standard(u.squad_id) \
+				and not can_merge(standard_level(u.squad_id), level):
 			continue
 		var p: Vector3 = u.global_position
 		var dd: float = (p.x - pos.x) * (p.x - pos.x) + (p.z - pos.z) * (p.z - pos.z)
@@ -537,6 +585,50 @@ func _refresh_visual(d: Dictionary) -> void:
 		d["shown"] = int(d["level"])
 		node.build_texture(_BannerArtR.elite_texture(int(d["level"]), 0),
 			_SquadBannerR.ELITE_SCALE, _BannerArtR.elite_pole_offset_px() * _SquadBannerR.PIXEL_SIZE)
+		d["tilted"] = false
+	_apply_lay_tilt(d, node)
+
+## ── ПАВШЕЕ ЗНАМЯ ЛЕЖИТ С НАКЛОНОМ (ТЗ 17.12.2026, ручка banner_fallen_tilt) ──
+## Лежащий штандарт стоял вертикально, как у живого знаменосца. На земле квад
+## ставится в мировой ориентации и кренится на LAY_TILT_DEG вокруг оси взгляда
+## (сторона — от номера реликвии), ветер снят; поднятый — снова билборд
+const LAY_TILT_DEG := 45.0
+## Доля полувысоты накренённого квада, на которую поднят центр (холст знамени
+## с полями: при 1.0 нижний угол рисунка висел бы над землёй)
+const LAY_DROP := 0.8
+
+static func lay_tilt_deg(id: int) -> float:
+	return LAY_TILT_DEG if (id % 2) == 0 else -LAY_TILT_DEG
+
+func _apply_lay_tilt(d: Dictionary, node) -> void:
+	var c = d["carrier"]
+	var lying: bool = typeof(c) != TYPE_OBJECT or not is_instance_valid(c) or (c as Unit).is_dead()
+	var want: bool = lying and _Opt.banner_fallen_tilt
+	if bool(d.get("tilted", false)) == want:
+		return
+	var mi := node as MeshInstance3D
+	if mi == null or mi.mesh == null:
+		return
+	var mat := (mi.mesh as QuadMesh).material as ShaderMaterial
+	if mat == null:
+		return
+	d["tilted"] = want
+	if want:
+		var deg: float = lay_tilt_deg(int(d["id"]))
+		mi.rotation_degrees = Vector3(0.0, 0.0, deg)
+		d["sway"] = mat.get_shader_parameter("sway_amount")
+		mat.set_shader_parameter("world_fixed", 1.0)
+		mat.set_shader_parameter("sway_amount", 0.0)
+		# Высота центра: нижний угол накренённого квада — у самой земли
+		var sz: Vector2 = (mi.mesh as QuadMesh).size
+		var a: float = deg_to_rad(absf(deg))
+		d["lay_y"] = 0.5 * (sz.y * cos(a) + sz.x * sin(a)) * LAY_DROP
+	else:
+		mi.rotation_degrees = Vector3.ZERO
+		mat.set_shader_parameter("world_fixed", 0.0)
+		var sw: Variant = d.get("sway")
+		if sw != null:
+			mat.set_shader_parameter("sway_amount", sw)
 
 ## ── ЗНАМЯ ОТРЯДА-НОСИТЕЛЯ ПЕРЕСТРАИВАЕТСЯ ПО СОБЫТИЮ РЕЛИКВИИ ─────────────
 ## Реликвия срастается со знаменем отряда (GameManager.refresh_squad_banner):
@@ -622,6 +714,10 @@ func _process(_delta: float) -> void:
 		var pos: Vector3 = d["pos"]
 		node.visible = fog == null or not is_instance_valid(fog) or fog.is_lit(pos.x, pos.z)
 		if node.visible:
+			if bool(d.get("tilted", false)):
+				node.global_position = Vector3(pos.x,
+					GameManager.get_terrain_height(pos.x, pos.z) + float(d.get("lay_y", _RCfg.GROUND_Y)), pos.z)
+				continue
 			node.global_position = Vector3(pos.x + float(node.get("pole_offset")),
 				GameManager.get_terrain_height(pos.x, pos.z) + _RCfg.GROUND_Y, pos.z)
 
@@ -823,6 +919,10 @@ func _update_aura_view() -> void:
 	var k := 0
 	var k_sup := 0
 	for sid in marked:
+		# Зелёный «+» убран (ТЗ 07.12.2026 вечер, п. 11, ручка aura_plus_hide);
+		# красный «−» подавления остаётся
+		if _Opt.aura_plus_hide and not bool((marked[sid] as Array)[3]):
+			continue
 		var lab: Label3D = _icon_node(k)
 		var rec: Array = marked[sid]
 		var is_sup: bool = bool(rec[3])

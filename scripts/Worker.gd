@@ -222,28 +222,55 @@ func _auto_find_resource(res_type: int) -> void:
 	# бригада вставала кучей у замка. Ищем от точки последнего дерева
 	# Недостижимая жила (skip) — искать от СЕБЯ: к её округе всё равно не дойти
 	var origin: Vector3 = _gather_origin if (_gather_origin.x != INF and skip == null) else global_position
+	# Лес ИИ — краем к складу (ручка ai_store_reach, Main._wood_toward)
+	var toward: Vector3 = _ai_wood_toward(origin)
 	# 1. Рядом: свой кластер для руды, соседний ствол для леса
 	var new_target: ResourceNode = GameManager.find_next_resource_nearby(
-		origin, res_type, _gather_cluster, 1.0, skip)
+		origin, res_type, _gather_cluster, 1.0, skip, toward)
 	# 1б. Не вышло — ищем ШИРЕ. Раньше только при перекрытом стволе; теперь и
 	# когда делянка выработана: стоять столбом рабочий не должен, пока лес
 	# вообще есть (ТЗ 29.09.2026: «рубить непрерывно»)
 	if new_target == null:
 		new_target = GameManager.find_next_resource_nearby(
-			origin, res_type, _gather_cluster, WIDE_SEARCH_SCALE, skip)
+			origin, res_type, _gather_cluster, WIDE_SEARCH_SCALE, skip, toward)
 	# Жила у чужой крепости рабочему ИИ не годится (ТЗ 28.11.2026, п. 10)
 	var avoid: Array = []
-	if faction == Constants.FACTION_ENEMY and GameManager.main != null and GameManager.main.has_method("res_keepout_points"):
+	if Constants.is_ai_side(faction) and GameManager.main != null and GameManager.main.has_method("res_keepout_points"):
 		avoid = GameManager.main.res_keepout_points(faction)
 		if new_target != null and not avoid.is_empty() and GameManager.main.res_unsafe(avoid, new_target.global_position):
 			new_target = null
 	# 2. Рабочий ИИ не имеет права застревать — идёт на следующую кучу
 	if new_target == null and faction != Constants.FACTION_PLAYER:
+		# ОТ СКЛАДА, А НЕ ОТ СЕБЯ (ТЗ 03.12.2026, п. 2, ручка ai_store_reach):
+		# «ближайшая куча к рабочему» у выработанной дальней жилы — ещё дальше
+		# от сдачи, и бригада уползала по карте цепочкой. Ищем от точки сдачи,
+		# ближайшей к выработанной делянке, — туда рабочий и так носит груз
+		var from_q: Vector3 = global_position
+		if _PerfW.ai_store_reach:
+			var dq = GameManager.get_nearest_dropoff(faction, origin)
+			if dq != null and is_instance_valid(dq):
+				from_q = (dq as Node3D).global_position
 		new_target = GameManager.find_next_cluster_resource(
-			global_position, res_type, _gather_cluster, avoid)
+			from_q, res_type, _gather_cluster, avoid)
+	# ── СОСЕДНИЙ ДОСТУПНЫЙ РЕСУРС (ТЗ 17.12.2026, блок 2, ручка worker_next_resource) ──
+	# Найденное выше не проверялось на дорогу (жила на скале, за водой) — такое
+	# отбрасывается; рядом пусто — берём достижимое: тот же вид в NEXT_RES_SAME_R
+	# от делянки, затем золото → камень → дерево в NEXT_RES_ANY_R. РАЗВОРОТ
+	# правила «игрок: кончилось рядом — стоит и ждёт приказа»
+	if _PerfW.worker_next_resource:
+		if new_target != null and node_unreachable(global_position, new_target):
+			new_target = null
+		if new_target == null:
+			new_target = _next_reachable_resource(res_type, skip, origin, avoid)
+			if new_target != null:
+				next_res_picks += 1
 	if new_target != null:
 		command_gather(new_target)
 		return
+	# Куча, до которой только что не дошли, якорем не возвращается (иначе вечный круг)
+	if _PerfW.worker_next_resource and skip != null and is_instance_valid(skip) \
+			and _gather_cluster > 0 and skip.cluster_id == _gather_cluster:
+		_gather_cluster = 0
 	# ── МОЯ КУЧА ЕЩЁ НЕ ПУСТА — ЗНАЧИТ ДЕЛО НЕ В НЕЙ, А В ДОРОГЕ ─────────────
 	# Заказ владельца: «если точка заблокирована, делать повторную попытку, а не
 	# сбрасывать рабочий статус». Поиск выше ограничен радиусом вокруг рабочего;
@@ -264,6 +291,173 @@ func _auto_find_resource(res_type: int) -> void:
 	_gather_res_type = -1
 	_gather_cluster  = 0
 	state            = State.IDLE
+	# Остался без дела после выработки — метка для «?» (ручка worker_stuck_mark)
+	_jobless_ms      = Unit.game_ms()
+
+# ═════════════════════════════════════════════════════════════════════════════
+# ТЗ 17.12.2026, блок 2: соседний ресурс, спокойный простой, «?» над застрявшими
+# ═════════════════════════════════════════════════════════════════════════════
+## Радиусы поиска соседнего ресурса от прежней делянки: того же вида / любого
+const NEXT_RES_SAME_R := 60.0
+const NEXT_RES_ANY_R := 80.0
+static var next_res_picks: int = 0      # стендам
+static var calm_stops: int = 0          # стендам: голый ход упёрся — рабочий встал
+static var calm_reroutes: int = 0       # стендам: подход к жиле не идёт — жила сменена
+
+## Жила/точка недостижима от from: обе точки на сетке навигации, а компоненты
+## связности разные (скала без спуска, остров). Клетка вне сетки (глухой лес —
+## компонента 0) не судится: лесоруб входит в чащу сам (см. _skip_nav_detour)
+## deep_ok = false (руда, камень, золото): жила, у которой свободной клетки нет
+## вовсе (в толще скалы, в воде), — тоже недостижима
+static func res_unreachable(from: Vector3, to: Vector3, deep_ok: bool = true) -> bool:
+	if GameManager.army == null or not GameManager.nav_on():
+		return false
+	var a: int = GameManager.army.nav_comp_at(from.x, from.z, 2)
+	if a == 0:
+		return false
+	var b: int = GameManager.army.nav_comp_at(to.x, to.z, 3 if deep_ok else 2)
+	if b == 0:
+		return not deep_ok
+	return b != a
+
+## То же по узлу ресурса: дерево в чаще судится мягко, руда — строго
+static func node_unreachable(from: Vector3, node: Node3D) -> bool:
+	var rn := node as ResourceNode
+	return res_unreachable(from, node.global_position,
+		rn == null or rn.resource_type == Constants.RESOURCE_WOOD)
+
+## Ближайший к делянке ДОСТИЖИМЫЙ ресурс: сначала вид res_type, затем золото,
+## камень, дерево. Зовётся по событию (делянка выработана), не из кадра
+func _next_reachable_resource(res_type: int, skip: ResourceNode, origin: Vector3,
+		avoid: Array) -> ResourceNode:
+	var me: Vector3 = global_position
+	var my_comp: int = 0
+	if GameManager.army != null and GameManager.nav_on():
+		my_comp = GameManager.army.nav_comp_at(me.x, me.z, 2)
+	var skip_cluster: int = skip.cluster_id if (skip != null and is_instance_valid(skip)) else 0
+	var nodes: Array = get_tree().get_nodes_in_group("resource_nodes")
+	for k in range(4):
+		var rt: int = res_type
+		if k == 1: rt = Constants.RESOURCE_GOLD
+		elif k == 2: rt = Constants.RESOURCE_STONE
+		elif k == 3: rt = Constants.RESOURCE_WOOD
+		if k > 0 and rt == res_type:
+			continue
+		var r: float = NEXT_RES_SAME_R if k == 0 else NEXT_RES_ANY_R
+		var best: ResourceNode = null
+		var bd: float = r * r
+		for n in nodes:
+			if n == null or not is_instance_valid(n):
+				continue
+			var rn := n as ResourceNode
+			if rn == null or rn.resource_type != rt or rn.remaining <= 0.0 or rn == skip:
+				continue
+			if skip_cluster > 0 and rn.cluster_id == skip_cluster:
+				continue
+			var np: Vector3 = rn.global_position
+			var d: float = origin.distance_squared_to(np)
+			if d >= bd or not rn.is_gatherable():
+				continue
+			if my_comp != 0:
+				var wood: bool = rt == Constants.RESOURCE_WOOD
+				var b: int = GameManager.army.nav_comp_at(np.x, np.z, 3 if wood else 2)
+				if (b != 0 and b != my_comp) or (b == 0 and not wood):
+					continue
+			if not avoid.is_empty() and GameManager.main.res_unsafe(avoid, np):
+				continue
+			bd = d
+			best = rn
+		if best != null:
+			return best
+	return null
+
+func _nav_skip_seen_wp() -> bool:
+	return _PerfW.worker_route_skip_seen
+
+## ── ЯКОРЬ «СТОЮ НА МЕСТЕ» (ручки worker_idle_calm, worker_stuck_mark) ───────
+## Точка и игровое время, с которого рабочий не ушёл от неё дальше STK_MOVE_M;
+## смена состояния якорь переставляет. Пишет tick_physics, три сравнения на тик
+const STK_MOVE_M := 2.5
+## Голый ход без продвижения столько — рабочий встаёт; подход к жиле — жила меняется
+const CALM_MOVE_MS := 4000
+const CALM_GATHER_MS := 8000
+## «?» над рабочим: идёт/несёт/подходит к стройке и столько стоит на месте
+const STUCK_MARK_MS := 6000
+## «?» над оставшимся без дела после выработки — с такой задержкой
+const STUCK_JOBLESS_MS := 1500
+var _stk_x: float = INF
+var _stk_z: float = 0.0
+var _stk_ms: int = 0
+var _stk_state: int = -1
+const CALM_TRIES := 3
+var _calm_try_ms: int = 0
+var _calm_fails: int = 0
+## Когда остался без дела после выработки / упёршегося хода (0 — нет)
+var _jobless_ms: int = 0
+
+## Завис ли рабочий (для «?» и кнопки HUD; зовёт scripts/WorkerStuck.gd раз в полсекунды)
+func stuck_probe(now: int) -> bool:
+	if is_dead() or not visible or garrisoned or retreating or _sheep_phase != SheepPhase.NONE:
+		return false
+	match state:
+		State.IDLE:
+			return _jobless_ms > 0 and now - _jobless_ms >= STUCK_JOBLESS_MS and farm_pen() == null
+		State.MOVING, State.RETURNING:
+			return _stk_state == state and now - _stk_ms >= STUCK_MARK_MS
+		State.BUILDING:
+			return not _build_settled and _stk_state == state and now - _stk_ms >= STUCK_MARK_MS
+	return false
+
+## Ход без продвижения (ручка worker_idle_calm). true — рабочий остановлен или
+## перенацелен, тик хода в этом кадре не нужен
+func _calm_stall(now: int) -> bool:
+	if gather_target != null and is_instance_valid(gather_target):
+		if now - _stk_ms < CALM_GATHER_MS or now - _calm_try_ms < CALM_GATHER_MS:
+			return false
+		# К жиле не подойти (петля обхода, место занято наглухо) — она исключается;
+		# CALM_TRIES попыток подряд без схода с места — рабочий встаёт без дела
+		_calm_try_ms = now
+		_calm_fails += 1
+		var t: int = _gather_res_type
+		_blocked_target = gather_target
+		_free_slot()
+		gather_target = null
+		if _calm_fails >= CALM_TRIES:
+			_calm_fails = 0
+			calm_stops += 1
+			_gather_res_type = -1
+			_gather_cluster = 0
+			move_target = global_position
+			_atk_route = PackedVector3Array()
+			_arrive_now()
+			_jobless_ms = now
+			return true
+		calm_reroutes += 1
+		_auto_find_resource(t)
+		return true
+	if build_target != null and is_instance_valid(build_target):
+		return false
+	if _hunt_sheep != null or _herding or farm_pen() != null:
+		return false
+	# Голый ход упёрся (точка на скале, в чаще, за спинами) — встаём спокойно
+	var far: bool = Vector2(move_target.x - _stk_x, move_target.z - _stk_z).length() > 3.0
+	calm_stops += 1
+	move_target = global_position
+	_atk_route = PackedVector3Array()
+	_arrive_now()
+	if far:
+		_jobless_ms = now
+	return true
+
+## Склад, к которому тянуть следующий ствол лесоруба ИИ (ручка ai_store_reach);
+## Vector3.INF — игрок, ручка выключена или склада нет (прежний «ближайший»)
+func _ai_wood_toward(origin: Vector3) -> Vector3:
+	if not _PerfW.ai_store_reach or faction == Constants.FACTION_PLAYER or _gather_cluster != 0:
+		return Vector3.INF
+	var dq = GameManager.get_nearest_dropoff(faction, origin)
+	if dq == null or not is_instance_valid(dq):
+		return Vector3.INF
+	return (dq as Node3D).global_position
 
 ## Рабочий — не солдат: ни клича, ни реплик, ни голосового «все» (спринт 19)
 ## Рабочий ведёт работу своим автоматом в тике — по физике не спит
@@ -295,7 +489,15 @@ func command_attack(target: Node3D, forced: bool = true, charge: bool = false,
 	# У стороны под ИИ работа не бросается ни по одному из этих путей; приказ
 	# с замком (игрок ведёт сторону в песочнице) проходит
 	if _PerfW.ai_workers_no_fight and faction != Constants.FACTION_PLAYER and not lock:
-		return
+		# ── ОДИНОЧКУ БЬЮТ НОЖАМИ (ТЗ 17.12.2026, ручка workers_fight_back) ─────
+		# Против отряда правило 25.11 прежнее; одиночный враг (не больше
+		# WORKER_FIGHT_MAX_FOES чужих рядом с ним, рабочих рядом не меньше
+		# WORKER_FIGHT_MIN_CREW, не туша/тролль) — артель отбивается, а не
+		# гибнет по одному. Подошли ещё чужие — бой бросается (_fight_back_tick)
+		if not (_PerfW.workers_fight_back and GameManager.worker_fight_ok(faction, target)):
+			return
+		_fb_fighting = true
+		_fb_t = FIGHT_BACK_RECHECK_SEC
 	# ── ПОСЛЕ ОТБИТОЙ АТАКИ — ОБРАТНО К РАБОТЕ (ТЗ 24.11.2026, п. 3, ручка
 	# worker_resume_after_fight) ──────────────────────────────────────────────
 	# Артель и ответ на удар бросали работу насовсем: бой кончился — рабочий
@@ -320,6 +522,31 @@ func command_attack(target: Node3D, forced: bool = true, charge: bool = false,
 	# Бегущие в укрытие в ней не участвуют (см. _shelter_off)
 	if attack_target == target and target is Unit:
 		GameManager.workers_rally(faction, target, self)
+
+## ── ОТБОЙ ОТ ОТРЯДА (workers_fight_back) ── рабочий стороны под ИИ, взявший
+## одиночку, раз в FIGHT_BACK_RECHECK_SEC сверяет условие; чужих стало больше
+## или цель пала — бой бросается, к делу вернёт _fight_resume_tick / ИИ
+const FIGHT_BACK_RECHECK_SEC := 1.0
+var _fb_fighting: bool = false
+var _fb_t: float = 0.0
+static var fight_back_drops: int = 0    # стендам
+
+func _fight_back_tick(delta: float) -> void:
+	var raw = attack_target
+	if raw == null or not is_instance_valid(raw):
+		_fb_fighting = false
+		return
+	_fb_t -= delta
+	if _fb_t > 0.0:
+		return
+	_fb_t = FIGHT_BACK_RECHECK_SEC
+	if GameManager.worker_fight_ok(faction, raw as Node3D):
+		return
+	_fb_fighting = false
+	fight_back_drops += 1
+	set_attack_target(null)
+	velocity = Vector3.ZERO
+	state = State.IDLE
 
 ## Удар по рабочему зовёт соседей (письмо 12, авто-защита базы)
 func take_damage(amount: float, attacker: Node3D = null) -> void:
@@ -549,6 +776,20 @@ func command_build(site: Node3D, queue: bool = false) -> void:
 	# которых игрок не задавал». Новая работа отменяет прежний приказ
 	GameManager.squad_clear_order(squad_id)
 	_wake_process()
+
+## Стройка/ремонт недостижимы: обход крутится на месте (Unit._nav_rebuild_note).
+## Работа снимается тем же путём, что «достроено» (очередь Shift жива)
+static var build_giveups: int = 0
+func abandon_unreachable_build() -> void:
+	build_giveups += 1
+	print("[РАБОЧИЙ] стройка недостижима — рабочий %d бросает её" % get_instance_id())
+	# Метка на площадке (ТЗ 10.12.2026, п. 3): ИИ сносит такую стройку с
+	# возвратом цены (EnemyAI._drop_unreachable_sites) вместо того, чтобы слать
+	# на неё следующего рабочего
+	if build_target != null and is_instance_valid(build_target) 			and (build_target as Node).is_in_group("construction_sites"):
+		var bt: Node = build_target
+		bt.set_meta("unreachable_giveups", int(bt.get_meta("unreachable_giveups", 0)) + 1)
+	on_construction_finished()
 
 func command_gather(node: ResourceNode) -> void:
 	_fight_task = {}
@@ -1450,8 +1691,7 @@ func on_construction_finished(stand: Vector3 = Vector3.INF) -> void:
 	# в сторону (command_move без player_order) зонд считал перехватом приказа:
 	# 10 «internal_move_over_move» у рабочих в один кадр. Приказ кончился
 	# здесь, а не на выходе
-	if _PerfW.build_done_clears_lock:
-		_move_lock = 0.0
+	_move_lock = 0.0
 	if _advance_build_queue():
 		return
 	if stand != Vector3.INF:
@@ -1511,6 +1751,12 @@ func _next_site() -> Node3D:
 			continue
 		if b.has_method("is_dead") and bool(b.call("is_dead")):
 			continue
+		# Площадку, брошенную как недостижимую, цепочка «к следующему
+		# недострою» не берёт (ТЗ 10.12.2026, п. 3): рабочий, только что
+		# отказавшийся от неё, брал её же как ближайшую — и крутился у подножия
+		# плато бесконечно (и у игрока, и у красного). Явный приказ — работает
+		if (b as Node).has_meta("unreachable_giveups"):
+			continue
 		var d: float = ((b as Node3D).global_position - mp).length_squared()
 		if d < bd:
 			bd = d
@@ -1557,8 +1803,11 @@ func _process_build(delta: float) -> void:
 	# точка — ближайшая к рабочему точка стены (ConstructionSite.work_position:
 	# спереди отрезок рисунка, сзади и сбоку коробка), и он идёт ИМЕННО к ней:
 	# артель ложится вдоль стены сама, порог прихода один — BUILD_ARRIVE_PAD
-	var wp: Vector3 = build_target.work_position(global_position) \
-		if build_target.has_method("work_position") else build_target.global_position
+	var wp: Vector3 = build_target.global_position
+	if _PerfW.build_slots and build_target.has_method("work_slot"):
+		wp = build_target.work_slot(self)
+	elif build_target.has_method("work_position"):
+		wp = build_target.work_position(global_position)
 	var dir := wp - global_position
 	dir.y = 0.0
 	var dist := dir.length()
@@ -1734,6 +1983,20 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		bonus_ver: int = -1) -> void:
 	if not _fight_task.is_empty():
 		_fight_resume_tick()
+	# ── ТЗ 17.12.2026: якорь «стою на месте» и отбой от отряда ────────────────
+	var _stk_p: Vector3 = position if _local_xform else global_position
+	var _stk_dx: float = _stk_p.x - _stk_x
+	var _stk_dz: float = _stk_p.z - _stk_z
+	if state != _stk_state or not (_stk_dx * _stk_dx + _stk_dz * _stk_dz < STK_MOVE_M * STK_MOVE_M):
+		_stk_state = state
+		_stk_x = _stk_p.x
+		_stk_z = _stk_p.z
+		_stk_ms = Unit.game_ms()
+		_calm_fails = 0
+	if _jobless_ms != 0 and state != State.IDLE:
+		_jobless_ms = 0
+	if _fb_fighting:
+		_fight_back_tick(delta)
 	# С грузом рабочий идёт медленнее (walk_speed_loaded из конфига)
 	# Ветка «груз и шаг» (bonus_walk_pct, ТЗ 24.09.2026): прежний bonus_speed
 	# сюда не доезжал вовсе — поле скорости рабочий переписывает каждый тик
@@ -1876,6 +2139,11 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 				return
 		else:
 			_pile_t = 0.0
+		# Ход без продвижения (ручка worker_idle_calm): встать / сменить жилу
+		if _PerfW.worker_idle_calm and state == State.MOVING and not retreating \
+				and shelter_host == null and Unit.game_ms() - _stk_ms >= CALM_MOVE_MS \
+				and _calm_stall(Unit.game_ms()):
+			return
 		super.tick_physics(delta, prof, bm, bonus_ver)
 		# ── ЗАСТРЯЛ ПО ДОРОГЕ К СВОЕЙ ТОЧКЕ — БЕРЁМ ДРУГУЮ ─────────────────
 		# Первая ступень лечения застревания — выключить стволы (см.
@@ -1885,6 +2153,17 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		# чужое тело, край воды, край карты, — и выключать нечего. Тогда
 		# меняется сама цель: место на кольце, а не способ до него дойти.
 		# Порог в тактах, а не в кадрах: такт детектора STUCK_CHECK_SEC
+		# Упёрся, а топор уже достаёт до ствола — рубит с места (ручка
+		# gather_slot_passable): место за спиной соседа или у кромки чащи
+		if _PerfW.gather_slot_passable and _stuck_streak >= 2 and state == State.MOVING \
+				and gather_target != null and is_instance_valid(gather_target) and _in_work_reach():
+			_reset_stuck()
+			move_target = global_position
+			velocity = Vector3.ZERO
+			state = State.GATHERING
+			_gather_timer = _cycle_time()
+			_wake_process()
+			return
 		if _stuck_streak >= STUCK_REPATH_TICKS and state == State.MOVING \
 				and gather_target != null and is_instance_valid(gather_target):
 			_reset_stuck()
@@ -1975,7 +2254,7 @@ func _cycle_time() -> float:
 	# ── АГРЕССИВНЫЙ СБОР КРАСНОГО (ТЗ 14.10.2026, п. 2) ─────────────────────
 	# Рабочие ИИ собирают быстрее — множитель к циклу, а не вторая таблица
 	# темпов: ветки кузницы и ветеранство действуют поверх него как у всех
-	if faction == Constants.FACTION_ENEMY:
+	if Constants.is_ai_side(faction):
 		t *= _SpawnW.AI_GATHER_CYCLE_MULT
 	return maxf(t, MIN_CYCLE_TIME)
 
@@ -2081,7 +2360,7 @@ func carry_capacity() -> float:
 		* (1.0 + GameManager.unit_bonus(faction, stat_id, "bonus_carry_pct")) \
 		+ GameManager.unit_bonus(faction, stat_id, "bonus_carry")
 	# Рабочие красного носят больше (ТЗ 14.10.2026, п. 2; см. _cycle_time)
-	if faction == Constants.FACTION_ENEMY:
+	if Constants.is_ai_side(faction):
 		cap *= _SpawnW.AI_GATHER_CARRY_MULT
 	# Улучшение склада — +доля ГРУЗА (ТЗ 04.11.2026, ручка eco_carry). С ТЗ 05.11.2026
 	# (ручка eco_deposit) груз — только база × кузница, склад множит СДАННОЕ
@@ -2136,7 +2415,11 @@ func _at_gather_slot() -> bool:
 func _in_work_reach() -> bool:
 	if gather_target == null or not is_instance_valid(gather_target):
 		return false
-	return gather_target.in_work_reach(global_position)
+	if gather_target.in_work_reach(global_position):
+		return true
+	# На своём месте внешнего кольца (2-3 ряд у ствола) — тоже дотянулся: прежний
+	# порог был выведен из первого кольца, и рабочий со второго стоял без дела
+	return _PerfW.gather_slot_passable and _gather_slot_valid and _at_gather_slot() 		and gather_target.in_ring_reach(global_position)
 
 ## Обратный отсчёт до повторной попытки подойти к жиле
 var _approach_retry: float = 0.0
@@ -2297,11 +2580,12 @@ func _process_gather(delta: float) -> void:
 			# сработает, и рабочий пойдёт искать дерево от склада
 			if gather_target.remaining <= 0.0 and gather_target.cluster_id == 0:
 				var here: Vector3 = gather_target.global_position
+				var tw: Vector3 = _ai_wood_toward(here)
 				var nxt: ResourceNode = GameManager.find_next_resource_nearby(
-					here, gather_target.resource_type, 0, 1.0, null)
+					here, gather_target.resource_type, 0, 1.0, null, tw)
 				if nxt == null:
 					nxt = GameManager.find_next_resource_nearby(
-						here, gather_target.resource_type, 0, WIDE_SEARCH_SCALE, null)
+						here, gather_target.resource_type, 0, WIDE_SEARCH_SCALE, null, tw)
 				if nxt != null and nxt != gather_target:
 					_free_slot()
 					gather_target      = nxt

@@ -27,7 +27,8 @@ const _Opt := preload("res://scripts/perf_config.gd")
 const _Market := preload("res://scripts/Market.gd")
 const _CSite := preload("res://scripts/ConstructionSite.gd")
 
-const F := Constants.FACTION_ENEMY
+## Сторона ИИ (EnemyAI.set_side); красный по умолчанию
+var F: int = 1
 
 var ai = null                      # EnemyAI
 
@@ -49,6 +50,7 @@ func reset() -> void:
 	stores_started = 0
 	markets_started = 0
 	forge_starts = 0
+	balance_trades = 0
 	_trade_t = -1.0e9
 
 func on() -> bool:
@@ -75,7 +77,7 @@ func _tree() -> SceneTree:
 	return ai.main.get_tree()
 
 func market() -> Building:
-	for b in _tree().get_nodes_in_group("enemy_buildings"):
+	for b in _tree().get_nodes_in_group(Constants.building_group(F)):
 		if is_instance_valid(b) and b is Building and (b as Building).building_id == "market" \
 				and not (b as Building).is_dead():
 			return b as Building
@@ -90,7 +92,7 @@ func pens() -> Array:
 
 func storehouses() -> int:
 	var n := 0
-	for b in _tree().get_nodes_in_group("enemy_buildings"):
+	for b in _tree().get_nodes_in_group(Constants.building_group(F)):
 		if is_instance_valid(b) and b is Building and (b as Building).building_id == "storehouse" \
 				and not (b as Building).is_dead():
 			n += 1
@@ -98,7 +100,7 @@ func storehouses() -> int:
 
 ## Свободна ли точка: ни одной своей постройки и стройки ближе r
 func _spot_free(p: Vector3, r: float) -> bool:
-	for grp in ["enemy_buildings", "construction_sites", "sheep_pens"]:
+	for grp in [Constants.building_group(F), "construction_sites", "sheep_pens"]:
 		for b in _tree().get_nodes_in_group(grp):
 			if not is_instance_valid(b):
 				continue
@@ -153,6 +155,70 @@ func build_step(castle: Castle, crew: int) -> bool:
 			return true
 	return false
 
+## Только склад (ai_store_first): место у кучки дальних делянок; true — заложен
+func store_step(crew: int) -> bool:
+	var store_cap: int = _AICfg.ECO_STOREHOUSES_NEAR if _Opt.red_store_near else _AICfg.ECO_STOREHOUSES
+	var have: int = storehouses()
+	# Выработанные склады потолок не держат (ручка ai_store_reach): к 40-й
+	# минуте шесть складов стояли у пустых жил, а бригада носила с новых
+	# дальних делянок к замку. Жёсткий предел — ECO_STOREHOUSES_HARD
+	if _Opt.ai_store_reach and have < STOREHOUSES_HARD:
+		have = _stores_serving() + ai._sites_count("storehouse")
+	if have >= store_cap:
+		_why("потолок")
+		return false
+	store_why = ""
+	var sp: Vector3 = _store_spot_near() if _Opt.red_store_near else _store_spot()
+	if sp.x == INF:
+		_why(store_why if store_why != "" else "нет места")
+		return false
+	if ai._start_site("storehouse", sp, false, crew):
+		stores_started += 1
+		ai.last_action += "|заложен склад у ресурсов"
+		return true
+	_why("цена")
+	return false
+
+## Жёсткий предел складов с выработанными вместе (ручка ai_store_reach)
+const STOREHOUSES_HARD := 12
+
+## Склады, которые сейчас ОБСЛУЖИВАЮТ добычу: ближайшая точка сдачи хотя бы
+## одной живой делянки рабочего красных (замок не в счёт). Обход рабочих и
+## точек сдачи — раз в STORE_TRY_SEC, без перебора узлов ресурсов
+func _stores_serving() -> int:
+	var seen: Dictionary = {}
+	for n in _tree().get_nodes_in_group(Constants.unit_group(F)):
+		if not is_instance_valid(n) or not (n is Worker) or (n as Worker).is_dead():
+			continue
+		var gt = (n as Worker).gather_target
+		if gt == null or not is_instance_valid(gt) or (gt as ResourceNode).remaining <= 0.0:
+			continue
+		var dp = GameManager.get_nearest_dropoff(F, (gt as Node3D).global_position)
+		if dp != null and is_instance_valid(dp) and dp is Building \
+				and String((dp as Building).building_id) == "storehouse":
+			seen[dp.get_instance_id()] = true
+	return seen.size()
+
+## Почему склад не заложен — зонд qa_ai_store (одно слово на попытку)
+var store_why: String = ""
+var store_fail: Dictionary = {}
+func _why(k: String) -> void:
+	store_fail[k] = int(store_fail.get(k, 0)) + 1
+
+## Делянка «далеко от сдачи»: по прямой дальше ECO_STORE_FAR_M ИЛИ прямую
+## перекрывает лес/вода (ai_store_first: рабочий обходит чащу кругом, и прямые
+## 20 м — это 50 м ходьбы). Проверка видимости — один вызов в ядро
+func _far_from_drop(gp: Vector3, dpp: Vector3, far2: float) -> bool:
+	var d2: float = dpp.distance_squared_to(gp)
+	if d2 >= far2:
+		return true
+	if _Opt.ai_store_first and d2 >= STORE_NEAR_OK_M * STORE_NEAR_OK_M \
+			and GameManager.nav_blocked(gp, dpp):
+		return true
+	return false
+## Ближе этого склад и так рядом — обход не проверяется
+const STORE_NEAR_OK_M := 12.0
+
 ## Загон ставится сразу (instant_build), цену берёт общий build_cost_for
 func _place_pen(castle: Castle) -> bool:
 	var p: Vector3 = _base_spot(castle, PEN_OFFS, 6.0)
@@ -180,7 +246,7 @@ func _store_spot() -> Vector3:
 	var zs: Array = []
 	var far2: float = _AICfg.ECO_STORE_FAR_M * _AICfg.ECO_STORE_FAR_M
 	var _keep: Array = ai.main.res_keepout_points(F) if ai.main.has_method("res_keepout_points") else []
-	for n in _tree().get_nodes_in_group("enemy_units"):
+	for n in _tree().get_nodes_in_group(Constants.unit_group(F)):
 		if not is_instance_valid(n) or not (n is Worker) or (n as Worker).is_dead():
 			continue
 		var w := n as Worker
@@ -223,7 +289,7 @@ func _store_spot_near() -> Vector3:
 	var pts: Array = []
 	var far2: float = _AICfg.ECO_STORE_FAR_M * _AICfg.ECO_STORE_FAR_M
 	var _keep: Array = ai.main.res_keepout_points(F) if ai.main.has_method("res_keepout_points") else []
-	for n in _tree().get_nodes_in_group("enemy_units"):
+	for n in _tree().get_nodes_in_group(Constants.unit_group(F)):
 		if not is_instance_valid(n) or not (n is Worker) or (n as Worker).is_dead():
 			continue
 		var w := n as Worker
@@ -234,7 +300,7 @@ func _store_spot_near() -> Vector3:
 		var dp = GameManager.get_nearest_dropoff(F, gp)
 		if dp == null or not is_instance_valid(dp):
 			continue
-		if (dp as Node3D).global_position.distance_squared_to(gp) < far2:
+		if not _far_from_drop(gp, (dp as Node3D).global_position, far2):
 			continue
 		if not _keep.is_empty() and ai.main.res_unsafe(_keep, gp):
 			continue
@@ -242,6 +308,7 @@ func _store_spot_near() -> Vector3:
 	# После разгрома (red_recovery) склад ставится и под одного-двух добытчиков
 	var min_n: int = 1 if _Opt.red_recovery else _AICfg.ECO_STORE_MIN_WORKERS
 	if pts.size() < min_n:
+		store_why = "мало дальних"
 		return Vector3.INF
 	# Самая людная кучка: точка с наибольшим числом соседей в радиусе
 	var r2: float = _AICfg.ECO_STORE_CLUSTER_R * _AICfg.ECO_STORE_CLUSTER_R
@@ -256,6 +323,7 @@ func _store_spot_near() -> Vector3:
 			best_n = k
 			best_i = i
 	if best_i < 0 or best_n < min_n:
+		store_why = "кучка мала"
 		return Vector3.INF
 	var acc := Vector2.ZERO
 	for j2 in range(pts.size()):
@@ -302,7 +370,7 @@ func _farmers() -> void:
 	var free: Array = []
 	var total := 0
 	var farm_n := 0
-	for n in _tree().get_nodes_in_group("enemy_units"):
+	for n in _tree().get_nodes_in_group(Constants.unit_group(F)):
 		if not is_instance_valid(n) or not (n is Worker) or (n as Worker).is_dead():
 			continue
 		var w := n as Worker
@@ -355,6 +423,8 @@ func _trade() -> void:
 		var lot: float = clampf(floorf(stone - _AICfg.ECO_STONE_SURPLUS), lot_min, lot_max)
 		if mk.trade(F, Constants.RESOURCE_STONE, Constants.RESOURCE_GOLD, lot):
 			trades += 1
+	if _Opt.ai_market_balance and _balance(mk, lot_min, lot_max):
+		return
 	var food: float = _amount(Constants.RESOURCE_FOOD)
 	if food >= _AICfg.ECO_FOOD_TARGET:
 		return
@@ -385,12 +455,59 @@ func _trade() -> void:
 		food_bought += got
 		ai.last_action += "|рынок: %d → еда %d" % [int(pay), int(got)]
 
+## ── ВЫРАВНИВАНИЕ СКЛАДА (ТЗ 08.12.2026 ночь, ручка ai_market_balance) ───────
+## Живой прогон кооп-карты: у союзника 113 тыс. дерева и 82 тыс. золота при 16
+## камня — рынок менял только на еду, и всё, что стоит камня (вышки, крепости,
+## улучшения), стояло, а рабочие шли за камнем за ручей. Теперь ресурс, которого
+## меньше ai_market_floor, докупается за тот, которого больше всего сверх
+## ai_market_surplus (в единицах курса), лотом до ai_market_lot за сделку
+var balance_trades: int = 0
+func _balance(mk: Building, lot_min: float, lot_max: float) -> bool:
+	var val: Dictionary = _UCfg.MARKET["value"]
+	var need_r: int = -1
+	var need_v: float = INF
+	var src_r: int = -1
+	var src_v: float = 0.0
+	for r in [Constants.RESOURCE_WOOD, Constants.RESOURCE_GOLD, Constants.RESOURCE_STONE]:
+		var a: float = _amount(int(r))
+		if a < _Opt.ai_market_floor and a < need_v:
+			need_v = a
+			need_r = int(r)
+		var spare: float = (a - _Opt.ai_market_surplus) * float(val.get(int(r), 1.0))
+		if spare > src_v:
+			src_v = spare
+			src_r = int(r)
+	# Завал (прогон 90 мин: 578 тыс. дерева при 40 тыс. золота и 3.5 тыс. камня —
+	# ниже порога никто не падал, и дерево просто лежало): ресурс выше
+	# ai_market_hoard переводится в самый бедный из трёх, даже если тот над порогом
+	var hoard: float = _Opt.ai_market_hoard
+	# Союзник игрока завал разбирает раньше (ally_market_hoard): золото и камень
+	# из лишнего дерева идут в армию сверх лимита, башни и кузницу
+	if _Opt.ally_market_hoard > 0.0 and Constants.alliances_on and Constants.allied(F, Constants.FACTION_PLAYER):
+		hoard = minf(hoard, _Opt.ally_market_hoard) if hoard > 0.0 else _Opt.ally_market_hoard
+	if need_r < 0 and src_r >= 0 and hoard > 0.0 and _amount(src_r) > hoard:
+		for r in [Constants.RESOURCE_WOOD, Constants.RESOURCE_GOLD, Constants.RESOURCE_STONE]:
+			if int(r) != src_r and _amount(int(r)) < need_v and _amount(int(r)) * 3.0 < _amount(src_r):
+				need_v = _amount(int(r))
+				need_r = int(r)
+	if need_r < 0 or src_r < 0 or need_r == src_r:
+		return false
+	var pay: float = clampf(minf(_Opt.ai_market_lot, floorf(_amount(src_r) - _Opt.ai_market_surplus)), lot_min, lot_max)
+	if _amount(src_r) - pay < _Opt.ai_market_surplus * 0.5:
+		return false
+	if not mk.trade(F, src_r, need_r, pay):
+		return false
+	trades += 1
+	balance_trades += 1
+	ai.last_action += "|рынок: выравнивание %d → %d" % [int(pay), int(_Market.quote(src_r, need_r, pay))]
+	return true
+
 ## Кузница работает всегда, когда свободна (раньше — только в окно без строек)
 func _forge() -> void:
 	if not ai._peace_over:
 		return
 	var smithy: Smithy = null
-	for b in _tree().get_nodes_in_group("enemy_buildings"):
+	for b in _tree().get_nodes_in_group(Constants.building_group(F)):
 		if is_instance_valid(b) and b is Smithy and not (b as Building).is_dead():
 			smithy = b as Smithy
 			break

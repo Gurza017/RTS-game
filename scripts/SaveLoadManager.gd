@@ -200,11 +200,29 @@ static func capture(main: Node) -> Dictionary:
 	return state
 
 static func _capture_meta(main: Node) -> Dictionary:
+	var m: Dictionary = _capture_meta_base(main)
+	# Состав лобби (ТЗ 05.12.2026): стороны слотов 3–4 и команды едут в слепке —
+	# загрузка заводит те же фракции до посадки мира (configure_lobby_sides)
+	if _OptSave.lobby_slots:
+		m["lobby"] = preload("res://scripts/lobby/LobbySetup.gd").snapshot()
+		m["horde"] = preload("res://scripts/lobby/LobbySetup.gd").horde
+		m["horde_waves"] = preload("res://scripts/game_difficulty_config.gd").horde_waves()
+	# Своя карта (редактор карт, ТЗ 08.12.2026) едет в слепке ЦЕЛИКОМ: сейв и
+	# сетевое приветствие самодостаточны, файл карты у читателя не нужен.
+	# Состояние пойм (залита/сухая) — в ней же (FloodControl.apply)
+	var cm = preload("res://scripts/map/CustomMap.gd")
+	if _OptSave.map_editor and cm.on:
+		m["custom_map"] = cm.data
+	return m
+
+static func _capture_meta_base(main: Node) -> Dictionary:
 	return {
 		"format": FORMAT_VERSION,
 		"world_gen": WORLD_GEN_VERSION,
 		"saved_at": Time.get_datetime_string_from_system(false, true),
 		"world_seed": int(main.world_seed) if main != null else 0,
+		# Масштаб карты (ручка coop_map_scale): мир пересевается с тем же размером
+		"map_scale": float(main.map_scale) if main != null else 1.0,
 		"difficulty": _Diff.current(),
 		"player_faction": GameManager.player_faction_name,
 		"ai_faction": GameManager.ai_faction_name,
@@ -234,6 +252,13 @@ static func _capture_phases(main: Node) -> Dictionary:
 	var out: Dictionary = {}
 	if main == null:
 		return out
+	# Память условия победы (ТЗ 17.12.2026): «постройки у стороны были» и «крепость
+	# стояла» жили только в сцене — загруженная партия с уже разбитым красным
+	# ждала победы 300 с (AI_WIPED_GRACE_SEC) либо не получала её вовсе
+	out["had_red"] = bool(main.get("_red_had_buildings"))
+	out["had_gob"] = bool(main.get("_gob_had_buildings"))
+	out["ai_castle"] = bool(main.get("_ai_castle_placed"))
+	out["red_shown"] = bool(main.get("red_defeat_shown"))
 	var ai = main.get("enemy_ai")
 	if ai != null and is_instance_valid(ai):
 		out["ai_peace_timer"] = float(ai.get("_peace_timer"))
@@ -251,6 +276,24 @@ static func _capture_phases(main: Node) -> Dictionary:
 		out["gob_phase"] = String(gai.get("phase"))
 		out["gob_last_launch"] = float(gai.get("_last_launch_clock"))
 		out["gob_wave_seq"] = int(gai.get("_wave_seq"))
+	# ИИ сторон слотов 3–4 и флаги выбывания команд (ТЗ 09.12.2026, ручка save_jobs)
+	if _OptSave.save_jobs:
+		var ex: Dictionary = {}
+		var eai: Variant = main.get("extra_ai")
+		if eai is Dictionary:
+			for f in (eai as Dictionary):
+				var a = (eai as Dictionary)[f]
+				if a == null or not is_instance_valid(a):
+					continue
+				var row: Dictionary = {"peace_timer": float(a.get("_peace_timer")), "peace_over": bool(a.get("_peace_over")),
+					"clock": float(a.get("clock")), "reinforced": bool(a.get("reinforced"))}
+				if a.get("scn") != null:
+					row["scenario"] = String(a.get("scn").name)
+				ex[int(f)] = row
+		out["extra_ai"] = ex
+		if main.get("sides_out") is Dictionary:
+			out["sides_out"] = (main.get("sides_out") as Dictionary).keys()
+			out["sides_had_castle"] = (main.get("_side_had_castle") as Dictionary).keys()
 	return out
 
 ## Обратное к _capture_phases; старый файл без ключей — фазы выводятся из
@@ -260,6 +303,25 @@ static func _restore_phases(main: Node, meta: Dictionary) -> void:
 	var clk: float = float(meta.get("clock", 0.0))
 	if main.get("_match_clock") != null:
 		main.set("_match_clock", float(meta.get("match_clock", clk)))
+	if main.get("_red_had_buildings") != null:
+		# Старый файл без ключей: партия старше срока «ИИ без крепости» — постройки
+		# у сторон заведомо были (обе закладываются в первые минуты)
+		var old_enough: bool = float(meta.get("match_clock", clk)) >= 300.0
+		if bool(ph.get("had_red", old_enough)):
+			main.set("_red_had_buildings", true)
+		if bool(ph.get("had_gob", old_enough)):
+			main.set("_gob_had_buildings", true)
+		if bool(ph.get("ai_castle", old_enough)):
+			main.set("_ai_castle_placed", true)
+		# Окно «красный разбит» второй раз не показывается: в старом файле без
+		# ключа — если построек красного в слепке уже нет
+		var red_gone: bool = true
+		for rb in main.get_tree().get_nodes_in_group("enemy_buildings"):
+			if is_instance_valid(rb) and rb is Building and not (rb as Building).is_dead():
+				red_gone = false
+				break
+		if bool(ph.get("red_shown", old_enough and red_gone)):
+			main.set("red_defeat_shown", true)
 	var ai = main.get("enemy_ai")
 	if ai != null and is_instance_valid(ai):
 		var pt: float = float(ph.get("ai_peace_timer", clk))
@@ -288,6 +350,29 @@ static func _restore_phases(main: Node, meta: Dictionary) -> void:
 			gai.set("_last_launch_clock", float(ph["gob_last_launch"]))
 		if ph.has("gob_wave_seq"):
 			gai.set("_wave_seq", int(ph["gob_wave_seq"]))
+	if _OptSave.save_jobs:
+		var ex: Dictionary = ph.get("extra_ai", {})
+		var eai: Variant = main.get("extra_ai")
+		if eai is Dictionary:
+			for f in ex:
+				var a = (eai as Dictionary).get(int(f))
+				if a == null or not is_instance_valid(a):
+					continue
+				var row: Dictionary = ex[f]
+				a.set("_peace_timer", float(row.get("peace_timer", clk)))
+				a.set("_peace_over", bool(row.get("peace_over", false)) or _Diff.ai_peace_seconds() <= 0.0)
+				a.set("clock", maxf(float(a.get("clock")), float(row.get("clock", clk))))
+				a.set("reinforced", bool(row.get("reinforced", false)))
+				if row.has("scenario") and a.get("scn") != null:
+					a.get("scn").force(String(row["scenario"]))
+		if main.get("sides_out") is Dictionary and ph.has("sides_out"):
+			var so: Dictionary = main.get("sides_out")
+			var sh: Dictionary = main.get("_side_had_castle")
+			so.clear()
+			for f in ph.get("sides_out", []):
+				so[int(f)] = true
+			for f in ph.get("sides_had_castle", []):
+				sh[int(f)] = true
 
 static func _capture_resources() -> Dictionary:
 	var out: Dictionary = {}
@@ -391,8 +476,8 @@ static func _buildings_list(main: Node) -> Array:
 	var out: Array = []
 	if main == null:
 		return out
-	for f in range(Constants.FACTION_COUNT):
-		for b in main.get_tree().get_nodes_in_group(Constants.building_group(f)):
+	for f in Constants.battle_factions():
+		for b in main.get_tree().get_nodes_in_group(Constants.building_group(int(f))):
 			if not is_instance_valid(b):
 				continue
 			var bld := b as Building
@@ -416,6 +501,11 @@ static func _capture_buildings(main: Node) -> Array:
 		# Ступень укрепления башни (ТЗ 20.10.2026, блок 4)
 		if bld.has_method("fort_apply") and int(bld.get("fort_level")) > 0:
 			rec["fort"] = int(bld.get("fort_level"))
+		# Ступень обороны крепости/бараков (ТЗ 07.12.2026 вечер, roof_upgrade)
+		if bld.has_method("def_apply") and int(bld.get("def_level")) > 0:
+			rec["def"] = int(bld.get("def_level"))
+		if bld.has_method("apply_tower_kind") and String(bld.get("tower_kind")) != "":
+			rec["tkind"] = String(bld.get("tower_kind"))
 		# Баллиста на башне и её ступень (ТЗ 05.11.2026, второе письмо, п. 8);
 		# идущие работы не сохраняются — как и у укрепления
 		if bld.has_method("ballista_installed") and bool(bld.call("ballista_installed")):
@@ -429,8 +519,71 @@ static func _capture_buildings(main: Node) -> Array:
 				"vb": int(bld.get("virt_big_squads")), "vs": int(bld.get("virt_sheep")),
 				"sealed": bool(bld.get("sealed")),
 			}
+		if _OptSave.save_jobs:
+			_capture_jobs(bld, rec)
 		out.append(rec)
 	return out
+
+## ── ИДУЩИЕ РАБОТЫ ПОСТРОЙКИ (ТЗ 09.12.2026, ручка save_jobs) ────────────────
+## Очередь найма с прошедшим временем головного заказа, флажок сбора, текущее
+## исследование и очередь кузницы, незавершённые ступени обороны/укрепления/
+## баллисты. Всё оплачено при заказе — без этих полей загрузка съедала ресурсы
+static func _capture_jobs(bld: Building, rec: Dictionary) -> void:
+	if not bld.production_queue.is_empty():
+		rec["queue"] = bld.production_queue.duplicate(true)
+		rec["queue_t"] = float(bld._production_timer)
+	if bld.has_rally:
+		rec["rally"] = bld.rally_point
+	if bld is Smithy:
+		var sm := bld as Smithy
+		if not sm.research_id.is_empty():
+			rec["research"] = {"id": sm.research_id, "time": sm.research_time,
+				"timer": sm.research_timer, "queue": sm.research_queue.duplicate(true)}
+	if bld.get("_def_left") != null and float(bld.get("_def_left")) > 0.0:
+		rec["def_job"] = [float(bld.get("_def_left")), float(bld.get("_def_total"))]
+	if bld.get("_fort_left") != null and float(bld.get("_fort_left")) > 0.0:
+		rec["fort_job"] = [float(bld.get("_fort_left")), float(bld.get("_fort_total"))]
+	if bld.get("_bal_job") != null and int(bld.get("_bal_job")) > 0 and float(bld.get("_bal_left")) > 0.0:
+		rec["bal_job"] = [int(bld.get("_bal_job")), float(bld.get("_bal_left")), float(bld.get("_bal_total"))]
+
+static func _restore_jobs(b: Building, d: Dictionary) -> void:
+	var woke: bool = false
+	var q: Variant = d.get("queue")
+	if q is Array and not (q as Array).is_empty():
+		b.production_queue = (q as Array).duplicate(true)
+		b._production_timer = float(d.get("queue_t", 0.0))
+		woke = true
+	var rl: Variant = d.get("rally")
+	if rl is Vector3:
+		b.rally_point = rl
+		b.has_rally = true
+	var rs: Variant = d.get("research")
+	if rs is Dictionary and b is Smithy:
+		var sm := b as Smithy
+		var rd: Dictionary = rs
+		sm.research_id = String(rd.get("id", ""))
+		sm.research_time = float(rd.get("time", 0.0))
+		sm.research_timer = float(rd.get("timer", 0.0))
+		sm.research_queue = (rd.get("queue", []) as Array).duplicate(true)
+		# Узлы в работе числятся занятыми: повторный заказ того же узла закрыт
+		if not GameManager.researching.has(b.faction):
+			GameManager.researching[b.faction] = {}
+		var busy: Dictionary = GameManager.researching[b.faction]
+		busy[sm.research_id] = true
+		for it in sm.research_queue:
+			busy[String((it as Dictionary).get("id", ""))] = true
+		woke = true
+	var dj: Variant = d.get("def_job")
+	if dj is Array and b.get("_def_left") != null:
+		b.set("_def_left", float(dj[0])); b.set("_def_total", float(dj[1])); woke = true
+	var fj: Variant = d.get("fort_job")
+	if fj is Array and b.get("_fort_left") != null:
+		b.set("_fort_left", float(fj[0])); b.set("_fort_total", float(fj[1])); woke = true
+	var bj: Variant = d.get("bal_job")
+	if bj is Array and b.get("_bal_job") != null:
+		b.set("_bal_job", int(bj[0])); b.set("_bal_left", float(bj[1])); b.set("_bal_total", float(bj[2])); woke = true
+	if woke:
+		b.set_process(true)
 
 ## УКРЫТЫЕ В ЗДАНИЯХ БОЙЦЫ (15.09.2026). Гарнизон снят с карты и из групп
 ## фракции (Castle.absorb_unit), поэтому обход _live_units его не видит — до
@@ -763,7 +916,8 @@ static func _capture_sites(main: Node) -> Array:
 			"faction": int(b.faction), "pos": b.global_position,
 			"time": float(b.get("build_time")), "progress": float(b.get("progress")),
 			"size": b.get("build_size"), "hp": float(b.current_health),
-			"rebuild": b.has_meta("rebuild_site")})
+			"rebuild": b.has_meta("rebuild_site"),
+			"kind": String(b.get_meta("tower_kind", ""))})
 	return out
 
 static func _restore_sites(main: Node, src: Array) -> Array:
@@ -784,6 +938,8 @@ static func _restore_sites(main: Node, src: Array) -> Array:
 		site.current_health = minf(float(d.get("hp", site.max_health)), site.max_health)
 		if bool(d.get("rebuild", false)):
 			site.set_meta("rebuild_site", true)
+		if String(d.get("kind", "")) != "":
+			site.set_meta("tower_kind", String(d["kind"]))
 		made.append(site)
 	return made
 
@@ -1032,9 +1188,20 @@ static func _slot_label_read(slot: int, who: String) -> String:
 ## как кто-либо успел бы что-то восстановить. Подсунуть зерно позже — значит
 ## получить чужой рельеф под сохранёнными постройками.
 static func request_load(tree: SceneTree, slot: int) -> String:
+	# Сетевая партия (аудит 09.12.2026): клиент мира не считает — загрузка у него
+	# подняла бы чужой мир марионеткой; загружает хост, клиентам уходит новый слепок
+	var ns: Node = tree.root.get_node_or_null("NetSession")
+	var net_role: int = int(ns.get("role")) if ns != null and _OptSave.net_guard else 0
+	if net_role == 2:
+		return "В сетевой партии сохранение загружает хост"
 	var st := load_state(slot)
 	if st.has("__error"):
 		return String(st["__error"])
+	if net_role == 1:
+		if _OptSave.net_reload:
+			ns.call("reload_begin")
+		else:
+			ns.call("shutdown", "Хост загрузил сохранение — сетевая партия закрыта")
 	GameManager.pending_load = st
 	load("res://scripts/BlackBox.gd").mark("request_load slot %d" % slot)
 	# Сложность ставится ДО пересева: от неё зависят стартовые величины, а
@@ -1054,6 +1221,27 @@ static func request_load(tree: SceneTree, slot: int) -> String:
 ## Применить слепок к УЖЕ СОЗДАННОЙ карте. Зовётся из Main.start_game() в самом
 ## конце: к этому моменту мир пересеян тем же зерном, а стартовые замки, рабочие
 ## и орда уже расставлены — их и надо снести, чтобы поставить сохранённые.
+## Узлы, созданные последней загрузкой, в порядке строк слепка (сеть, ТЗ
+## 05.12.2026: клиент связывает их с номерами хоста — NetSession)
+static var last_made_units: Array = []
+static var last_made_buildings: Array = []
+static var last_sid_map: Dictionary = {}
+static var last_made_sites: Array = []
+
+## Порядок строк слепка — тот же, что у _capture_units(_fast): на карте, затем укрытые
+static func unit_rows(main: Node) -> Array:
+	var out: Array = _live_units(main)
+	for g in _garrisoned_units(main):
+		out.append(g[0])
+	return out
+
+static func building_rows(main: Node) -> Array:
+	return _buildings_list(main)
+
+## Недострои в порядке слепка (сеть, этап 2: клиент видит площадки хоста)
+static func site_rows(main: Node) -> Array:
+	return _sites_list(main)
+
 static func apply(main: Node, state: Dictionary) -> void:
 	if main == null or state.is_empty():
 		return
@@ -1073,10 +1261,13 @@ static func apply(main: Node, state: Dictionary) -> void:
 	_restore_keep_vet(state.get("keep_vet", {}))
 	_restore_keep_vet_research(state.get("keep_vet_research", {}))
 	var sid_map: Dictionary = _restore_squads(state.get("squads", []))
+	last_sid_map = sid_map
 	var blds: Array = _restore_buildings(main, state.get("buildings", []))
+	last_made_buildings = blds
 	# Выработка жил и вырубка, недострои — ДО бойцов (рабочие ссылаются на них)
 	_restore_res_nodes(main, state.get("res_nodes", {}))
 	var sites: Array = _restore_sites(main, state.get("sites", []))
+	last_made_sites = sites
 	_restore_units(main, state.get("units", {}), sid_map, blds, sites)
 	GameManager.relic_mgr().restore(state.get("relics", {}), sid_map)
 	# Тела павших — туда, где лежали (старый файл без ключа — поле чистое)
@@ -1139,13 +1330,19 @@ static func _wipe_live_world(main: Node) -> void:
 		if host != null and is_instance_valid(host):
 			host.release_unit(gu, host.global_position)
 		doomed.append(gu)
+	# Сетевой клиент (net_puppet) гасит урон, если он не от сети: без признака
+	# стартовая расстановка клиента переживала снос и стояла «призраками» без
+	# снимков хоста (живой запуск в двух окнах 05.12: 2965 узлов против 1954)
+	var was_applying: bool = GameManager.net_applying
+	GameManager.net_applying = true
 	for u in doomed:
 		if is_instance_valid(u) and not (u as Unit).is_dead():
 			# СМЕРТЬ, А НЕ queue_free: только на этом пути боец снимает с себя
 			# строку в ядре армии, место в сетке соседей и место в отряде
 			(u as Unit).take_damage((u as Unit).max_health * 1000.0 + 1e6, null)
-	for f in range(Constants.FACTION_COUNT):
-		for b in main.get_tree().get_nodes_in_group(Constants.building_group(f)):
+	GameManager.net_applying = was_applying
+	for f in Constants.battle_factions():
+		for b in main.get_tree().get_nodes_in_group(Constants.building_group(int(f))):
 			if is_instance_valid(b):
 				# Здание сносится тихо: _die() оставил бы руины и звук, а мы
 				# не рушим базу, а подменяем её сохранённой
@@ -1167,8 +1364,8 @@ static func _wipe_live_world(main: Node) -> void:
 ## файла на порядок обхода
 static func _live_units(main: Node) -> Array:
 	var out: Array = []
-	for f in range(Constants.FACTION_COUNT):
-		for u in main.get_tree().get_nodes_in_group(Constants.unit_group(f)):
+	for f in Constants.battle_factions():
+		for u in main.get_tree().get_nodes_in_group(Constants.unit_group(int(f))):
 			if not is_instance_valid(u):
 				continue
 			var unit := u as Unit
@@ -1267,6 +1464,12 @@ static func _restore_buildings(main: Node, src: Array) -> Array:
 		# максимум из конфига и затёр бы сохранённое число
 		if int(d.get("fort", 0)) > 0 and b.has_method("fort_apply"):
 			b.call("fort_apply", int(d.get("fort", 0)))
+		if int(d.get("def", 0)) > 0 and b.has_method("def_apply"):
+			b.call("def_apply", int(d.get("def", 0)), false)
+		if b.has_method("apply_tower_kind"):
+			# Вид башни; файл без поля — башня уже стояла: первой смены не ждёт
+			b.set("tower_kind", String(d.get("tkind", "")))
+			b.set("_roof_ever", true)
 		# Старый файл поля не знает — баллисты нет (умолчание −1)
 		if int(d.get("ballista", -1)) >= 0 and b.has_method("ballista_apply"):
 			b.call("ballista_apply", true, int(d.get("ballista", 0)))
@@ -1280,6 +1483,8 @@ static func _restore_buildings(main: Node, src: Array) -> Array:
 			if bool(lair.get("frozen", false)):
 				b.call_deferred("restore_virtual", int(lair.get("vt", 0)), int(lair.get("vg", 0)),
 					int(lair.get("vb", 0)), int(lair.get("vs", 0)))
+		if _OptSave.save_jobs:
+			_restore_jobs(b, d)
 		made.append(b)
 	return made
 
@@ -1389,6 +1594,7 @@ static func _restore_units(main: Node, src: Dictionary, sid_map: Dictionary,
 		if int(wu.faction) == int(mine.faction) and mine.has_room() and not mine.needs_repair():
 			mine._absorb(wu)
 	_restore_orders(src, made, col_host, blds, sites)
+	last_made_units = made
 
 ## ── ПРИКАЗЫ, ЦЕЛИ И РАБОТА — ОБРАТНО (ТЗ 02.11.2026) ────────────────────────
 ## Раньше «после загрузки войско стоит»: приказ ссылается на узел цели, а узлы
@@ -1505,6 +1711,15 @@ static func _restore_orders(src: Dictionary, made: Array, col_host: PackedInt32A
 		# ── ХОД ──
 		if st == Unit.State.MOVING and col_mt.size() >= i * 3 + 3:
 			var mt := Vector3(col_mt[i * 3], col_mt[i * 3 + 1], col_mt[i * 3 + 2])
+			# ── ИДЁМ К ПОСТУ, А НЕ К УГЛУ ДОРОГИ (18.12.2026, load_march_to_post) ──
+			# move_target на марше — текущий угол маршрута (вход в брод, обход), а
+			# command_move делает свою цель ПОСТОМ: после загрузки сейва, снятого
+			# на переправе, посты отряда ложились в одну точку (сосед 0.08 м) и
+			# отряд собирался в комок. Конечная точка приказа — сохранённый пост
+			if _OptSave.load_march_to_post and col_post.size() >= i * 3 + 3:
+				var pp2 := Vector3(col_post[i * 3], col_post[i * 3 + 1], col_post[i * 3 + 2])
+				if pp2 != Vector3.ZERO:
+					mt = pp2
 			if mt.distance_to(u.global_position) > 1.0:
 				u.command_move(mt, false, Vector3.ZERO, (fl & 4) != 0,
 					u.faction == Constants.FACTION_PLAYER, (fl & 2) != 0)

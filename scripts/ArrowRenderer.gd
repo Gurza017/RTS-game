@@ -43,6 +43,20 @@ const _ARROW_PATHS := [
 
 ## Слой костей гноллов (своя картинка, свой кувырок)
 var is_bone: bool = false
+## Слой ОГНЕННЫХ СТРЕЛ (ТЗ 07.12.2026, perf_config.fire_arrow_fx): лента из
+## FIRE_FRAMES + 1 кадров — кадр 0 обычная стрела (воткнулась — погасла),
+## дальше стрела с языком пламени у наконечника. Листает шейдер слоя по TIME,
+## полёт ведёт ядро тем же ProjectileFire: ни узла, ни покадрового GDScript
+var is_fire: bool = false
+const FIRE_SHEET := "res://assets/environment/resources/Tools/Fire_01.png"
+const FIRE_SHEET_FRAMES := 8
+const FIRE_FRAMES := 4
+const FIRE_FPS := 12.0
+## Модуль оси летящей огненной стрелы: меньше spin_gate шейдера (0.75)
+const FIRE_AXIS_K := 0.6
+## Высота кадра ленты в пикселях (стрела 12 — пламени нужно место) и сторона языка
+const FIRE_FRAME_H := 26
+const FIRE_FLAME_PX := 24
 
 var mmi: MultiMeshInstance3D = null
 var mm: MultiMesh = null
@@ -61,6 +75,8 @@ func quad_length() -> float:
 
 ## Модуль оси у ЛЕТЯЩЕГО снаряда слоя: признак кувырка (см. mm_arrow.gdshader)
 func flight_axis_k() -> float:
+	if is_fire:
+		return FIRE_AXIS_K
 	return _GobCfg.GNOLL_BONE_AXIS_K if is_bone else 1.0
 
 ## Слой готов для выстрела без узла: текстуру и размеры берёт сам
@@ -75,6 +91,18 @@ func ensure_layer(world: Node3D) -> bool:
 				return false
 			mat.set_shader_parameter("sheet_frames", _GobCfg.GNOLL_BONE_FRAMES)
 			mat.set_shader_parameter("sheet_fps", _GobCfg.GNOLL_BONE_FRAME_FPS)
+			set_spin(0.0)
+			return true
+	if is_fire:
+		var fs: Texture2D = load_fire_arrow_sheet()
+		if fs != null:
+			var fsz := fs.get_size()
+			var fw: float = fsz.x / float(FIRE_FRAMES + 1)
+			if not ensure(world, fs, ARROW_LENGTH, fw / maxf(fsz.y, 1.0)):
+				return false
+			mat.set_shader_parameter("sheet_frames", FIRE_FRAMES + 1)
+			mat.set_shader_parameter("sheet_first", 1)
+			mat.set_shader_parameter("sheet_fps", FIRE_FPS)
 			set_spin(0.0)
 			return true
 	var tex: Texture2D = load_bone_texture() if is_bone else load_arrow_texture()
@@ -242,6 +270,60 @@ static func load_arrow_texture() -> Texture2D:
 		_tex_cache[path] = out
 		return out
 	return null
+
+## Лента огненной стрелы: [стрела][стрела+пламя ×FIRE_FRAMES]. Язык пламени
+## из Fire_01 повёрнут вдоль древка (горит назад, от наконечника к оперению).
+## null — нет картинок: слой рисует обычную стрелу
+static func load_fire_arrow_sheet() -> Texture2D:
+	if _tex_cache.has("fire_sheet"):
+		return _tex_cache["fire_sheet"]
+	_tex_cache["fire_sheet"] = null
+	var at: Texture2D = load_arrow_texture()
+	if at == null or not ResourceLoader.exists(FIRE_SHEET):
+		return null
+	var arrow: Image = at.get_image()
+	var ft := load(FIRE_SHEET) as Texture2D
+	var fire: Image = ft.get_image() if ft != null else null
+	if arrow == null or fire == null:
+		return null
+	if fire.is_compressed() and fire.decompress() != OK:
+		return null
+	arrow.convert(Image.FORMAT_RGBA8)
+	fire.convert(Image.FORMAT_RGBA8)
+	var aw: int = arrow.get_width()
+	var ah: int = arrow.get_height()
+	var fh: int = maxi(FIRE_FRAME_H, ah)
+	var src_w: int = fire.get_width() / FIRE_SHEET_FRAMES
+	var out := Image.create(aw * (FIRE_FRAMES + 1), fh, false, Image.FORMAT_RGBA8)
+	var ay: int = (fh - ah) / 2
+	# Язык пламени в кадре листа крошечный (≈8×14 из 64×64): режем по рисунку
+	# и тянем до FIRE_FLAME_PX в длину; пустые кадры листа пропускаем
+	var flames: Array = []
+	for i in range(FIRE_SHEET_FRAMES):
+		var fr0: Image = fire.get_region(Rect2i(src_w * i, 0, src_w, fire.get_height()))
+		var ur: Rect2i = fr0.get_used_rect()
+		if ur.size.x < 2 or ur.size.y < 2:
+			continue
+		var fl: Image = fr0.get_region(ur)
+		var fw: int = clampi(int(round(float(ur.size.x) * float(FIRE_FLAME_PX) / float(ur.size.y))), 8, fh - 2)
+		fl.resize(fw, FIRE_FLAME_PX, Image.INTERPOLATE_NEAREST)
+		fl.rotate_90(COUNTERCLOCKWISE)
+		flames.append(fl)
+	if flames.is_empty():
+		return null
+	for k in range(FIRE_FRAMES + 1):
+		out.blend_rect(arrow, Rect2i(0, 0, aw, ah), Vector2i(aw * k, ay))
+		if k > 0:
+			# Яркие только первые два кадра листа (дальше — дым и угли): чередуем
+			# их, вторую пару — зеркально поперёк древка
+			var fr: Image = (flames[(k - 1) % mini(flames.size(), 2)] as Image).duplicate()
+			if k > 2:
+				fr.flip_y()
+			out.blend_rect(fr, Rect2i(0, 0, fr.get_width(), fr.get_height()),
+				Vector2i(aw * k + aw - fr.get_width() - 4, (fh - fr.get_height()) / 2))
+	var tex: Texture2D = ImageTexture.create_from_image(out)
+	_tex_cache["fire_sheet"] = tex
+	return tex
 
 ## ── РЕЕСТР ПОЛЁТОВ LEGACY-УЗЛОВ (perf_config.arrow_core, projectile_core off)
 ## id полёта → узел стрелы: события от BatchArrows приходят по id

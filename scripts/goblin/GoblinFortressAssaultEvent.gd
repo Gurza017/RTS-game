@@ -287,6 +287,11 @@ func _spawn_tick(delta: float) -> void:
 	var slot: Vector3 = slots[k % slots.size()]
 	var n: int = int(_GobCfg.SQUAD_SIZE.get(uid, 50))
 	var sid: int = int(main.call("spawn_goblin_squad", uid, n, slot, true, _Spawn.ASSAULT_EVENT_CAP_EXTRA))
+	# Ранг волн по часам (ручка horde_wave_vet; +1 за золото — horde_gold_use)
+	if sid > 0:
+		var gai_r = main.get("goblin_ai")
+		if gai_r != null and is_instance_valid(gai_r):
+			gai_r.wave_rank(sid, n, true)
 	if sid <= 0:
 		# Потолок орды: тот же род — на следующем шаге; RETRY_MAX отказов —
 		# волна идёт тем, что вышло
@@ -361,9 +366,22 @@ func _block_slots(c: Vector3, dir: Vector3, n: int, step: float, cols_max: int =
 # ═════════════════════════════════════════════════════════════════════════════
 func _build_route(ai: Node) -> void:
 	_route.clear()
+	# ── СВОЯ КАРТА (ТЗ 08.12.2026): маршрут — по клеткам карты от лагеря к
+	# базе игрока (CustomWorld.route: вода, скалы, броды учтены), без брода и
+	# прохода стены генератора. Нет дороги — пусто: волны идут прямо на цель
+	# осады своим A* (или стоят, если её не достать)
+	var cm = preload("res://scripts/map/CustomMap.gd")
+	if cm.on:
+		var cw = preload("res://scripts/map/CustomWorld.gd")
+		var tgt: Vector3 = main.PLAYER_BASE_ANCHOR
+		for p0 in cw.route(main, tgt):
+			_route.append(GameManager.land_target(p0))
+		_gate_from = 999
+		custom_route_pts = _route.size()
+		return
 	var fz: float = float(main.get("FORD_Z"))
 	var rx: float = float(main.call("river_x", fz))
-	var base: Vector3 = main.get("PLAYER_BASE_ANCHOR")
+	var base: Vector3 = main.PLAYER_BASE_ANCHOR
 	var home_side: int = int(main.call("river_side", base))
 	var ford_far := Vector3(rx - float(home_side) * 24.0, 0.0, fz)
 	var ford_near := Vector3(rx + float(home_side) * 24.0, 0.0, fz)
@@ -396,6 +414,8 @@ func _build_route(ai: Node) -> void:
 	dir = dir.normalized() if dir.length() > 0.1 else Vector3(-1.0, 0.0, 0.0)
 	_densify(hp + dir * _Spawn.ASSAULT_EVENT_STAGE_DIST)
 
+## Стендам: точек маршрута на своей карте (0 — дороги к базе игрока нет)
+var custom_route_pts: int = -1
 ## Индекс первой точки у прохода базы (с неё блок сужается)
 var _gate_from: int = 999
 
@@ -419,8 +439,8 @@ func _densify(start: Vector3) -> void:
 	_gate_from = gate_new
 
 func _central_lair(home_side: int) -> Vector3:
-	var a: Vector3 = main.get("PLAYER_BASE_ANCHOR")
-	var e: Vector3 = main.get("ENEMY_BASE_ANCHOR")
+	var a: Vector3 = main.PLAYER_BASE_ANCHOR
+	var e: Vector3 = main.ENEMY_BASE_ANCHOR
 	var mid: Vector3 = (a + e) * 0.5
 	var best := CENTRE_NONE
 	var bd := INF

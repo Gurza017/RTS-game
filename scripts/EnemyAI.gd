@@ -226,7 +226,57 @@ var mines_captured: int = 0
 ## при просадке FPS мир замедляется, и сроки этого узла вместе с ним
 var _gclk = preload("res://scripts/GameClockStep.gd").new()
 
+## ── ЧЬЯ ЭТО СТОРОНА (ТЗ 05.12.2026, лобби на 4 слота) ───────────────────
+## Один и тот же ИИ ведёт красного (FACTION_ENEMY, как было) и Компьютеры
+## слотов 3–4 (FACTION_SIDE3/4). Умолчания — красный: без лобби ни одно
+## число не меняется. set_side зовёт Main ДО setup
+var my_f: int = 1   # Constants.FACTION_ENEMY
+var my_ug: String = "enemy_units"
+var my_bg: String = "enemy_buildings"
+var _my_anchor: Vector3 = Vector3.INF
+
+func set_side(f: int, anchor: Vector3) -> void:
+	my_f = f
+	my_ug = Constants.unit_group(f)
+	my_bg = Constants.building_group(f)
+	_my_anchor = anchor
+	for c in [red, eco, tac, castles, hq]:
+		if c != null:
+			c.set("F", f)
+
+## Якорь своей базы: у красного — ENEMY_BASE_ANCHOR (как было)
+func my_anchor() -> Vector3:
+	if _my_anchor.x != INF:
+		return _my_anchor
+	return main.ENEMY_BASE_ANCHOR
+
+## Красный ли это (классическая сторона): у прочих нет своих рудника, пня,
+## подкреплений и охраны — эти ветки красного им не положены
+func is_red() -> bool:
+	return my_f == 1
+
+## ── КТО ВРАГ КРАСНОМУ (каркас лобби, ручка lobby_alliances) ───────────────
+## По умолчанию — игрок (как было). Красный в одной команде с игроком (кооп):
+## «враг» штаба — орда; сканы угроз, цели марша и база противника читают эти
+## три поля вместо имён игрока. Обновляет _foe_refresh раз в кадр ИИ
+var _foe_f: int = 0
+var _foe_ug: String = "player_units"
+var _foe_bg: String = "player_buildings"
+
+func _foe_refresh() -> void:
+	var f: int = Constants.FACTION_GOBLIN if GameManager.red_allied_with_player() else 0
+	# Лобби на 4 слота: враг — ближайшая по базе живая людская сторона другой
+	# команды; таких нет — орда. Красный без сторон слотов — как было
+	if not Constants.extra_sides.is_empty():
+		f = GameManager.ai_foe_of(my_f, my_anchor())
+	if f == _foe_f:
+		return
+	_foe_f = f
+	_foe_ug = Constants.unit_group(f)
+	_foe_bg = Constants.building_group(f)
+
 func _process(delta: float) -> void:
+	_foe_refresh()
 	# Часы подсистемы (perf_config.sys_meter, qa_bigstand): одна проверка bool
 	if not _OptEA.sys_meter:
 		_process_timed(delta)
@@ -256,6 +306,8 @@ func _process_timed(delta: float) -> void:
 		_apply_step(true)
 	# Недоразданные приказы прошлого такта — по порции за кадр (см. _drain_orders)
 	_drain_orders()
+	if _OptEA.red_hq_simple and hq.ai != null:
+		hq.drain()                # марши штаба — по отряду за кадр (red_hq_slice)
 	# Продолжение такта, начатого прошлым кадром (ai_think_split)
 	if _tk_stage == 1:
 		_tk_stage = 2
@@ -271,10 +323,9 @@ func _process_timed(delta: float) -> void:
 	if _think_timer < _AICfg.THINK_INTERVAL:
 		return
 	_think_timer = 0.0
-	if _OptEA.ai_think_split:
-		if _tick_a():
-			_tk_stage = 1
-		return
+	if _tick_a():
+		_tk_stage = 1
+	return
 	tick()
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -390,10 +441,15 @@ func _tick_c() -> void:
 	if _OptEA.red_hq_simple:
 		if hq.ai == null:
 			hq.ai = self
-		if _peace_over and clock >= scn.eco_until():
+		if _peace_over and clock >= _eco_until():
 			_train_army(castle)
 		if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
-		hq.tick(castle, not _peace_over)
+		# Перемирие партии длиннее мира красного (900 против 600 с): до его
+		# конца штаб только собирает войско — ни [A], ни соседей в бой, ни
+		# форпостов на чужое (ТЗ 02.12.2026, п. 4, ручка truce_red_calm)
+		var hq_peace: bool = not _peace_over \
+			or (_OptEA.truce_red_calm and _OptEA.truce_strict and GameManager.truce_active())
+		hq.tick(castle, hq_peace)
 		if _OptEA.sys_meter: _OptEA.sys_add("ai_hq", Time.get_ticks_usec() - _sys_t)
 		return
 	if not _peace_over:
@@ -403,7 +459,7 @@ func _tick_c() -> void:
 		return
 	if _OptEA.sys_meter: _sys_t = Time.get_ticks_usec()
 	# Сценарий «Защита»: первые eco_until — чистая экономика, армия не нанимается
-	if clock >= scn.eco_until():
+	if clock >= _eco_until():
 		_train_army(castle)
 	if _OptEA.sys_meter: _OptEA.sys_add("ai_train_army", Time.get_ticks_usec() - _sys_t)
 	# ── ПОДКРЕПЛЕНИЕ И ОТВЕТНЫЙ УДАР (ТЗ 19.09.2026-3, п. 2) ────────────────
@@ -482,8 +538,8 @@ func _scenario_boost() -> void:
 		return
 	for res in [Constants.RESOURCE_WOOD, Constants.RESOURCE_GOLD,
 			Constants.RESOURCE_STONE, Constants.RESOURCE_FOOD]:
-		var have: float = ResourceManager.get_amount(Constants.FACTION_ENEMY, int(res))
-		ResourceManager.set_amount(Constants.FACTION_ENEMY, int(res), have * (1.0 + k))
+		var have: float = ResourceManager.get_amount(my_f, int(res))
+		ResourceManager.set_amount(my_f, int(res), have * (1.0 + k))
 	last_action += "|сценарий %s: стартовый склад +%d%%" % [scn.title(), int(k * 100.0)]
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -506,7 +562,7 @@ var retaliation_refusals: int = 0
 var _lent_sids: Array = []
 var retaliation_lent: int = 0
 func _guard() -> Node:
-	if main == null:
+	if main == null or not is_red():
 		return null
 	var g = main.get("enemy_guard")
 	return g if g != null and is_instance_valid(g) and g.has_method("lend") else null
@@ -576,7 +632,7 @@ func _retaliation_refusal(target: Vector3) -> String:
 		return "полевых отрядов %d (+охраны в долг %d) < %d" % [field, lend_ok, _AICfg.RETALIATION_MIN_SQUADS]
 	for sid_l in _lend_pending_men():
 		men += int(sid_l)
-	var foes: int = GameManager.unit_grid.enemy_count(target, _AICfg.RETALIATION_SCAN_R, Constants.FACTION_ENEMY)
+	var foes: int = GameManager.unit_grid.enemy_count(target, _AICfg.RETALIATION_SCAN_R, my_f)
 	if float(men) < float(foes) * _AICfg.RETALIATION_ADVANTAGE:
 		return "в поле %d против %d у цели" % [men, foes]
 	return ""
@@ -589,7 +645,7 @@ func retaliation_active() -> bool:
 	return retaliation_until >= 0.0 and clock < retaliation_until
 
 func _update_retaliation() -> void:
-	var lost: int = GameManager.losses_of(Constants.FACTION_ENEMY)
+	var lost: int = GameManager.losses_of(my_f)
 	if retaliation_until >= 0.0 and clock >= retaliation_until:
 		retaliation_until = -1.0
 		_retal_mark = lost
@@ -606,7 +662,7 @@ func _update_retaliation() -> void:
 		return
 	if lost - _retal_mark < _AICfg.RETALIATION_LOSSES:
 		return
-	var src: Variant = GameManager.last_loss_from.get(Constants.FACTION_ENEMY)
+	var src: Variant = GameManager.last_loss_from.get(my_f)
 	var target: Vector3 = _player_base_pos()
 	if src != null and (src as Vector3) != Vector3.ZERO:
 		target = src
@@ -734,7 +790,7 @@ func _tick_reinforcement() -> void:
 	if reinforced or clock < _AICfg.REINFORCE_AT_SEC:
 		return
 	reinforced = true
-	if main != null and main.has_method("spawn_ai_reinforcements"):
+	if main != null and is_red() and main.has_method("spawn_ai_reinforcements"):
 		reinforced_squads = int(main.spawn_ai_reinforcements())
 		last_action += "|подкрепление: %d отрядов" % reinforced_squads
 
@@ -751,7 +807,7 @@ func _auto_veteran() -> void:
 		return
 	# squads_of_faction возвращает ЗАПИСИ отряда, а не идентификаторы —
 	# номер лежит в поле "id"
-	for s in GameManager.squads_of_faction(Constants.FACTION_ENEMY):
+	for s in GameManager.squads_of_faction(my_f):
 		var rec: Dictionary = s
 		var sid: int = int(rec.get("id", 0))
 		if sid <= 0:
@@ -830,7 +886,7 @@ func _regroup() -> void:
 	# (REGROUP_JOIN_R) с переводом в её отряд реестра; иначе — своя группа
 	var by_sid: Dictionary = {}
 	var loose: Array = []
-	for n in main.get_tree().get_nodes_in_group("enemy_units"):
+	for n in main.get_tree().get_nodes_in_group(my_ug):
 		if not is_instance_valid(n):
 			continue
 		var u := n as Unit
@@ -841,6 +897,9 @@ func _regroup() -> void:
 		# ОХРАНА КРЕПОСТИ — НЕ АРМИЯ (15.09.2026): её ведёт HomeGuard, а
 		# роль от этого цикла (пост, заслон, рейд) сорвала бы её с места
 		if GameManager.squad_is_home_guard(u.squad_id):
+			continue
+		# Свои стрелки крыши (roof_upgrade) — часть постройки, не армия
+		if GameManager.squad_is_roof(u.squad_id):
 			continue
 		if _OptEA.ai_regroup_whole and u.squad_id > 0:
 			var lst: Variant = by_sid.get(u.squad_id)
@@ -991,9 +1050,63 @@ func army_ready() -> bool:
 ## Место своей базы. Пишется каждый такт, пока замок жив, и переживает его
 var _home_pos: Vector3 = Vector3.ZERO
 
+## ── ИЗЛИШКИ — В БАШНИ (ТЗ 16.12.2026, добавка B) ───────────────────────────
+## Партия 15.12: союзник к 30-й минуте держал 64 тыс. дерева и 36 тыс. золота
+## — армия у потолка, кузница изучена, тратить не на что. Каждые
+## SURPLUS_TOWER_STEP меньшего из запасов (дерево, золото) сверх резерва
+## поднимают потолок башен на одну, до SURPLUS_TOWER_MAX; встают они кольцом
+## у крепости (_tower_spot). Только у союзника игрока: врагу-красному лишние
+## башни меняют баланс штурма
+## ── СОЮЗНИК НЕ СИДИТ 15 МИНУТ БЕЗ АРМИИ (ТЗ 16.12.2026, добавка B) ─────────
+## Партия 15.12: союзнику выпал сценарий «Защита» (eco_until 900 с — чистая
+## экономика), и до 12-й минуты у него не было ни одного отряда. Врагу это
+## характер, союзнику — «пассивен, не помогает»: у союзника игрока окно без
+## найма не длиннее ALLY_ECO_UNTIL_SEC
+const ALLY_ECO_UNTIL_SEC := 300.0
+func _eco_until() -> float:
+	var v: float = scn.eco_until()
+	if _OptEA.ally_eco_cap and v > ALLY_ECO_UNTIL_SEC and Constants.allied(my_f, Constants.FACTION_PLAYER):
+		return ALLY_ECO_UNTIL_SEC
+	return v
+
+const SURPLUS_TOWER_STEP := 4000.0
+const SURPLUS_TOWER_MAX := 6
+func _surplus_towers() -> int:
+	if not _OptEA.ai_surplus_towers or not Constants.allied(my_f, Constants.FACTION_PLAYER):
+		return 0
+	var lo: float = minf(ResourceManager.get_amount(my_f, Constants.RESOURCE_WOOD),
+		ResourceManager.get_amount(my_f, Constants.RESOURCE_GOLD))
+	return clampi(int(floor((lo - SURPLUS_TOWER_STEP) / SURPLUS_TOWER_STEP)), 0, SURPLUS_TOWER_MAX)
+
+## ── ИЗЛИШКИ В АРМИЮ (ТЗ 16.12.2026, второе письмо, п. 2; ручка ally_surplus_army) ──
+## Прогон коопа: союзник упирается в лимит отрядов к 15-й минуте (34 × сложность),
+## дальше покупать нечего — к 24-й на складе 38.8 тыс. дерева. Каждые
+## SURPLUS_ARMY_STEP меньшего из запасов дерева и золота поднимают лимит рода
+## войск на отряд (копья и стрелки — на шаг, мечи — через шаг), до SURPLUS_ARMY_MAX
+const SURPLUS_ARMY_STEP := 5000.0
+const SURPLUS_ARMY_MAX := 6
+func _surplus_squads(uid: String) -> int:
+	if not _OptEA.ally_surplus_army or not Constants.allied(my_f, Constants.FACTION_PLAYER):
+		return 0
+	if uid != "spearman" and uid != "archer" and uid != "warrior":
+		return 0
+	var lo: float = minf(ResourceManager.get_amount(my_f, Constants.RESOURCE_WOOD),
+		ResourceManager.get_amount(my_f, Constants.RESOURCE_GOLD))
+	var k: int = clampi(int(floor(lo / SURPLUS_ARMY_STEP)), 0, SURPLUS_ARMY_MAX)
+	return k / 2 if uid == "warrior" else k
+
 func _no_castle() -> void:
 	last_action += "|ЗАМОК ПОТЕРЯН"
 	var anchor: Vector3 = _home_pos if _home_pos != Vector3.ZERO else _rally_point()
+	# Старт без крепости (союзник игрока, ТЗ 16.12.2026, п. 2): базы ещё не
+	# было — якорь берётся со своей точки старта, закладывает вся бригада
+	var first_castle: bool = false
+	if _home_pos == Vector3.ZERO and not _main_castle_had and main != null \
+			and bool(main.get("ally_equal_start_used")):
+		var ba: Vector3 = main.base_anchor_of(my_f)
+		if ba.is_finite():
+			anchor = ba
+			first_castle = true
 	# ── 1. НОВАЯ КРЕПОСТЬ, ЕСЛИ ЕСТЬ НА ЧТО ────────────────────────────────
 	# Одна стройка за раз — общее правило ИИ. Площадка берётся чуть в стороне от
 	# руин: на самих руинах стоит коллайдер обломков
@@ -1024,20 +1137,21 @@ func _no_castle() -> void:
 		# центр), значит ресурсов на крепость не будет никогда, и ИИ «выключен»
 		# до конца партии. Строит её всё равно рабочий — это не мгновенный
 		# возврат, а шанс. Тот же приём, что REBUILD_BARRACKS_FREE
-		var no_depot: bool = GameManager.get_nearest_dropoff(Constants.FACTION_ENEMY, anchor) == null
+		var no_depot: bool = GameManager.get_nearest_dropoff(my_f, anchor) == null
 		var free_ok: bool = _AICfg.AI_REBUILD_CASTLE_FREE and no_depot \
-			and not ResourceManager.can_afford(Constants.FACTION_ENEMY, cost)
-		if free_ok or ResourceManager.can_afford(Constants.FACTION_ENEMY, cost):
+			and not ResourceManager.can_afford(my_f, cost)
+		if free_ok or ResourceManager.can_afford(my_f, cost):
 			var spot: Vector3 = rebuild_spot
 			# Строить некому — беженцы (см. spawn_config.AI_REBUILD_REFUGEE_WAVES)
 			if free_ok and _living_workers() == 0 					and refugee_waves < _AICfg.AI_REBUILD_REFUGEE_WAVES 					and main.has_method("_spawn_squad_block"):
 				refugee_waves += 1
 				for i in range(_AICfg.AI_REBUILD_CREW):
 					var off := Vector3(float(i % 3) - 1.0, 0.0, float(i / 3)) * 1.2
-					main.call("_spawn_squad_block", "worker", Constants.FACTION_ENEMY,
+					main.call("_spawn_squad_block", "worker", my_f,
 						spot + Vector3(0, 0, 6.0) + off, Vector3.FORWARD, Vector3.RIGHT, 1, 1, 1.0)
 				last_action += "|беженцы к новой крепости (%d)" % _AICfg.AI_REBUILD_CREW
-			if _start_site("castle", spot, free_ok, _AICfg.AI_REBUILD_CREW):
+			if _start_site("castle", spot, free_ok,
+					_AICfg.start_workers() if first_castle else _AICfg.AI_REBUILD_CREW):
 				rebuild_sites += 1
 				_castle_site_ms = Unit.game_ms()
 				last_action += "|закладывается новая крепость%s" % (" (бесплатно: склада нет)" if free_ok else "")
@@ -1093,7 +1207,7 @@ func _safe_castle_spot(anchor: Vector3) -> Vector3:
 	if not _OptEA.castle_rebuild_safe:
 		return legacy
 	var foes: Array = []
-	for fac in [Constants.FACTION_PLAYER, Constants.FACTION_GOBLIN]:
+	for fac in Constants.other_factions(my_f):
 		for n in main.get_tree().get_nodes_in_group(Constants.unit_group(fac)):
 			if n == null or not is_instance_valid(n) or n is Worker:
 				continue
@@ -1124,7 +1238,7 @@ var refugee_waves: int = 0
 
 func _living_workers() -> int:
 	var n := 0
-	for w in main.get_tree().get_nodes_in_group("enemy_units"):
+	for w in main.get_tree().get_nodes_in_group(my_ug):
 		if is_instance_valid(w) and w is Worker and not (w as Worker).is_dead():
 			n += 1
 	return n
@@ -1133,7 +1247,7 @@ func _living_workers() -> int:
 ## Именно любого: крепость строит рабочий, а держит поле боец, и «фракция ещё
 ## жива» означает наличие хоть кого-то из них
 func _has_living_units() -> bool:
-	for n in main.get_tree().get_nodes_in_group("enemy_units"):
+	for n in main.get_tree().get_nodes_in_group(my_ug):
 		if is_instance_valid(n) and n is Unit and not (n as Unit).is_dead():
 			return true
 	return false
@@ -1142,13 +1256,15 @@ func _has_living_units() -> bool:
 # ЭКОНОМИКА
 # ─────────────────────────────────────────────────────────────────────────────
 const ECO_ASSIGN_USEC := 2000
+const IDLE_MIN_PER_TICK := 3
+var idle_assigned: int = 0
 ## Сколько раз рабочего отозвали от жилы у чужой крепости — стендам
 var res_keepout_recalls: int = 0
 var eco_assign_deferred: int = 0
 
 func _economy(castle: Castle) -> void:
 	var workers: Array = []
-	for n in main.get_tree().get_nodes_in_group("enemy_units"):
+	for n in main.get_tree().get_nodes_in_group(my_ug):
 		if is_instance_valid(n) and n is Worker and not (n as Worker).is_dead():
 			workers.append(n)
 	# простаивающий рабочий сразу идёт на ресурс.
@@ -1158,18 +1274,53 @@ func _economy(castle: Castle) -> void:
 	# ECO_ASSIGN_USEC — следующим тактом (рабочий постоит ещё 2 с)
 	var eco_deadline: int = Time.get_ticks_usec() + ECO_ASSIGN_USEC
 	# Уже идущие к жиле у чужой крепости — переназначаются (ТЗ 28.11.2026, п. 10)
-	var keep_pts: Array = main.res_keepout_points(Constants.FACTION_ENEMY) if main.has_method("res_keepout_points") else []
+	var keep_pts: Array = main.res_keepout_points(my_f) if main.has_method("res_keepout_points") else []
+	# ── РАЗБРОС ПО ДЕЛЯНКАМ (ТЗ 09.12.2026, п. 7, ручка ai_worker_spread) ──────
+	# Скриншоты 7-8: десятки рабочих у одних и тех же деревьев — каждый
+	# освободившийся брал ближайший к складу ствол. Теперь у узла потолок
+	# рабочих, лишние уходят на соседний свободный; камень не пустует
+	_crowd_build(workers)
+	# ── БЕЗДЕЛЬНИКИ — ПЕРВЫМИ И С ГАРАНТИЕЙ (ТЗ 16.12.2026, п. 8) ───────────
+	# Автосейв партии 15.12: 51 рабочий союзника из 105 стоял без дела (у
+	# рудника, у вышки на броде, у ворот). Бюджет такта (2 мс) целиком съедал
+	# «разброс по делянкам» выше по коду, и до простаивающих очередь не
+	# доходила НИКОГДА. Теперь сначала они, и не меньше IDLE_MIN_PER_TICK за
+	# такт даже сверх бюджета; разброс — на остаток
+	var idle_done: int = 0
+	if _OptEA.ai_idle_first:
+		for w0 in workers:
+			var wi := w0 as Worker
+			if wi.state != Unit.State.IDLE or wi.garrisoned or (eco.on() and _RedEco.is_farmer(wi)):
+				continue
+			if wi.build_target != null and is_instance_valid(wi.build_target):
+				continue
+			if idle_done >= IDLE_MIN_PER_TICK and Time.get_ticks_usec() >= eco_deadline:
+				eco_assign_deferred += 1
+				break
+			_assign_worker(wi)
+			idle_done += 1
+			idle_assigned += 1
+	var moved: int = 0
+	for w in workers:
+		var wk := w as Worker
+		if _OptEA.ai_worker_spread and moved < SPREAD_MOVES_PER_TICK and wk.gather_target != null 				and is_instance_valid(wk.gather_target) and wk.state != Unit.State.IDLE 				and int(_crowd.get(wk.gather_target, 0)) > _node_cap(wk.gather_target):
+			if Time.get_ticks_usec() >= eco_deadline:
+				break
+			_crowd[wk.gather_target] = int(_crowd[wk.gather_target]) - 1
+			moved += 1
+			worker_spread_moves += 1
+			_assign_worker(wk, wk.gather_target)
 	for w in workers:
 		var wk := w as Worker
 		if not keep_pts.is_empty() and wk.gather_target != null and is_instance_valid(wk.gather_target) and main.res_unsafe(keep_pts, (wk.gather_target as Node3D).global_position):
-			if _OptEA.ai_think_split and Time.get_ticks_usec() >= eco_deadline:
+			if Time.get_ticks_usec() >= eco_deadline:
 				eco_assign_deferred += 1
 				break
 			res_keepout_recalls += 1
 			_assign_worker(wk)
 			continue
 		if wk.state == Unit.State.IDLE and not (eco.on() and _RedEco.is_farmer(wk)):
-			if _OptEA.ai_think_split and Time.get_ticks_usec() >= eco_deadline:
+			if Time.get_ticks_usec() >= eco_deadline:
 				eco_assign_deferred += 1
 				break
 			_assign_worker(wk)
@@ -1183,6 +1334,7 @@ func _economy(castle: Castle) -> void:
 	# стоял вечно (73 %, 1 %) и держал лимит площадок; ремонта замка у ИИ не
 	# было вовсе. Теперь каждый такт экономики: брошенной площадке — ближайший
 	# свободный рабочий, битому замку (врага рядом нет) — один-два на ремонт
+	_drop_unreachable_sites()
 	if _OptEA.red_recovery:
 		_staff_orphan_sites(workers)
 		_repair_castle(castle, workers)
@@ -1214,7 +1366,7 @@ func _economy(castle: Castle) -> void:
 	# секунде, и армия не нанималась до конца партии
 	if workers.size() + queued >= _AICfg.AI_WORKER_FLOOR and not (eco.on() and eco.feeds_workers()):
 		var wcost: float = float(_UCfg.TRAINING.get("castle", {}).get("worker", {}).get("cost_food", 50.0))
-		if ResourceManager.get_amount(Constants.FACTION_ENEMY, Constants.RESOURCE_FOOD) - wcost < _AICfg.AI_FOOD_RESERVE:
+		if ResourceManager.get_amount(my_f, Constants.RESOURCE_FOOD) - wcost < _AICfg.AI_FOOD_RESERVE:
 			return
 	if castle.train_worker():
 		last_action += "|найм рабочего"
@@ -1227,9 +1379,20 @@ func _economy(castle: Castle) -> void:
 		return
 	# Еды на рабочего нет и не будет (рынка нет, добытчиков 1-2) — «беженец» раз
 	# в RED_REFUGEE_SEC, пока бригада меньше трёх (ручка red_recovery)
-	if _OptEA.red_recovery and workers.size() + queued < 3 			and Unit.game_sec - _refugee_t >= RED_REFUGEE_SEC:
+	# ── ПОД ДАВЛЕНИЕМ БРИГАДА ВОССТАНАВЛИВАЕТСЯ ДО РАБОЧЕГО МИНИМУМА (ТЗ 17.12.2026,
+	# ручка red_eco_survive) ── сейв партии 17.12 (56-я минута): у красного 13.5 тыс.
+	# золота, 2.7 тыс. дерева, 60 камня и 38 еды при трёх рабочих — рабочий стоит
+	# 50 еды, дома (еда) снесены и стоят по 100 камня, камень добывать некому;
+	# «беженец» приходил, только пока бригада меньше ТРЁХ. Теперь — пока она
+	# меньше AI_WORKER_REBUILD_MIN, раз в SURVIVE_REFUGEE_SEC
+	var ref_floor: int = 3
+	var ref_gap: float = RED_REFUGEE_SEC
+	if _OptEA.red_eco_survive:
+		ref_floor = mini(_AICfg.AI_WORKER_REBUILD_MIN, wlimit)
+		ref_gap = SURVIVE_REFUGEE_SEC
+	if _OptEA.red_recovery and workers.size() + queued < ref_floor 			and Unit.game_sec - _refugee_t >= ref_gap:
 		var wc: float = float(_UCfg.TRAINING.get("castle", {}).get("worker", {}).get("cost_food", 50.0))
-		if ResourceManager.get_amount(Constants.FACTION_ENEMY, Constants.RESOURCE_FOOD) < wc:
+		if ResourceManager.get_amount(my_f, Constants.RESOURCE_FOOD) < wc:
 			_refugee_t = Unit.game_sec
 			castle.queue_unit("worker", {}, 8.0)
 			recovery_refugees += 1
@@ -1237,7 +1400,31 @@ func _economy(castle: Castle) -> void:
 
 ## ── ВОССТАНОВЛЕНИЕ ПОСЛЕ РАЗГРОМА (ручка red_recovery) ──────────────────────
 const RED_REFUGEE_SEC := 60.0
+## Темп «беженцев» под ручкой red_eco_survive, с
+const SURVIVE_REFUGEE_SEC := 20.0
+## Сколько раз экономика поставлена вперёд армейских построек (стендам)
+var survive_steps: int = 0
 var _refugee_t: float = -1e9
+
+## ── ЭКОНОМИКА ВПЕРЁД АРМЕЙСКОЙ ЦЕПОЧКИ (ТЗ 17.12.2026, ручка red_eco_survive) ──
+## Цепочка стройки строгая: нет кузницы и на неё не хватает — дальше не идёт
+## ничего (ни дома, ни загоны, ни рынок, ни склады), а еда красного — это дома.
+## Пока бригада ниже пола или еды нет на рабочего — сначала дом (до четырёх),
+## затем шаг хозяйства; не вышло (цена) — цепочка идёт как прежде
+func _survive_step(castle: Castle, crew: int, houses_q: int) -> bool:
+	var food: float = ResourceManager.get_amount(my_f, Constants.RESOURCE_FOOD)
+	var wcost: float = float(_UCfg.TRAINING.get("castle", {}).get("worker", {}).get("cost_food", 50.0))
+	if _living_workers() >= _AICfg.AI_WORKER_FLOOR and food >= wcost:
+		return false
+	if houses_q < mini(4, _AICfg.AI_HOUSES) \
+			and _start_site("house", _house_spot(castle, houses_q), false, mini(crew, 2)):
+		survive_steps += 1
+		last_action += "|дом вперёд цепочки (еды %d)" % int(food)
+		return true
+	if eco.on() and eco.build_step(castle, mini(crew, 2)):
+		survive_steps += 1
+		return true
+	return false
 var recovery_refugees: int = 0
 var recovery_staffed: int = 0
 var recovery_repairs: int = 0
@@ -1266,9 +1453,9 @@ func _staff_orphan_sites(workers: Array) -> void:
 	for s in main.get_tree().get_nodes_in_group("construction_sites"):
 		if not is_instance_valid(s) or not (s is Building):
 			continue
-		if (s as Building).faction != Constants.FACTION_ENEMY or s.get("_done") == true:
+		if (s as Building).faction != my_f or s.get("_done") == true:
 			continue
-		if (s as Building).is_dead():
+		if (s as Building).is_dead() or (s as Node).has_meta("unreachable_giveups"):
 			continue
 		# Идущих тоже считаем (builder_count — только дошедшие)
 		if _crew_of(s as Node3D, workers) > 0:
@@ -1283,7 +1470,7 @@ func _staff_orphan_sites(workers: Array) -> void:
 func _repair_castle(castle: Castle, workers: Array) -> void:
 	if castle.is_dead() or not castle.needs_repair() or castle.current_health > castle.max_health * 0.97:
 		return
-	if GameManager.unit_grid != null 			and GameManager.unit_grid.enemy_at(castle.position, 25.0, Constants.FACTION_ENEMY) != null:
+	if GameManager.unit_grid != null 			and GameManager.unit_grid.enemy_at(castle.position, 25.0, my_f) != null:
 		return
 	var want: int = 1 if workers.size() < 6 else 2
 	if _crew_of(castle, workers) >= want:
@@ -1294,7 +1481,68 @@ func _repair_castle(castle: Castle, workers: Array) -> void:
 		recovery_repairs += 1
 		last_action += "|ремонт замка"
 
-func _assign_worker(w: Worker) -> void:
+## Потолок рабочих на одно дерево / кусок руды; сколько переставлять за такт;
+## минимум рабочих на камне, когда бригада велика (5–10 по заказу владельца)
+const SPREAD_TREE_CAP := 3
+const SPREAD_ORE_CAP := 5
+const SPREAD_MOVES_PER_TICK := 4
+const SPREAD_SEARCH_R := 70.0
+const STONE_MIN_WORKERS := 6
+const STONE_MIN_FROM := 18
+var worker_spread_moves: int = 0
+var worker_spread_picks: int = 0
+var stone_forced: int = 0
+## Узел → сколько моих рабочих на нём; тип ресурса → сколько рабочих
+var _crowd: Dictionary = {}
+var _crowd_type: Dictionary = {}
+var _crowd_total: int = 0
+
+func _crowd_build(workers: Array) -> void:
+	_crowd.clear()
+	_crowd_type.clear()
+	_crowd_total = workers.size()
+	for w in workers:
+		var g = (w as Worker).gather_target
+		if g == null or not is_instance_valid(g):
+			continue
+		_crowd[g] = int(_crowd.get(g, 0)) + 1
+		var rt: int = int((g as ResourceNode).resource_type)
+		_crowd_type[rt] = int(_crowd_type.get(rt, 0)) + 1
+
+func _node_cap(n: Node) -> int:
+	var rn := n as ResourceNode
+	if rn == null:
+		return 99
+	return SPREAD_TREE_CAP if rn.resource_type == Constants.RESOURCE_WOOD else SPREAD_ORE_CAP
+
+## Ближайший к from узел типа rt, где рабочих меньше потолка (avoid — запретные
+## зоны, skip — узел, с которого уводим). null — свободного рядом нет
+func _open_resource(from: Vector3, rt: int, avoid: Array, skip: Node) -> ResourceNode:
+	var best: ResourceNode = null
+	var bd: float = SPREAD_SEARCH_R * SPREAD_SEARCH_R
+	for n in main.get_tree().get_nodes_in_group("resource_nodes"):
+		if not is_instance_valid(n) or n == skip:
+			continue
+		var rn := n as ResourceNode
+		if rn == null or rn.resource_type != rt or rn.remaining <= 0.0:
+			continue
+		var d: float = from.distance_squared_to(rn.global_position)
+		if d >= bd:
+			continue
+		if int(_crowd.get(rn, 0)) >= _node_cap(rn):
+			continue
+		if not avoid.is_empty() and main.res_unsafe(avoid, rn.global_position):
+			continue
+		bd = d
+		best = rn
+	return best
+
+func _gather_spread(w: Worker, t: ResourceNode) -> void:
+	_crowd[t] = int(_crowd.get(t, 0)) + 1
+	_crowd_type[t.resource_type] = int(_crowd_type.get(t.resource_type, 0)) + 1
+	w.command_gather(t)
+
+func _assign_worker(w: Worker, skip: Node = null) -> void:
 	var order := [Constants.RESOURCE_WOOD, Constants.RESOURCE_GOLD,
 				  Constants.RESOURCE_WOOD, Constants.RESOURCE_STONE]
 	var start: int = w.get_instance_id() % order.size()
@@ -1306,21 +1554,42 @@ func _assign_worker(w: Worker) -> void:
 	var best_r: int = -1
 	var best_v: float = INF
 	for pair in [[Constants.RESOURCE_WOOD, 1.0], [Constants.RESOURCE_GOLD, 0.6], [Constants.RESOURCE_STONE, 0.3]]:
-		var v: float = ResourceManager.get_amount(Constants.FACTION_ENEMY, int(pair[0])) / float(pair[1])
+		var v: float = ResourceManager.get_amount(my_f, int(pair[0])) / float(pair[1])
 		if v < best_v:
 			best_v = v
 			best_r = int(pair[0])
 	# Жилы у чужой крепости не раздаются (ТЗ 28.11.2026, п. 10)
-	var avoid: Array = main.res_keepout_points(Constants.FACTION_ENEMY) if main.has_method("res_keepout_points") else []
+	var avoid: Array = main.res_keepout_points(my_f) if main.has_method("res_keepout_points") else []
+	# Делянка — ближайшая к СКЛАДУ, у которого стоит рабочий, а не к самому
+	# рабочему (ТЗ 02.12.2026, п. 3): иначе освободившийся у дальней жилы
+	# брал соседнюю, ещё дальше от сдачи, и ходил через полкарты
+	var from: Vector3 = w.global_position
+	if _OptEA.ai_store_first:
+		var dpw = GameManager.get_nearest_dropoff(my_f, w.global_position)
+		if dpw != null and is_instance_valid(dpw):
+			from = (dpw as Node3D).global_position
+	# Камень не пустует: большой бригаде — не меньше STONE_MIN_WORKERS на камне
+	if _OptEA.ai_worker_spread and _crowd_total >= STONE_MIN_FROM 			and int(_crowd_type.get(Constants.RESOURCE_STONE, 0)) < STONE_MIN_WORKERS 			and best_r != Constants.RESOURCE_STONE:
+		var ts: ResourceNode = _open_resource(from, Constants.RESOURCE_STONE, avoid, skip)
+		if ts != null:
+			stone_forced += 1
+			_gather_spread(w, ts)
+			return
+	if _OptEA.ai_worker_spread and best_r >= 0:
+		var to: ResourceNode = _open_resource(from, best_r, avoid, skip)
+		if to != null:
+			worker_spread_picks += 1
+			_gather_spread(w, to)
+			return
 	if best_r >= 0:
-		var t0: ResourceNode = main.find_nearest_resource(w.global_position, best_r, avoid)
+		var t0: ResourceNode = main.find_nearest_resource(from, best_r, avoid)
 		if t0 != null:
 			w.command_gather(t0)
 			return
 	for i in range(order.size()):
 		var res_type: int = order[(start + i) % order.size()]
 		# Тип указан явно: main объявлен как Node3D, поэтому := тут ничего не выводит
-		var target: ResourceNode = main.find_nearest_resource(w.global_position, res_type, avoid)
+		var target: ResourceNode = main.find_nearest_resource(from, res_type, avoid)
 		if target != null:
 			w.command_gather(target)
 			return
@@ -1348,7 +1617,7 @@ func _site_in_progress(build_id: String = "") -> bool:
 	for s in main.get_tree().get_nodes_in_group("construction_sites"):
 		if not is_instance_valid(s):
 			continue
-		if (s as Building).faction != Constants.FACTION_ENEMY:
+		if (s as Building).faction != my_f:
 			continue
 		if build_id.is_empty() or String(s.target_id) == build_id:
 			return true
@@ -1358,16 +1627,35 @@ func _site_in_progress(build_id: String = "") -> bool:
 ## free_build = true — ресурсы уже не списываются (аварийное восстановление)
 func _start_site(build_id: String, at: Vector3, free_build: bool = false,
 		crew_n: int = BUILD_CREW) -> bool:
+	# ── ФУНДАМЕНТ ТОЛЬКО ТАМ, КУДА ДОЙДУТ СВОИ РАБОЧИЕ (ТЗ 10.12.2026, п. 3) ──
+	# Скриншот владельца: недострой 1 % на каменном плато своей карты, рабочие
+	# красного стоят у подножия без дела (abandon_unreachable_build бросал
+	# стройку, а _staff_orphan_sites тут же слал на неё следующего). Игроку
+	# такую точку запрещает Main.build_ground_ok с 09.12 — теперь и ИИ: плохая
+	# точка сдвигается на ближайшую годную в кольцах до 24 м, нет такой — отказ
+	if not at.is_finite():
+		return false
+	if main != null and main.has_method("build_ground_ok"):
+		var bsize: Vector3 = _UCfg.building_size(build_id)
+		if not bool(main.call("build_ground_ok", at.x, at.z, bsize, my_f)):
+			var fixed: Vector3 = _ground_ok_near(build_id, at, bsize)
+			if not fixed.is_finite():
+				sites_ground_refused += 1
+				return false
+			sites_ground_moved += 1
+			at = fixed
 	if not free_build:
 		# ПРОГРЕССИЯ ЦЕН ДЕЙСТВУЕТ И НА ИИ (ТЗ 23.09.2026). Правило партии, а
 		# не интерфейса: оставь ИИ базовую цену — и «нельзя спамить бараками»
 		# означало бы «нельзя ИГРОКУ», то есть одностороннее ограничение
-		if not ResourceManager.spend(Constants.FACTION_ENEMY,
-				GameManager.build_cost_for(Constants.FACTION_ENEMY, build_id)):
+		if not ResourceManager.spend(my_f,
+				GameManager.build_cost_for(my_f, build_id)):
 			return false
 	var cfg: Dictionary = _UCfg.building_cfg(build_id)
 	var site: Building = _CSite.new()
-	site.faction     = Constants.FACTION_ENEMY
+	if not free_build:
+		site.set_meta("ai_paid", GameManager.build_cost_for(my_f, build_id).duplicate())
+	site.faction     = my_f
 	site.target_id   = build_id
 	site.target_name = String(cfg.get("name", build_id))
 	site.build_time  = _UCfg.building_stat(build_id, "build_time", 12.0)
@@ -1379,7 +1667,7 @@ func _start_site(build_id: String, at: Vector3, free_build: bool = false,
 	# площадка иначе забирала артель у первой (те же «ближайшие»), и бараки
 	# оставались с двумя строителями
 	var crew: Array = []
-	for n in main.get_tree().get_nodes_in_group("enemy_units"):
+	for n in main.get_tree().get_nodes_in_group(my_ug):
 		if is_instance_valid(n) and n is Worker and not (n as Worker).is_dead():
 			crew.append(n)
 	crew.sort_custom(func(a, b):
@@ -1428,11 +1716,66 @@ func _start_site(build_id: String, at: Vector3, free_build: bool = false,
 		mine += 1
 	return true
 
+## Счётчики стендам: площадка сдвинута с недостижимого/мокрого места; отказ
+var sites_ground_moved: int = 0
+var sites_ground_refused: int = 0
+var sites_unreachable_dropped: int = 0
+
+## Ближайшая к at годная точка (грунт, достижимость, без наложения на
+## постройки) в кольцах 4…24 м; Vector3.INF — нет
+func _ground_ok_near(build_id: String, at: Vector3, bsize: Vector3) -> Vector3:
+	var step: float = maxf(4.0, maxf(bsize.x, bsize.z) * 0.6)
+	var r: float = step
+	while r <= 24.0:
+		var nd: int = maxi(8, int(TAU * r / step))
+		for a in range(nd):
+			var ang: float = TAU * float(a) / float(nd)
+			var p := Vector3(at.x + cos(ang) * r, 0.0, at.z + sin(ang) * r)
+			var c2: Vector2 = GameManager.clamp_to_map(p.x, p.z)
+			if absf(c2.x - p.x) > 0.01 or absf(c2.y - p.z) > 0.01:
+				continue
+			if not bool(main.call("build_ground_ok", p.x, p.z, bsize, my_f)):
+				continue
+			if main.has_method("build_spot_free") \
+					and not bool(main.call("build_spot_free", p.x, p.z, build_id, bsize)):
+				continue
+			return p
+		r += step
+	return Vector3.INF
+
+## Площадка, которую рабочие бросили как недостижимую (Worker.
+## abandon_unreachable_build ставит метку), сносится с возвратом цены: иначе
+## _staff_orphan_sites слал на неё следующего рабочего, и бригада стояла у
+## подножия плато без дела (ТЗ 10.12.2026, п. 3)
+func _drop_unreachable_sites() -> void:
+	for s in main.get_tree().get_nodes_in_group("construction_sites"):
+		if not is_instance_valid(s) or not (s is Building):
+			continue
+		var b := s as Building
+		if b.faction != my_f or b.is_dead() or not b.has_meta("unreachable_giveups"):
+			continue
+		if int(b.get_meta("unreachable_giveups", 0)) < 1:
+			continue
+		# Возврат — ровно то, что было списано при закладке (метка ai_paid)
+		var tid: String = String(s.get("target_id"))
+		var c: Variant = b.get_meta("ai_paid", null)
+		if c is Dictionary:
+			for k in (c as Dictionary):
+				ResourceManager.add_resource(my_f, int(k), float((c as Dictionary)[k]))
+		sites_unreachable_dropped += 1
+		last_action += "|снос недостижимой стройки %s" % tid
+		for n in main.get_tree().get_nodes_in_group(my_ug):
+			if is_instance_valid(n) and n is Worker and (n as Worker).build_target == s:
+				(n as Worker).on_construction_finished()
+		# Снос штатным путём здания (_die): фундамент снимает препятствие с
+		# сетки навигации, слушатели died узнают о потере площадки
+		b._die()
+
 ## Сколько стройплощадок ИИ сейчас (все, или только этого здания)
 func _sites_count(build_id: String = "") -> int:
 	var n := 0
 	for s in main.get_tree().get_nodes_in_group("construction_sites"):
-		if not is_instance_valid(s) or (s as Building).faction != Constants.FACTION_ENEMY:
+		if not is_instance_valid(s) or (s as Building).faction != my_f:
 			continue
 		if build_id.is_empty() or String(s.target_id) == build_id:
 			n += 1
@@ -1447,7 +1790,7 @@ const HOME_TOWER_RADIUS := 30.0
 ## Сколько ПОГРАНИЧНЫХ башен уже стоит или строится у ИИ (домашние не в счёт)
 func _towers_count(castle: Castle = null) -> int:
 	var n := 0
-	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
+	for b in main.get_tree().get_nodes_in_group(my_bg):
 		if not is_instance_valid(b):
 			continue
 		var bld := b as Building
@@ -1471,7 +1814,7 @@ func _towers_count(castle: Castle = null) -> int:
 ## Дома и площадки под дома у стороны ИИ
 func _houses_count() -> int:
 	var n := 0
-	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
+	for b in main.get_tree().get_nodes_in_group(my_bg):
 		if not is_instance_valid(b):
 			continue
 		var bld := b as Building
@@ -1510,7 +1853,7 @@ const TOWER_EXIT_INSET := 6.0     # м внутрь базы от середин
 const TOWER_EXIT_FLANK := 4.0     # м за кромку прохода вдоль стены
 func _tower_slots(castle: Castle) -> Array:
 	var slots: Array = []
-	var exits: Array = main.ai_base_exits() if main.has_method("ai_base_exits") else []
+	var exits: Array = main.ai_base_exits() if is_red() and main.has_method("ai_base_exits") else []
 	for ex in exits:
 		var e: Dictionary = ex
 		var p: Vector3 = e["p"]
@@ -1553,7 +1896,7 @@ const SCN_TOWER_ARC := 75.0
 
 func _tower_spot(castle: Castle, _idx: int) -> Vector3:
 	var busy: Array = []
-	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
+	for b in main.get_tree().get_nodes_in_group(my_bg):
 		if not is_instance_valid(b):
 			continue
 		var bld := b as Building
@@ -1561,7 +1904,7 @@ func _tower_spot(castle: Castle, _idx: int) -> Vector3:
 				or (bld.get("target_id") != null and String(bld.get("target_id")) == "tower")):
 			busy.append(bld.global_position)
 	for s in main.get_tree().get_nodes_in_group("construction_sites"):
-		if is_instance_valid(s) and (s as Building).faction == Constants.FACTION_ENEMY \
+		if is_instance_valid(s) and (s as Building).faction == my_f \
 				and String(s.target_id) == "tower":
 			busy.append((s as Node3D).global_position)
 	var slots: Array = _tower_slots(castle)
@@ -1593,13 +1936,17 @@ func _tower_axis_spot(castle: Castle, idx: int) -> Vector3:
 	var p: Vector3 = castle.global_position + axis * dist + side
 	return GameManager.land_target(p)
 
+## Как часто проверять место под склад (поиск — обход рабочих и колец)
+const STORE_TRY_SEC := 6.0
+var _next_store_try: float = 0.0
+
 func _construction(castle: Castle) -> void:
 	var barracks: Building = null
 	var smithy: Smithy = null
 	var archery: Building = null
 	var stable: Building = null
 	var workshop: Building = null
-	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
+	for b in main.get_tree().get_nodes_in_group(my_bg):
 		if not is_instance_valid(b):
 			continue
 		if b is Barracks:
@@ -1638,10 +1985,23 @@ func _construction(castle: Castle) -> void:
 		for k3 in lost:
 			lost_sites += _sites_count(String(k3))
 		sites_max = _AICfg.AI_REBUILD_SITES + (_sites_count() - lost_sites)
+	# ── СКЛАД У РЕСУРСОВ — ПЕРВЫМ И СВЕРХ ОЧЕРЕДИ (ТЗ 02.12.2026, п. 3, ручка
+	# ai_store_first) ── склад стоял в очереди после бараков, кузницы,
+	# стрелковой, конюшни, мастерской, загонов и рынка, по одной стройке за
+	# раз: полпартии рабочие возили дерево к замку через полкарты и вокруг
+	# леса. Теперь своя площадка (не больше одной стройки склада), как только
+	# у дальних делянок собралась кучка добытчиков
+	if _OptEA.ai_store_first and eco.on() and _sites_count("storehouse") == 0 \
+			and clock >= _next_store_try:
+		_next_store_try = clock + STORE_TRY_SEC
+		if eco.store_step(crew):
+			return
 	if _sites_count() >= sites_max:
 		return
 	# Разгром: бригада ниже пола — сначала экономика (склад у ресурсов, загоны,
 	# рынок обменять золото на еду), армейские постройки потом (red_recovery)
+	if _OptEA.red_eco_survive and _survive_step(castle, crew, houses + _sites_count("house")):
+		return
 	if _OptEA.red_recovery and _living_workers() < _AICfg.AI_WORKER_FLOOR 			and eco.on() and eco.build_step(castle, mini(crew, 2)):
 		return
 
@@ -1721,7 +2081,7 @@ func _construction(castle: Castle) -> void:
 			and castles.build_step(castle, houses, towers + _sites_count("tower")):
 		return
 	if houses_q < _AICfg.AI_HOUSES and ("house" in lost or houses < 4 or towers >= scn.towers() \
-			or ResourceManager.get_amount(Constants.FACTION_ENEMY, Constants.RESOURCE_FOOD) < _AICfg.AI_FOOD_RESERVE):
+			or ResourceManager.get_amount(my_f, Constants.RESOURCE_FOOD) < _AICfg.AI_FOOD_RESERVE):
 		if _start_site("house", _house_spot(castle, houses_q), false, crew):
 			if "house" in lost:
 				rebuild_sites += 1
@@ -1732,7 +2092,7 @@ func _construction(castle: Castle) -> void:
 	# разнесённых вбок. Стройка одна за раз (см. выше), поэтому башни идут по
 	# одной, а между ними — исследования кузницы по обычному кругу
 	# Сценарий добавляет вышки (towers_add) — лишние встают кольцом у крепости
-	if _AICfg.AI_BUILD_TOWERS and towers + _sites_count("tower") < scn.towers():
+	if _AICfg.AI_BUILD_TOWERS and towers + _sites_count("tower") < scn.towers() + _surplus_towers():
 		var spot4: Vector3 = _tower_spot(castle, towers + _sites_count("tower"))
 		if spot4.x != INF and _start_site("tower", spot4, false, crew):
 			if "tower" in lost:
@@ -1747,7 +2107,7 @@ func _construction(castle: Castle) -> void:
 	for slot in _UCfg.UPGRADE_SLOTS:
 		var d: Dictionary = slot
 		var uid: String = String(d.get("id", ""))
-		if GameManager.can_research(Constants.FACTION_ENEMY, uid):
+		if GameManager.can_research(my_f, uid):
 			if smithy.research(uid):
 				last_action += "|исследование %s" % uid
 				return
@@ -1769,7 +2129,7 @@ func _construction(castle: Castle) -> void:
 func _buy_squad_abilities() -> void:
 	if not _AICfg.AI_BUY_SQUAD_ABILITIES:
 		return
-	for sq in GameManager.squads_of_faction(Constants.FACTION_ENEMY):
+	for sq in GameManager.squads_of_faction(my_f):
 		var d: Dictionary = sq
 		var sid: int = int(d.get("id", 0))
 		var uid: String = String(d.get("type", ""))
@@ -1779,12 +2139,12 @@ func _buy_squad_abilities() -> void:
 		if node.is_empty():
 			continue
 		var nid: String = String(node.get("id", ""))
-		if not GameManager.is_researched(Constants.FACTION_ENEMY, nid):
+		if not GameManager.is_researched(my_f, nid):
 			continue
 		if not GameManager.squad_has_ability(sid, nid):
 			# Резерв: прокачанный режим у трёх отрядов хуже, чем пополнение
 			var gold: float = ResourceManager.get_amount(
-				Constants.FACTION_ENEMY, Constants.RESOURCE_GOLD)
+				my_f, Constants.RESOURCE_GOLD)
 			var cost: float = _FCfg.squad_unlock_cost(node)
 			if gold - cost <= _AICfg.AI_ABILITY_GOLD_RESERVE:
 				continue
@@ -1813,7 +2173,7 @@ func _buy_squad_abilities() -> void:
 func _army_wood_ok() -> bool:
 	if not _peace_over:
 		return true
-	return ResourceManager.get_amount(Constants.FACTION_ENEMY, Constants.RESOURCE_WOOD) \
+	return ResourceManager.get_amount(my_f, Constants.RESOURCE_WOOD) \
 		> _AICfg.AI_RESEARCH_WOOD_RESERVE
 
 func _research_forge(smithy: Smithy) -> void:
@@ -1821,7 +2181,7 @@ func _research_forge(smithy: Smithy) -> void:
 		return
 	# Резерв на найм: прокачанная армия из трёх человек проигрывает
 	# необученной из тридцати
-	if ResourceManager.get_amount(Constants.FACTION_ENEMY, Constants.RESOURCE_GOLD) \
+	if ResourceManager.get_amount(my_f, Constants.RESOURCE_GOLD) \
 			<= _AICfg.AI_RESEARCH_GOLD_RESERVE:
 		return
 	if not _army_wood_ok():
@@ -1843,7 +2203,7 @@ func _research_forge(smithy: Smithy) -> void:
 				continue
 			# can_research сам проверит и предпосылки, и «весь ряд» у колонки D,
 			# и то, что узел не куплен и не в очереди
-			if not GameManager.can_research(Constants.FACTION_ENEMY, nid):
+			if not GameManager.can_research(my_f, nid):
 				continue
 			var score := 0.0
 			# У экономических веток (рабочий) считается только экономика: HP и
@@ -1895,7 +2255,7 @@ func _train_army(castle: Castle) -> void:
 	var archery: Building = null
 	var stable: Building = null
 	var workshop: Building = null
-	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
+	for b in main.get_tree().get_nodes_in_group(my_bg):
 		if not is_instance_valid(b):
 			continue
 		if b is Barracks:
@@ -1944,6 +2304,7 @@ func _most_needed(types: Array, bld: Building) -> String:
 		var limit: int = _Diff.ai_squad_limit(uid)
 		if limit <= 0:
 			continue
+		limit += _surplus_squads(uid)
 		var have: int = squad_count(uid) + _queued_count(bld, uid)
 		var gap: int = limit - have
 		if gap > best_gap:
@@ -2044,7 +2405,7 @@ func _command_squads(castle: Castle) -> void:
 	var wave_c := _field_centroid(field)
 	if attacking and _AICfg.AI_FACE_PLAYER_ARMY and wave_c != Vector3.ZERO:
 		var seen = GameManager.army.nearest_of_side(wave_c.x, wave_c.z,
-			Constants.FACTION_PLAYER, _AICfg.ARMY_AIM_RADIUS)
+			_foe_f, _AICfg.ARMY_AIM_RADIUS)
 		if seen != null:
 			target_pos = (seen as Node3D).global_position
 			last_action += "|строй фронтом к армии игрока"
@@ -2825,7 +3186,7 @@ func _sid_of(sq: Dictionary) -> int:
 ## Рудники не в нашей собственности (ничьи, игрока, орды)
 func _foreign_mines() -> Array:
 	var out: Array = []
-	for grp in ["neutral_buildings", "player_buildings", "goblin_buildings"]:
+	for grp in ["neutral_buildings"] + Constants.enemy_building_groups(my_f):
 		for b in main.get_tree().get_nodes_in_group(grp):
 			if b == null or not is_instance_valid(b):
 				continue
@@ -2835,7 +3196,7 @@ func _foreign_mines() -> Array:
 
 func _own_mines() -> Array:
 	var out: Array = []
-	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
+	for b in main.get_tree().get_nodes_in_group(my_bg):
 		if b != null and is_instance_valid(b) and b is Mine and not (b as Building).target_gone():
 			out.append(b)
 	return out
@@ -2871,7 +3232,7 @@ func _mine_goal() -> Node3D:
 ## Чей он сейчас — неважно: чужой берётся, свой держится резервом
 func lower_mine() -> Node3D:
 	var spot: Vector3 = _home_pos
-	if main != null and main.has_method("ai_mine_spot"):
+	if main != null and is_red() and main.has_method("ai_mine_spot"):
 		spot = main.ai_mine_spot()
 	var best: Node3D = null
 	var bd := INF
@@ -2902,7 +3263,7 @@ func _assign_mine_squad(rest: Array) -> Array:
 		var mine_raw: Variant = pick.get("mine_node")
 		if mine_raw != null and is_instance_valid(mine_raw) and not (mine_raw as Building).target_gone():
 			goal = mine_raw as Node3D
-			var ours: bool = (goal as Building).faction == Constants.FACTION_ENEMY
+			var ours: bool = (goal as Building).faction == my_f
 			if ours and bool(pick.get("mine_pending", false)):
 				pick["mine_pending"] = false
 				mines_captured += 1
@@ -2923,7 +3284,7 @@ func _assign_mine_squad(rest: Array) -> Array:
 			if pick.is_empty():
 				pick = rest[0]
 		pick["mine_node"] = goal
-		pick["mine_pending"] = (goal as Building).faction != Constants.FACTION_ENEMY
+		pick["mine_pending"] = (goal as Building).faction != my_f
 	mine_sid = _sid_of(pick)
 	_set_role(pick, ROLE_MINE, GameManager.land_target(goal.global_position))
 	var out: Array = []
@@ -2939,7 +3300,7 @@ func _assign_mine_squad(rest: Array) -> Array:
 func _raid_prey(base: Vector3) -> Node3D:
 	var best: Node3D = null
 	var bd: float = _AICfg.RAID_HUNT_RADIUS * _AICfg.RAID_HUNT_RADIUS
-	for n in main.get_tree().get_nodes_in_group("player_units"):
+	for n in main.get_tree().get_nodes_in_group(_foe_ug):
 		if n == null or not is_instance_valid(n):
 			continue
 		var u := n as Unit
@@ -2951,7 +3312,7 @@ func _raid_prey(base: Vector3) -> Node3D:
 			best = u
 	if best != null:
 		return best
-	for b in main.get_tree().get_nodes_in_group("player_buildings"):
+	for b in main.get_tree().get_nodes_in_group(_foe_bg):
 		if b == null or not is_instance_valid(b):
 			continue
 		var bld := b as Building
@@ -2972,7 +3333,7 @@ func _player_combat_at(p: Vector3, r: float) -> int:
 		if m == null or not is_instance_valid(m):
 			continue
 		var u := m as Unit
-		if u == null or u.is_dead() or u is Worker or int(u.faction) != Constants.FACTION_PLAYER:
+		if u == null or u.is_dead() or u is Worker or int(u.faction) != _foe_f:
 			continue
 		n += 1
 	return n
@@ -3119,21 +3480,6 @@ func _patrol_point(center: Vector3, idx: int, total: int, course: Vector3) -> Ve
 var _patrol_phase: int   = 0
 var _patrol_timer: float = 0.0
 
-## Есть ли противник в зоне ответственности рубежа
-func _intruder_near(center: Vector3) -> bool:
-	var r: float = _AICfg.DEFENSE_ENGAGE_RADIUS
-	if _OptEA.ai_pu_snapshot:
-		_pu_snap()
-		for i in _pu_near(center.x, center.z, r):
-			if Vector3(_pu_x[i], _pu_y[i], _pu_z[i]).distance_to(center) <= r:
-				return true
-		return false
-	for u in main.get_tree().get_nodes_in_group("player_units"):
-		if not is_instance_valid(u) or (u as Unit).is_dead():
-			continue
-		if (u as Node3D).global_position.distance_to(center) <= r:
-			return true
-	return false
 
 ## Позиция гарнизонного отряда: кольцо вокруг замка.
 ## Кольцо делится по ФАКТИЧЕСКОМУ числу отрядов, стоящих дома (guard_count),
@@ -3213,7 +3559,7 @@ func _red_hq_tick(sqs: Array, wave_c: Vector3, course: Vector3) -> void:
 			var ws: Variant = GameManager.main.get("world_seed") if GameManager.main != null else null
 			_rhq_rng.seed = (int(ws) if ws != null else 1) ^ 0x5244
 	if now - float(_rhq["snap_t"]) >= RHQ_SNAP_SEC:
-		_rhq["foes"] = _HQ.snapshot_foes(wave_c, RHQ_SCAN_R, [Constants.FACTION_PLAYER])
+		_rhq["foes"] = _HQ.snapshot_foes(wave_c, RHQ_SCAN_R, [_foe_f])
 		_rhq["snap_t"] = now
 	var foes: Array = _rhq["foes"]
 	if foes.is_empty():
@@ -3250,7 +3596,7 @@ func _red_hq_tick(sqs: Array, wave_c: Vector3, course: Vector3) -> void:
 			fc += (f2["c"] as Vector3)
 		fc /= float(foes.size())
 		var blds: Array = []
-		for b in get_tree().get_nodes_in_group(Constants.building_group(Constants.FACTION_PLAYER)):
+		for b in get_tree().get_nodes_in_group(Constants.building_group(_foe_f)):
 			if b == null or not is_instance_valid(b) or not (b is Building) or (b as Building).is_dead():
 				continue
 			if String((b as Building).building_id) != "tower":
@@ -3304,7 +3650,7 @@ const GATE_ROW := 6.0         # следующий отряд того же ро
 
 func _gate_exits() -> Array:
 	var m = GameManager.main
-	if m == null or not m.has_method("ai_base_exits"):
+	if m == null or not is_red() or not m.has_method("ai_base_exits"):
 		return []
 	var ex: Array = m.call("ai_base_exits")
 	if ex.is_empty():
@@ -3344,48 +3690,47 @@ func _assign_home_posts(castle: Castle, home: Array) -> void:
 	# сдвигались, и ВЕСЬ гарнизон менялся постами, перебегая на 30+ м (зонд
 	# 30-й минуты: 14 переездов за 3 мин, 0 возвратов). Теперь посты рода
 	# считаются набором, и каждый отряд берёт ближайший к своей прежней точке
-	if _OptEA.ai_sticky_posts:
-		var by_uid: Dictionary = {}
-		for s in home:
-			var u0: String = String((s as Dictionary)["type"])
-			if not by_uid.has(u0):
-				by_uid[u0] = []
-			(by_uid[u0] as Array).append(s)
-		for u1 in by_uid:
-			var group: Array = by_uid[u1]
-			var n: int = group.size()
-			var posts: Array = []
-			var faces: Array = []
-			var exits: Array = _gate_exits() if _OptEA.red_gate_posts else []
-			for k in range(n):
-				var pp: Vector3 = Vector3.INF
-				var ff: Vector3 = face
-				if not exits.is_empty() and (u1 == "spearman" or u1 == "archer"):
-					var gp: Array = _gate_post(u1, k, exits)
-					pp = gp[0]
-					ff = gp[1]
-				if pp.x == INF and (u1 == "spearman" or u1 == "archer"):
-					pp = red.perimeter_post(castle, u1, k, n)
-				if pp.x == INF:
-					pp = _screen_post(castle, u1, k, n)
-				posts.append(pp)
-				faces.append(ff)
-			var pairs: Array = []
-			for a in range(n):
-				var t0: Vector3 = (group[a] as Dictionary)["target"]
-				for b in range(n):
-					var pb: Vector3 = posts[b]
-					pairs.append([Vector2(t0.x - pb.x, t0.z - pb.z).length_squared(), a, b])
-			pairs.sort_custom(func(x, y): return float(x[0]) < float(y[0]))
-			var sq_done: Dictionary = {}
-			var post_done: Dictionary = {}
-			for e in pairs:
-				if sq_done.has(e[1]) or post_done.has(e[2]):
-					continue
-				sq_done[e[1]] = true
-				post_done[e[2]] = true
-				_set_role(group[int(e[1])] as Dictionary, ROLE_GUARD, posts[int(e[2])], faces[int(e[2])])
-		return
+	var by_uid: Dictionary = {}
+	for s in home:
+		var u0: String = String((s as Dictionary)["type"])
+		if not by_uid.has(u0):
+			by_uid[u0] = []
+		(by_uid[u0] as Array).append(s)
+	for u1 in by_uid:
+		var group: Array = by_uid[u1]
+		var n: int = group.size()
+		var posts: Array = []
+		var faces: Array = []
+		var exits: Array = _gate_exits() if _OptEA.red_gate_posts else []
+		for k in range(n):
+			var pp: Vector3 = Vector3.INF
+			var ff: Vector3 = face
+			if not exits.is_empty() and (u1 == "spearman" or u1 == "archer"):
+				var gp: Array = _gate_post(u1, k, exits)
+				pp = gp[0]
+				ff = gp[1]
+			if pp.x == INF and (u1 == "spearman" or u1 == "archer"):
+				pp = red.perimeter_post(castle, u1, k, n)
+			if pp.x == INF:
+				pp = _screen_post(castle, u1, k, n)
+			posts.append(pp)
+			faces.append(ff)
+		var pairs: Array = []
+		for a in range(n):
+			var t0: Vector3 = (group[a] as Dictionary)["target"]
+			for b in range(n):
+				var pb: Vector3 = posts[b]
+				pairs.append([Vector2(t0.x - pb.x, t0.z - pb.z).length_squared(), a, b])
+		pairs.sort_custom(func(x, y): return float(x[0]) < float(y[0]))
+		var sq_done: Dictionary = {}
+		var post_done: Dictionary = {}
+		for e in pairs:
+			if sq_done.has(e[1]) or post_done.has(e[2]):
+				continue
+			sq_done[e[1]] = true
+			post_done[e[2]] = true
+			_set_role(group[int(e[1])] as Dictionary, ROLE_GUARD, posts[int(e[2])], faces[int(e[2])])
+	return
 	var idx: Dictionary = {}
 	for s in home:
 		var sq: Dictionary = s
@@ -3940,7 +4285,7 @@ func _retreat_turn(sq: Dictionary) -> bool:
 		if foe == null:
 			var p: Vector3 = u.global_position
 			var f = GameManager.army.nearest_of_side(p.x, p.z,
-				Constants.FACTION_PLAYER, RETREAT_TURN_REACH)
+				_foe_f, RETREAT_TURN_REACH)
 			if f != null and is_instance_valid(f):
 				foe = f as Unit
 	if hurt < RETREAT_TURN_HURT or foe == null or alive.is_empty():
@@ -4175,7 +4520,7 @@ func _nearest_player_unit(from: Vector3, radius: float, ranged: bool) -> Node3D:
 				best_d = sd
 				best = _pu_nodes[i]
 		return best
-	for n in main.get_tree().get_nodes_in_group("player_units"):
+	for n in main.get_tree().get_nodes_in_group(_foe_ug):
 		if not is_instance_valid(n):
 			continue
 		var p: Vector3 = (n as Node3D).global_position
@@ -4490,23 +4835,22 @@ func _apply_one(sq: Dictionary) -> void:
 	# ── И НЕ В ЛЕСУ ВСЕМ СТРОЕМ (ТЗ 03.11.2026, пятое письмо) ────────────
 	# Шеренги, легшие в лесной язык у прохода к базе игрока, давали цикл
 	# «вызволение → сдача → переиздание» (см. GameManager.squad_fit_open)
-	if _OptEA.ai_fit_forest:
-		var _tf: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
-		var crs_fit: Vector3 = course if course_frozen else _order_course(members, center)
-		# Кэш на отряд (ТЗ 04.11.2026, FPS): вписывание — до 31 проверки
-		# полосы строя, а центр стоящего отряда от такта к такту тот же —
-		# 8-9 мс на кадр планировщика (зонд qa_campaign/Long, sys_meter)
-		var fit_key: Vector4 = Vector4(snappedf(center.x, 0.5), snappedf(center.z, 0.5),
-			snappedf(atan2(crs_fit.x, crs_fit.z), 0.1), float(cols * 1000 + rows_est))
-		var fk_v: Variant = sq.get("_fit_key")
-		if _OptEA.ai_fit_cache and fk_v != null and (fk_v as Vector4) == fit_key:
-			center = sq["_fit_out"]
-		else:
-			center = GameManager.squad_fit_open(center, crs_fit,
-				float(cols) * sp * 0.5, float(rows_est) * sp)
-			sq["_fit_key"] = fit_key
-			sq["_fit_out"] = center
-		if _OptEA.sys_meter: _OptEA.sys_add("ai_fit", Time.get_ticks_usec() - _tf)
+	var _tf: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
+	var crs_fit: Vector3 = course if course_frozen else _order_course(members, center)
+	# Кэш на отряд (ТЗ 04.11.2026, FPS): вписывание — до 31 проверки
+	# полосы строя, а центр стоящего отряда от такта к такту тот же —
+	# 8-9 мс на кадр планировщика (зонд qa_campaign/Long, sys_meter)
+	var fit_key: Vector4 = Vector4(snappedf(center.x, 0.5), snappedf(center.z, 0.5),
+		snappedf(atan2(crs_fit.x, crs_fit.z), 0.1), float(cols * 1000 + rows_est))
+	var fk_v: Variant = sq.get("_fit_key")
+	if fk_v != null and (fk_v as Vector4) == fit_key:
+		center = sq["_fit_out"]
+	else:
+		center = GameManager.squad_fit_open(center, crs_fit,
+			float(cols) * sp * 0.5, float(rows_est) * sp)
+		sq["_fit_key"] = fit_key
+		sq["_fit_out"] = center
+	if _OptEA.sys_meter: _OptEA.sys_add("ai_fit", Time.get_ticks_usec() - _tf)
 	var recon_run: bool = role == ROLE_RAID and bool(sq.get("recon", false)) and not regroup
 	if recon_run:
 		threat = null            # разведчик не ввязывается в бой
@@ -4553,7 +4897,7 @@ func _apply_one(sq: Dictionary) -> void:
 	# стабильной раскладке (_slot_order) — и он же собирает разброс кирпичом
 	# (qa_red_tactics B3: «середина у точки» пропускала рассыпанный отряд)
 	var _tp: int = Time.get_ticks_usec() if _OptEA.sys_meter else 0
-	if _OptEA.ai_settled_hold and not need_issue and threat == null and not holds \
+	if not need_issue and threat == null and not holds \
 			and not recon_run and _squad_settled(members, center, cols, holds, sp):
 		if _OptEA.sys_meter: _OptEA.sys_add("ai_posts", Time.get_ticks_usec() - _tp)
 		return
@@ -4817,8 +5161,7 @@ func _issue_plan(plan: Dictionary, deadline: int = 0) -> bool:
 	if plan.has("_m"):
 		members = plan["_m"]
 	else:
-		if _OptEA.ai_slot_stable:
-			members = _slot_order(members, center, course, cols)
+		members = _slot_order(members, center, course, cols)
 		plan["_m"] = members
 	for i in range(start, members.size()):
 		if deadline > 0 and i > start and (i - start) % 4 == 0 \
@@ -5027,8 +5370,7 @@ func _posts_intact(members: Array, center: Vector3, course: Vector3,
 	var live := 0
 	var drift := 0
 	var lim: float = POST_DRIFT * POST_DRIFT
-	if _OptEA.ai_slot_stable:
-		members = _slot_order(members, center, course, cols)
+	members = _slot_order(members, center, course, cols)
 	for i in range(members.size()):
 		if not is_instance_valid(members[i]):
 			continue
@@ -5047,7 +5389,7 @@ func _posts_intact(members: Array, center: Vector3, course: Vector3,
 		var slot: Vector3 = center + right * off_x - course * off_z
 		var dx: float = u.global_position.x - slot.x
 		var dz: float = u.global_position.z - slot.z
-		if dx * dx + dz * dz > lim and _OptEA.ai_fit_forest:
+		if dx * dx + dz * dz > lim:
 			# Съехал по сырой разметке — сверка по той же проекции из леса,
 			# что у раздачи (_slot_at); проба только у «съехавших»
 			slot = GameManager.slot_open(slot)
@@ -5254,8 +5596,7 @@ func _slot_at(center: Vector3, course: Vector3, off_x: float, off_z: float) -> V
 		p = center + right * off_x - course * off_z
 	# Место в лесу — на ближайшую сушу (ТЗ 03.11.2026): одна функция и для
 	# раздачи, и для проверки «строй цел» — иначе они судили бы о разном
-	if _OptEA.ai_fit_forest:
-		p = GameManager.slot_open(p)
+	p = GameManager.slot_open(p)
 	return p
 
 func _order_course(members: Array, center: Vector3) -> Vector3:
@@ -5321,7 +5662,7 @@ func _enemy_front_normal(center: Vector3, from: Vector3) -> Vector3:
 			if n >= FRONT_SCAN_MAX:
 				break
 	else:
-		for u in main.get_tree().get_nodes_in_group("player_units"):
+		for u in main.get_tree().get_nodes_in_group(_foe_ug):
 			if u == null or not is_instance_valid(u):
 				continue
 			var pu := u as Unit
@@ -5373,7 +5714,7 @@ func _enemy_front_normal(center: Vector3, from: Vector3) -> Vector3:
 # ─────────────────────────────────────────────────────────────────────────────
 func _find_castle() -> Castle:
 	if not _OptEA.ai_multi_castle:
-		for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
+		for b in main.get_tree().get_nodes_in_group(my_bg):
 			if is_instance_valid(b) and b is Castle and (b as Castle).is_stronghold():
 				return b as Castle
 		return null
@@ -5386,10 +5727,10 @@ func _find_castle() -> Castle:
 	var raw: Variant = _main_castle_ref
 	if raw != null and is_instance_valid(raw) and not (raw as Castle).is_dead():
 		return raw as Castle
-	var anchor: Vector3 = _home_pos if _home_pos != Vector3.ZERO else main.ENEMY_BASE_ANCHOR
+	var anchor: Vector3 = _home_pos if _home_pos != Vector3.ZERO else my_anchor()
 	var best: Castle = null
 	var bd := INF
-	for b in main.get_tree().get_nodes_in_group("enemy_buildings"):
+	for b in main.get_tree().get_nodes_in_group(my_bg):
 		if not is_instance_valid(b) or not (b is Castle):
 			continue
 		var c := b as Castle
@@ -5407,7 +5748,7 @@ func _find_castle() -> Castle:
 	if moved:
 		main_castle_moves += 1
 		last_action += "|главная крепость — ближайшая живая"
-		var g: Variant = main.get("enemy_guard")
+		var g: Variant = main.get("enemy_guard") if is_red() else null
 		if g != null and is_instance_valid(g) and (g as Object).has_method("rebase"):
 			g.rebase(best)
 	return best
@@ -5428,13 +5769,13 @@ func _rally_point() -> Vector3:
 
 func _player_base_pos() -> Vector3:
 	# Крепость, а не башня: та тоже Castle ради гарнизона, но базы не задаёт
-	for b in main.get_tree().get_nodes_in_group("player_buildings"):
+	for b in main.get_tree().get_nodes_in_group(_foe_bg):
 		if is_instance_valid(b) and b is Castle and (b as Castle).is_stronghold():
 			return (b as Node3D).global_position
-	for b in main.get_tree().get_nodes_in_group("player_buildings"):
+	for b in main.get_tree().get_nodes_in_group(_foe_bg):
 		if is_instance_valid(b):
 			return (b as Node3D).global_position
-	for u in main.get_tree().get_nodes_in_group("player_units"):
+	for u in main.get_tree().get_nodes_in_group(_foe_ug):
 		if is_instance_valid(u):
 			return (u as Node3D).global_position
 	return Vector3.ZERO
@@ -5457,7 +5798,7 @@ func _player_combat_near(pos: Vector3) -> int:
 			if (_pu_flags[i] & PU_WORKER) == 0 and Vector3(_pu_x[i], _pu_y[i], _pu_z[i]).distance_to(pos) <= r:
 				n += 1
 		return n
-	for u in main.get_tree().get_nodes_in_group("player_units"):
+	for u in main.get_tree().get_nodes_in_group(_foe_ug):
 		if not is_instance_valid(u) or u is Worker:
 			continue
 		if (u as Unit).is_dead():
@@ -5578,7 +5919,7 @@ func _prio_prey(uid: String, anchor: Vector3, cur: Node3D) -> Node3D:
 func _pu_snap() -> void:
 	var tree := main.get_tree()
 	var f: int = Engine.get_process_frames()
-	var cnt: int = tree.get_node_count_in_group("player_units")
+	var cnt: int = tree.get_node_count_in_group(_foe_ug)
 	if f == _pu_frame and cnt == _pu_count:
 		return
 	_pu_frame = f
@@ -5591,7 +5932,7 @@ func _pu_snap() -> void:
 	_pu_cls.clear()
 	_pu_cells.clear()
 	var rr: float = _AICfg.RANGED_ATTACK_RANGE
-	for n in tree.get_nodes_in_group("player_units"):
+	for n in tree.get_nodes_in_group(_foe_ug):
 		if n == null or not is_instance_valid(n):
 			continue
 		var u := n as Unit
@@ -5649,7 +5990,7 @@ func _refresh_target_cache() -> void:
 	_pb_z.clear()
 	if main == null:
 		return
-	for b in main.get_tree().get_nodes_in_group("player_buildings"):
+	for b in main.get_tree().get_nodes_in_group(_foe_bg):
 		if not is_instance_valid(b):
 			continue
 		if b.has_method("is_dead") and b.is_dead():
@@ -5663,7 +6004,7 @@ func _nearest_player_target(from: Vector3, radius: float) -> Node3D:
 	var best: Node3D = null
 	var best_d: float = radius
 	var u = GameManager.army.nearest_of_side(from.x, from.z,
-		Constants.FACTION_PLAYER, radius)
+		_foe_f, radius)
 	if u != null:
 		best = u as Node3D
 		best_d = from.distance_to(best.global_position)

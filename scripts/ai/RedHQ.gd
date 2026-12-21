@@ -45,6 +45,99 @@ const FIST_FINAL := 6
 const FIST_FINAL_WAIT_SEC := 180.0
 const FIST_FRONT := 4
 const FIST_DEPTH := 11.0
+## ── КУЛАК СОЮЗНИКА ИГРОКА (ТЗ 16.12.2026, второе письмо, п. 2; ручка ally_fist) ──
+## Прогон коопа: 13 отправок по 4 отряда за 24 мин при 50 отрядах армии, каждый
+## отряд идёт своим темпом — конница и мечи приходят первыми и гибнут порознь
+## («отход, живых 1/30»). У союзника пачка крупнее (ALLY_BATCH, на финал
+## ALLY_FINAL, фронт ALLY_FRONT), а пачка на марше держит ОБЩИЙ темп: отряд,
+## ушедший по курсу дальше медианы пачки на FIST_LEAD_M, идёт на FIST_SLOW,
+## пока хвост не подтянется (в бою и у цели темп снят)
+const ALLY_BATCH := 6
+const ALLY_FINAL := 10
+const ALLY_FRONT := 5
+const FIST_LEAD_M := 14.0
+const FIST_SLOW := 0.55
+const FIST_PACE_TTL_MS := 4000
+var fist_paced: int = 0
+var _lid: int = 0
+
+## ── ПОТРЁПАННЫЙ ОТРЯД — В КРЕПОСТЬ (ручка ally_pull_weak) ──────────────────
+## Лог партии 15.12: 46 отходов союзника с «живых 1/30 … 9/60» — отряд дрался
+## до паники и приходил лечиться горсткой. Теперь отряд штаба, у которого
+## осталось ≤ PULL_SHARE состава (вне боя) или ≤ PULL_SHARE_FIGHT (и в бою),
+## уходит в свою крепость кнопкой «в замок»; повтор — не чаще PULL_CD_SEC
+const PULL_SHARE := 0.45
+const PULL_SHARE_FIGHT := 0.30
+const PULL_CD_SEC := 30.0
+var pulled: int = 0
+var _pull_t: Dictionary = {}
+
+func _pull_weak(live: Dictionary, healing: Dictionary) -> void:
+	for sid in live:
+		if healing.has(sid) or not state.has(sid):
+			continue
+		if int((state[sid] as Dictionary)["st"]) == ST_MUSTER:
+			continue
+		if ai.clock - float(_pull_t.get(sid, -1.0e9)) < PULL_CD_SEC:
+			continue
+		var full: int = GameManager.squad_full_size(int(sid))
+		if full < 6:
+			continue
+		var alive: int = 0
+		for m in ((live[sid] as Dictionary)["members"] as Array):
+			if m != null and is_instance_valid(m) and not (m as Unit).is_dead():
+				alive += 1
+		if alive <= 0:
+			continue
+		var share: float = float(alive) / float(full)
+		var lim: float = PULL_SHARE_FIGHT if GameManager.squad_in_combat(int(sid)) else PULL_SHARE
+		if share > lim or GameManager.squad_panicked(int(sid)):
+			continue
+		_pull_t[sid] = ai.clock
+		if GameManager.squad_to_castle(int(sid)):
+			pulled += 1
+
+func _ally() -> bool:
+	return _Opt.ally_fist and Constants.alliances_on and Constants.allied(F, Constants.FACTION_PLAYER)
+
+## Общий темп пачек на марше: раз в такт штаба, без сканов
+func _fist_pace(sc) -> void:
+	var groups: Dictionary = {}
+	for sid in state:
+		var e: Dictionary = state[sid]
+		if int(e["st"]) != ST_MARCH or not e.has("lid"):
+			continue
+		var c: Vector2 = GameManager.squad_centre_xz(int(sid))
+		if c == Vector2.INF:
+			continue
+		var to: Vector3 = e["to"]
+		var c0: Vector3 = e["c0"]
+		var pr: float = (c.x - c0.x) * to.x + (c.y - c0.z) * to.z
+		var g: Variant = groups.get(int(e["lid"]))
+		if g == null:
+			g = []
+			groups[int(e["lid"])] = g
+		(g as Array).append([pr, int(sid)])
+	var until: int = Unit.game_ms() + FIST_PACE_TTL_MS
+	for lid in groups:
+		var arr: Array = groups[lid]
+		if arr.size() < 2:
+			continue
+		arr.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		var med: float = float(arr[(arr.size() - 1) / 2][0])
+		for it in arr:
+			var sid2: int = int(it[1])
+			var slow: bool = float(it[0]) > med + FIST_LEAD_M and not GameManager.squad_in_combat(sid2)
+			var sq: Variant = GameManager.squads.get(sid2)
+			if sq == null:
+				continue
+			var want: float = FIST_SLOW if slow else 1.0
+			for m in ((sq as Dictionary)["members"] as Array):
+				if m != null and is_instance_valid(m) and ((m as Unit).fist_pace != want or slow):
+					(m as Unit).fist_pace = want
+					(m as Unit)._fist_pace_until_ms = until
+			if slow:
+				fist_paced += 1
 ## ── ПЕРЕДОВЫЕ ВЫШКИ (ручка red_outposts) ── У взятой точки (брод, рудник):
 ## до OUTPOST_TOWERS вышек, у брода следом барак; стройка артелью
 ## OUTPOST_CREW, проверка раз в OUTPOST_CD_SEC, не больше одной площадки штаба
@@ -72,6 +165,8 @@ const ADOPT_R := 60.0
 var adopted: int = 0
 var _log_t: float = -1.0e9
 
+## Сторона ИИ (EnemyAI.set_side); красный по умолчанию
+var F: int = 1
 var ai = null            # EnemyAI
 ## sid реестра → {"st", "obj", "t", "slot"}
 var state: Dictionary = {}
@@ -114,9 +209,10 @@ func _build_objs() -> void:
 	if ai.main.has_method("ford_point"):
 		_objs.append({"kind": "ford", "pos": ai.main.ford_point(), "node": null})
 	var mines: Array = []
-	for grp in ["neutral_buildings", "player_buildings", "enemy_buildings"]:
+	for grp in ["neutral_buildings", "player_buildings", Constants.building_group(F)]:
 		for b in ai.main.get_tree().get_nodes_in_group(grp):
-			if b != null and is_instance_valid(b) and b is Mine and not (b as Building).target_gone():
+			if b != null and is_instance_valid(b) and b is Mine and not (b as Building).target_gone() \
+					and not (grp == "player_buildings" and GameManager.red_allied_with_player()):
 				mines.append(b)
 	var home: Vector3 = ai._home_pos
 	mines.sort_custom(func(a, b): return home.distance_squared_to((a as Node3D).global_position) \
@@ -157,7 +253,7 @@ func _final(i: int) -> bool:
 	return k == "player" or k == "goblin"
 
 func _foe_near(p: Vector3) -> bool:
-	return GameManager.unit_grid.enemy_at(p, OBJ_R, Constants.FACTION_ENEMY) != null
+	return GameManager.unit_grid.enemy_at(p, OBJ_R, F) != null
 
 func _holders(i: int) -> Array:
 	var out: Array = []
@@ -225,6 +321,8 @@ func tick(castle: Castle, peace: bool) -> void:
 			continue
 		var st: int = int((e as Dictionary)["st"])
 		if st == ST_MARCH:
+			if queued(sid):
+				continue               # марш ещё в очереди раздачи (red_hq_slice)
 			if sc == null or not bool(sc.is_attack_moving(sid)):
 				_to_hold(sid, live[sid], e)
 		elif st == ST_MUSTER:
@@ -254,10 +352,16 @@ func tick(castle: Castle, peace: bool) -> void:
 		print("[ШТАБ КРАСНОГО] t=%d сбор %d, марш %d, держат %d; цель %s; приказов %d, отправок %d, дошли %d, принято с поля %d; форпостов %d, отказы %s" % [
 			int(ai.clock), nm, nmar, nh, String((_objs[g] as Dictionary)["kind"]) if g >= 0 else "-",
 			orders_given, launches, arrivals, adopted, outposts_started, str(outpost_skip)])
-	if sc != null and _Opt.red_hq_assist:
+	# Под перемирием соседей в бой не зовём (truce_red_calm): удар по игроку
+	# начинает только задетый отряд — его ответ разрешён в Unit
+	if sc != null and _Opt.red_hq_assist and not (peace and _Opt.truce_red_calm and GameManager.truce_active()):
 		_assist(live, healing, sc)
 	if _Opt.red_outposts and not peace:
 		_outposts(castle)
+	if sc != null and _ally():
+		_fist_pace(sc)
+	if _Opt.ally_pull_weak and Constants.alliances_on and Constants.allied(F, Constants.FACTION_PLAYER):
+		_pull_weak(live, healing)
 	if peace or sc == null:
 		return
 	# 3) пачка: куда и кем
@@ -275,6 +379,9 @@ func tick(castle: Castle, peace: bool) -> void:
 	if _Opt.red_fist:
 		need = FIST_FINAL if _final(goal) else FIST_BATCH
 		min_go = 2
+		if _ally():
+			need = ALLY_FINAL if _final(goal) else ALLY_BATCH
+			min_go = 3
 	var pool: Array = muster.duplicate()
 	# Финал и продвижение: держащие взятые точки (кроме одного) идут тоже
 	if _final(goal) or goal > 0:
@@ -332,13 +439,13 @@ func _assist(live: Dictionary, healing: Dictionary, sc) -> void:
 		if c == Vector2.INF:
 			continue
 		var cp := Vector3(c.x, 0.0, c.y)
-		var foe = GameManager.unit_grid.enemy_at(cp, ASSIST_R, Constants.FACTION_ENEMY)
+		var foe = GameManager.unit_grid.enemy_at(cp, ASSIST_R, F)
 		if foe == null:
 			for fc in fighting:
 				var f2: Vector2 = fc
 				if f2.distance_to(c) > ASSIST_ALLY_R or f2.distance_to(c) < 1.0:
 					continue
-				foe = GameManager.unit_grid.enemy_at(Vector3(f2.x, 0.0, f2.y), ASSIST_FOE_R, Constants.FACTION_ENEMY)
+				foe = GameManager.unit_grid.enemy_at(Vector3(f2.x, 0.0, f2.y), ASSIST_FOE_R, F)
 				if foe != null:
 					break
 		if foe == null or not is_instance_valid(foe):
@@ -399,11 +506,50 @@ func _order_muster(sid: int, sq: Dictionary, castle: Castle, idx: int) -> void:
 				same += 1
 		lat = _centre_out(same % 5) * MUSTER_STEP
 		depth = (FIST_DEPTH if back else 0.0) + float(same / 5) * (FIST_DEPTH * 2.0)
-	var at: Vector3 = home + to * (MUSTER_DIST - depth) + right * lat
+	# ── СБОР БЛОКОМ И НЕ ПОД НОСОМ У ОРДЫ (ТЗ 09.12.2026, п. 7, red_muster_block) ──
+	# Скриншоты 7-8: линия по пять отрядов с шагом 14 м — полоса в 60 м,
+	# смыкающаяся дугой вокруг крепости, и выдвинутая к лагерю орды за ручьём.
+	# Теперь ряды по MUSTER_COLS, глубина рядов — шаг блока; точка сбора
+	# отступает к крепости, пока в MUSTER_SAFE_R есть чужие или постройки орды
+	if _Opt.red_muster_block:
+		var line: int = 0
+		for s4 in state.values():
+			if int((s4 as Dictionary)["st"]) == ST_MUSTER and bool((s4 as Dictionary).get("back", false)) == back:
+				line += 1
+		lat = _centre_out(line % MUSTER_COLS) * MUSTER_STEP
+		depth = (FIST_DEPTH if back else 0.0) + float(line / MUSTER_COLS) * MUSTER_ROW_STEP * (2.0 if _Opt.red_fist else 1.0)
+	var lead: float = MUSTER_DIST
+	if _Opt.red_muster_block:
+		lead = _safe_lead(home, to)
+	var at: Vector3 = home + to * (lead - depth) + right * lat
 	at = GameManager.squad_inside(at, 8.0)
 	at.y = 0.0
 	_march_squad(sid, sq, at, to, _UCfg.STANCE_DEFENSE, null)
 	state[sid] = {"st": ST_MUSTER, "obj": -1, "t": ai.clock, "back": back}
+
+const MUSTER_COLS := 3
+const MUSTER_ROW_STEP := 12.0
+const MUSTER_SAFE_R := 40.0
+var muster_pulled_back: int = 0
+
+## Насколько выдвинуть сбор от крепости по курсу to: MUSTER_DIST, а если там
+## рядом чужие бойцы или постройки орды — ближе к крепости (до 6 м)
+func _safe_lead(home: Vector3, to: Vector3) -> float:
+	var lead: float = MUSTER_DIST
+	var gb: Vector3 = ai._goblin_base_pos()
+	while lead > 6.0:
+		var p: Vector3 = home + to * lead
+		var bad: bool = false
+		if GameManager.unit_grid != null and GameManager.unit_grid.enemy_at(p, MUSTER_SAFE_R, F) != null:
+			bad = true
+		if not bad and gb != Vector3.ZERO and Vector2(gb.x - p.x, gb.z - p.z).length() < MUSTER_SAFE_R + 30.0:
+			bad = true
+		if not bad:
+			break
+		lead -= 6.0
+	if lead < MUSTER_DIST:
+		muster_pulled_back += 1
+	return lead
 
 ## Место в линии от середины к краям: 0, +1, −1, +2, −2
 static func _centre_out(j: int) -> float:
@@ -437,7 +583,7 @@ func _box_layout(pool: Array) -> Array:
 	for it in items:
 		if int(it[0]) <= 1:
 			melee += 1
-	var nf: int = clampi(melee, 1, FIST_FRONT)
+	var nf: int = clampi(melee, 1, ALLY_FRONT if _ally() else FIST_FRONT)
 	nf = mini(nf, items.size())
 	var out: Array = []
 	for i in range(nf):
@@ -506,9 +652,9 @@ func _outposts(castle: Castle) -> void:
 		outpost_skip["нет места"] = int(outpost_skip.get("нет места", 0)) + 1
 
 func _barracks_near(p: Vector3, r: float) -> bool:
-	for grp in ["enemy_buildings", "construction_sites"]:
+	for grp in [Constants.building_group(F), "construction_sites"]:
 		for b in ai.main.get_tree().get_nodes_in_group(grp):
-			if not is_instance_valid(b) or not (b is Building) or (b as Building).faction != Constants.FACTION_ENEMY:
+			if not is_instance_valid(b) or not (b is Building) or (b as Building).faction != F:
 				continue
 			var bid: String = (b as Building).building_id
 			if b.get("target_id") != null:
@@ -544,6 +690,7 @@ func _launch(pool: Array, goal: int, sc) -> void:
 	var right := Vector3(-to.z, 0.0, to.x)
 	var box: Array = _box_layout(pool) if _Opt.red_fist else []
 	var rec: Array = []
+	_lid += 1
 	for i in range(n):
 		var sid: int = int(pool[i])
 		var sq: Variant = _sq_of(sid)
@@ -557,7 +704,7 @@ func _launch(pool: Array, goal: int, sc) -> void:
 					at = dest + right * (float(bx[1]) * MUSTER_STEP) - to * float(bx[2])
 					break
 		var got: Vector3 = _march_squad(sid, sq, at, to, _UCfg.STANCE_ATTACK, sc)
-		state[sid] = {"st": ST_MARCH, "obj": goal, "t": ai.clock, "at": got}
+		state[sid] = {"st": ST_MARCH, "obj": goal, "t": ai.clock, "at": got, "lid": _lid, "to": to, "c0": c}
 		rec.append([String((sq as Dictionary).get("type", "?")), _role_rank(sq), got])
 	launches += 1
 	# Журнал раскладок для зондов (qa_ai_loop/Smoke): цель, курс, точка, места
@@ -577,6 +724,37 @@ func _to_hold(sid: int, sq: Dictionary, e: Dictionary) -> void:
 	if ch:
 		GameManager.on_squad_stance(sid, _UCfg.STANCE_DEFENSE)
 
+var _lq: Array = []
+var _lq_now: bool = false
+var sliced: int = 0                    # стендам: маршей, исполненных из очереди
+
+func queued(sid: int) -> bool:
+	for e in _lq:
+		if int((e as Dictionary)["sid"]) == sid:
+			return true
+	return false
+
+## Зовёт EnemyAI каждый кадр: один отряд из очереди маршей
+func drain() -> void:
+	if _lq.is_empty() or ai == null:
+		return
+	var e: Dictionary = _lq.pop_front()
+	var sid: int = int(e["sid"])
+	var sq: Variant = _sq_of(sid)
+	if sq == null:
+		return
+	var sc = _sc() if bool(e["am"]) else null
+	if bool(e["am"]) and sc == null:
+		return
+	_lq_now = true
+	var got: Vector3 = _march_squad(sid, sq, e["at"], e["course"], String(e["stance"]), sc)
+	_lq_now = false
+	sliced += 1
+	var st: Variant = state.get(sid)
+	# Точку рубежа правит только отправка (в ней «at» — предварительная точка марша)
+	if st != null and (st as Dictionary).has("at") and (st as Dictionary)["at"] == e["at"]:
+		(st as Dictionary)["at"] = got
+
 func _sq_of(sid: int) -> Variant:
 	for s in ai.squads:
 		var mem: Array = (s as Dictionary)["members"]
@@ -588,6 +766,16 @@ func _sq_of(sid: int) -> Variant:
 ## командира [A] (бюджет на кадр, без горба). sc != null — это [A]: отряд
 ## ставится на учёт командира, и бой по пути ведёт он
 func _march_squad(sid: int, sq: Dictionary, at: Vector3, course: Vector3, stance: String, sc) -> Vector3:
+	# ── РАЗДАЧА ПО ОТРЯДУ НА КАДР (ТЗ 08.12.2026 ночь, ручка red_hq_slice) ──────
+	# Отправка кулака и сбор после загрузки раскладывали 4-20 отрядов одним тактом
+	# (разметка, вписывание 50 мест, учёт [A], марш): кадр 30-60 мс. Решение
+	# принимается сразу, исполнение — очередью, по отряду за кадр (drain)
+	if _Opt.red_hq_slice and not _lq_now:
+		for i0 in range(_lq.size() - 1, -1, -1):
+			if int((_lq[i0] as Dictionary)["sid"]) == sid:
+				_lq.remove_at(i0)
+		_lq.append({"sid": sid, "at": at, "course": course, "stance": stance, "am": sc != null})
+		return at
 	var alive: Array = []
 	for m in (sq["members"] as Array):
 		if is_instance_valid(m) and not (m as Unit).is_dead():

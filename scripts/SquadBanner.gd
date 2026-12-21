@@ -255,6 +255,7 @@ func garland_mix(w: float) -> void:
 		mesh = qn
 		pole_offset = float(n[1])
 		_center_y = float(n[2])
+		still_ok = false
 	var mn: ShaderMaterial = qn.material as ShaderMaterial
 	var mw: ShaderMaterial = qw.material as ShaderMaterial
 	if mn == null or mw == null:
@@ -280,6 +281,7 @@ func garland_set(white_now: bool) -> void:
 	mesh = e[0]
 	pole_offset = float(e[1])
 	_center_y = float(e[2])
+	still_ok = false
 
 ## Собрать квад под ГОТОВУЮ ленту. Вынесено из build() ради белого флага
 ## паники: у него нет уровня, а всё остальное — размер, ветровой материал,
@@ -300,6 +302,7 @@ func build_texture(tex: Texture2D, k: float = 1.0, pole_off: float = -1.0) -> vo
 	# древка в руке знаменосца) стоит там же, где у обычного знамени
 	var base_h: float = float(_BannerArt.H) * PIXEL_SIZE
 	_center_y = CENTER_Y + (quad.size.y - base_h) * 0.5
+	still_ok = false
 	# ── МАТЕРИАЛ ВЕТРА, А НЕ НЕПОДВИЖНЫЙ ───────────────────────────────────
 	# Тот же шейдер, что у растительности (cyl_billboard): доворот к камере,
 	# компенсация наклона камеры (V_STRETCH) и срез альфы — всё уже есть, и
@@ -369,6 +372,16 @@ static func cloth_rect_of(tex: Texture2D) -> Rect2:
 	return out
 
 ## Поставить знамя над знаменосцем. Точка — НАРИСОВАННАЯ (см. шапку)
+## Память прохода знамён (GameManager._update_squad_banners, banner_still_skip):
+## носитель и его логическая точка на прошлой расстановке; still_ok — картинка
+## тогда уже догнала точку, и повторять расстановку незачем
+var still_id: int = 0
+var still_x: float = INF
+var still_z: float = INF
+var still_ok: bool = false
+## Знамя в покое: скрыто либо носитель стоит — проход смотрит его реже
+var still_rest: bool = false
+
 func place_at(draw_pos: Vector3, ground_y: float) -> void:
 	global_position = Vector3(draw_pos.x + pole_offset,
 		ground_y + _center_y, draw_pos.z)

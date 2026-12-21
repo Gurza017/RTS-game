@@ -83,6 +83,17 @@ uniform vec2 fog_half = vec2(0.0, 0.0);
 // впереди, а на дальних дистанциях порядок остаётся честным
 uniform float ground_depth = 1.0;
 uniform float depth_push = 0.0;
+// ── ТОЧКА ГЛУБИНЫ ДЕРЕВА — ПОДОШВА СТВОЛА (ТЗ 17.12.2026, tree_sort_fix) ───
+// Начало координат экземпляра — СЕРЕДИНА квада (VegetationRenderer.plant
+// кладёт pos.y = грунт + полвысоты), и глубина бралась у неё: высокое дерево
+// оказывалось ближе к камере на 0.35 своего роста, и задняя крупная берёза
+// рисовалась поверх передней ёлки. base_drop (в ростах, 0.5 = подошва)
+// опускает точку на грунт, base_lift (метры к камере, общий на все деревья)
+// возвращает прежний средний запас над грунтом и скалами, base_tie — малый
+// детерминированный разнос деревьев одного ряда (равная глубина = рябь).
+uniform float base_drop = 0.0;
+uniform float base_lift = 0.0;
+uniform float base_tie = 0.0;
 
 varying float v_base_vz;
 
@@ -126,8 +137,10 @@ void vertex() {
 	MODELVIEW_MATRIX = VIEW_MATRIX * world;
 	// Низ квада лежит на грунте (см. растяжение выше), значит грунт — это
 	// начало координат экземпляра: тянем ОТ нижней кромки, а не от центра
-	v_base_vz = (VIEW_MATRIX * vec4(origin, 1.0)).z
-		- depth_push * scl.y * v_stretch;
+	vec3 dpt = origin - vec3(0.0, base_drop * scl.y, 0.0);
+	v_base_vz = (VIEW_MATRIX * vec4(dpt, 1.0)).z
+		- depth_push * scl.y * v_stretch + base_lift
+		+ base_tie * sin(origin.x * 1.7 + origin.z * 0.9);
 }
 
 void fragment() {

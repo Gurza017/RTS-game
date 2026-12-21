@@ -261,14 +261,6 @@ static func corpse_shadow_mesh() -> QuadMesh:
 ## мишень для луча выбора, поэтому её смело можно разделить на всех
 static var _capsule: CapsuleShape3D = null
 
-static func capsule(unit_scale: float) -> CapsuleShape3D:
-	if _capsule != null:
-		return _capsule
-	var shape := CapsuleShape3D.new()
-	shape.radius = 0.28 * unit_scale
-	shape.height = 1.5 * unit_scale
-	_capsule = shape
-	return _capsule
 
 # ── ПОЛОСКА ЗДОРОВЬЯ ─────────────────────────────────────────────────────────
 ## Материал полоски одинаков у всех: цвет, билборд, отключённая глубина.
@@ -291,20 +283,4 @@ static func hp_bar_material() -> StandardMaterial3D:
 
 # ── СБОРКА УЗЛОВ ─────────────────────────────────────────────────────────────
 
-## Кольцо выделения как готовый узел. Зовётся ЛЕНИВО — при первом выделении
-static func make_ring() -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.name = "SelectionRing"
-	mi.mesh = ring_mesh()
-	# Вплотную к земле — кольцо лежит у основания ног, юнит «стоит», а не «летает»
-	mi.position.y = RING_Y
-	return mi
 
-## Мини-тень как готовый узел. Тоже ленивая: у невыделенного бойца её нет
-static func make_shadow() -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.name = "SelectionShadow"
-	mi.mesh = shadow_mesh()
-	mi.rotation_degrees.x = -90.0
-	mi.position.y = SHADOW_Y
-	return mi

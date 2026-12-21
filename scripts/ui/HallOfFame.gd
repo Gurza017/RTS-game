@@ -164,6 +164,18 @@ func refresh() -> void:
 			"level": int(sq.get("level", 0)), "men": alive})
 	top.sort_custom(func(a, b): return int(a["kills"]) > int(b["kills"]) \
 		or (int(a["kills"]) == int(b["kills"]) and int(a["sid"]) < int(b["sid"])))
+	# По одному лучшему отряду на род войск (ТЗ 17.12.2026, ручка hall_by_class):
+	# список уже по убыванию счёта — берём первого встреченного каждого класса
+	if _OptH.hall_by_class:
+		var seen: Dictionary = {}
+		var uniq: Array = []
+		for e0 in top:
+			var cls: String = fame_class(String(e0["type"]))
+			if seen.has(cls):
+				continue
+			seen[cls] = true
+			uniq.append(e0)
+		top = uniq
 	if top.size() > TOP_N:
 		top.resize(TOP_N)
 	_army_lbl.text = "Армия: %d бойцов, %d отр." % [men, _squad_count(f)]
@@ -198,6 +210,14 @@ func refresh() -> void:
 	# Число строк поменялось — окно растёт вверх от панели, HUD ставит его заново
 	if hud != null and is_instance_valid(hud) and hud.has_method("_place_fame_panel"):
 		hud.call_deferred("_place_fame_panel")
+
+const _OptH := preload("res://scripts/perf_config.gd")
+## Класс рода войск для Зала славы: рыцари и двуручники — один класс
+## («мечники»), остальные рода — каждый сам себе класс
+static func fame_class(typ: String) -> String:
+	if typ == "warrior" or typ == "swordsman":
+		return "sword"
+	return typ
 
 func _squad_count(f: int) -> int:
 	var n := 0

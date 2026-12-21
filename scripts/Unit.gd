@@ -338,6 +338,13 @@ func nav_clearance() -> float:
 var _nav_clear: float = 1.5
 ## Обход к цели не найден вовсе (за обрывом): прямым вектором НЕ идём
 var _nav_dead_end: bool = false
+## Точка огня стрелка по цели без дороги (ТЗ 17.12.2026, lair_spawn_passable;
+## scripts/map/SpawnSpot.gd fire_spot): id цели (0 — нет), её точка на момент
+## расчёта и сама точка, с которой цель в радиусе оружия
+const _SpotU := preload("res://scripts/map/SpawnSpot.gd")
+var _fire_spot_tid: int = 0
+var _fire_spot_tp: Vector3 = Vector3.ZERO
+var _fire_spot: Vector3 = Vector3.ZERO
 
 ## ── ДИСПЕРСИЯ ПО КРУПНОЙ ЦЕЛИ ─────────────────────────────────────────────
 ## Доля выстрелов, намеренно уходящих В ЗЕМЛЮ рядом с целью, и радиус их
@@ -661,9 +668,12 @@ const SHOCK_SRC_NONE := 0
 const SHOCK_SRC_CAV := 1      # конница людей
 const SHOCK_SRC_BOAR := 2     # свиновсадники орды
 const SHOCK_SRC_TROLL := 3
+const SHOCK_SRC_BOSS := 4     # Свинобосс (таран, дубина) — подпись «Ошеломлены Свинобоссом»
 var _knock_src: int = SHOCK_SRC_NONE
 
 func _shock_src() -> int:
+	if stat_id == "pig_boss":
+		return SHOCK_SRC_BOSS
 	if stat_id == "goblin_rider":
 		return SHOCK_SRC_BOAR
 	if stat_id == "troll":
@@ -703,6 +713,10 @@ static var sprint_contact_drops: int = 0
 const COH_KEEP_MS := 2500
 const COH_KEEP_M := 4.0
 var _coh_given: Node3D = null
+static var coh_hold_skips: int = 0
+const CAV_TGT_MIN_MS := 1500
+var _cav_sw_ms: int = -100000
+static var cav_calm_skips: int = 0
 var _coh_given_ms: int = 0
 static var coh_keep_skips: int = 0
 static var shock_homes: int = 0
@@ -833,7 +847,7 @@ func _shock_splash(hit: Unit, at: Vector3, mp: Vector3) -> void:
 	var left: int = LONE_SPLASH if _tr_hit_cap == LONE_HIT_LIMIT else 1 << 20
 	for n in GameManager.unit_grid.query_radius(at, _Opt.shock_splash_r):
 		var w := n as Unit
-		if w == null or w == hit or not is_instance_valid(w) or w.is_dead() or w.faction == faction:
+		if w == null or w == hit or not is_instance_valid(w) or w.is_dead() or (w.faction == faction or (Constants.alliances_on and Constants.allied(faction, w.faction))):
 			continue
 		if w._down_until_ms > 0 or w._stun_until_ms > now_ms or now_ms - w._cav_hit_ms < CAV_HIT_GRACE_MS:
 			continue
@@ -851,7 +865,7 @@ func _shock_foe_ahead(mp: Vector3) -> Unit:
 	var bd: float = INF
 	for n in GameManager.unit_grid.query_radius(mp + _grind_dir * 3.0, 4.5):
 		var e := n as Unit
-		if e == null or not is_instance_valid(e) or e.is_dead() or e.faction == faction or e.garrisoned:
+		if e == null or not is_instance_valid(e) or e.is_dead() or (e.faction == faction or (Constants.alliances_on and Constants.allied(faction, e.faction))) or e.garrisoned:
 			continue
 		if e._down_until_ms > 0 or e._fling_vel.x != 0.0 or e._fling_vel.z != 0.0:
 			continue
@@ -914,11 +928,15 @@ func _shock_cohesion() -> void:
 		var td: float = Vector2(tp.x - mp.x, tp.z - mp.z).length()
 		if td <= attack_range + _pad_of(tg) + 0.5 and md2 <= r * r * fight_k2:
 			return
+	# Выданную цель не перевыдаём, пока она жива и срок не вышел (cav_coh_hold)
+	if _Opt.cav_coh_hold and tg != null and now_ms - _coh_given_ms < COH_KEEP_MS \
+			and not bool(tg.call("is_dead")):
+		return
 	var best: Unit = null
 	var bd: float = INF
 	for n in GameManager.unit_grid.query_radius(Vector3(c.x, mp.y, c.y), r):
 		var e := n as Unit
-		if e == null or not is_instance_valid(e) or e.is_dead() or e.faction == faction or e.garrisoned:
+		if e == null or not is_instance_valid(e) or e.is_dead() or (e.faction == faction or (Constants.alliances_on and Constants.allied(faction, e.faction))) or e.garrisoned:
 			continue
 		var ep: Vector3 = e.global_position
 		var d: float = (ep.x - mp.x) * (ep.x - mp.x) + (ep.z - mp.z) * (ep.z - mp.z)
@@ -947,6 +965,9 @@ func _shock_cohesion() -> void:
 		var md: float = sqrt(md2)
 		var k: float = minf(r * 0.4, md) / maxf(md, 0.01)
 		command_move(Vector3(c.x + (mp.x - c.x) * k, mp.y, c.y + (mp.z - c.y) * k))
+		# К своим — с билетом прорыва (ТЗ 17.12.2026, ручка cav_lone_return)
+		if _Opt.cav_lone_return and state == State.MOVING:
+			cav_break_arm(CAV_BREAK_MS)
 	GameManager.probes.ctx = pc0
 
 ## «Танк»: после прорыва всадник ползёт по вектору удара, пока перед ним чужие
@@ -966,7 +987,7 @@ func _tick_grind(delta: float) -> void:
 		var at: Vector3 = mp + _grind_dir * 0.6
 		for n in GameManager.unit_grid.query_radius(at, BLOCK_RADIUS + 0.75):
 			var v := n as Unit
-			if v == null or not is_instance_valid(v) or v.is_dead() or v.faction == faction:
+			if v == null or not is_instance_valid(v) or v.is_dead() or (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))):
 				continue
 			var vp: Vector3 = v.global_position
 			var ox: float = vp.x - mp.x
@@ -1133,7 +1154,7 @@ func _spear_front_clash(sp: Unit, dirn: Vector3) -> void:
 	if wedge > 0.0:
 		for n in GameManager.unit_grid.query_radius(at, 1.4):
 			var w := n as Unit
-			if w == null or w == sp or not is_instance_valid(w) or w.is_dead() or w.faction == faction:
+			if w == null or w == sp or not is_instance_valid(w) or w.is_dead() or (w.faction == faction or (Constants.alliances_on and Constants.allied(faction, w.faction))):
 				continue
 			if w.squad_id != sid or w._down_until_ms > 0:
 				continue
@@ -1211,6 +1232,69 @@ func _lone_rider() -> bool:
 		if mates >= LONE_MATES:
 			return false
 	return true
+## ── ПРОРЫВ КОННИЦЫ К СВОИМ (ТЗ 17.12.2026, блок 2, п. 1 и 4) ───────────────
+## Ручка cav_break_to_squad: приказ хода/отхода игрока всаднику, связанному
+## боем, — на CAV_BREAK_MS он не дерётся при упоре в чужое тело, не отвечает на
+## удар и выезжает сквозь тела (расталкивание cav_plow + бит F_ORDER_PASS).
+## Копья в лицо и тяжёлое тело расталкивание по-прежнему не пускают, но всадник
+## не встаёт в рубку, а скользит вдоль (тело сужено до ядра).
+## Ручка cav_lone_return: одиночный всадник (дальше LONE_RET_M от медианы
+## отряда дольше LONE_RET_HOLD_MS, рядом меньше LONE_MATES своих, замка игрока
+## нет) бросает цель и тем же билетом едет к своим; повтор не раньше
+## LONE_RET_CD_MS (гистерезис), замок цели игрока не трогается вовсе
+const CAV_BREAK_MS := 6000
+const LONE_RET_M := 15.0
+const LONE_RET_HOLD_MS := 4000
+const LONE_RET_CD_MS := 12000
+const LONE_RET_CHECK_MS := 1000
+const LONE_RET_BREAK_MS := 8000
+var _cav_break_ms: int = 0
+var _lone_chk_ms: int = 0
+var _lone_since_ms: int = 0
+var _lone_cd_ms: int = 0
+static var cav_breaks: int = 0
+static var cav_lone_returns: int = 0
+
+func cav_break_arm(ms: int) -> void:
+	_cav_break_ms = now_ms + ms
+	plow_order = true
+	_disengaging = true
+	cav_breaks += 1
+
+## Раз в LONE_RET_CHECK_MS у дерущегося всадника (холодный путь)
+func _lone_return_check() -> void:
+	_lone_chk_ms = now_ms + LONE_RET_CHECK_MS
+	if squad_id <= 0 or target_lock or retreating or _panicked or is_charging or _tr_left > 0.0 \
+			or player_order_active() or garrisoned or now_ms < _lone_cd_ms:
+		_lone_since_ms = 0
+		return
+	var c: Vector2 = GameManager.squad_centre_xz(squad_id)
+	if not c.is_finite():
+		return
+	var mp: Vector3 = global_position
+	var dx: float = mp.x - c.x
+	var dz: float = mp.z - c.y
+	var d2: float = dx * dx + dz * dz
+	if d2 <= LONE_RET_M * LONE_RET_M:
+		_lone_since_ms = 0
+		return
+	if _lone_since_ms == 0:
+		_lone_since_ms = now_ms
+		return
+	if now_ms - _lone_since_ms < LONE_RET_HOLD_MS or not _lone_rider():
+		return
+	_lone_since_ms = 0
+	_lone_cd_ms = now_ms + LONE_RET_CD_MS
+	cav_lone_returns += 1
+	var d: float = sqrt(d2)
+	var k: float = minf(4.0, d) / maxf(d, 0.01)
+	var pc0: String = GameManager.probes.ctx
+	GameManager.probes.ctx = "cav_lone_return"
+	command_move(Vector3(c.x + dx * k, mp.y, c.y + dz * k))
+	GameManager.probes.ctx = pc0
+	if state == State.MOVING:
+		cav_break_arm(LONE_RET_BREAK_MS)
+
 ## До этого срока конница после натиска ищет цель шире (CAV_RESCAN_R)
 var _cav_hot_until_ms: int = 0
 const CAV_HOT_MS := 12000
@@ -1372,8 +1456,6 @@ var _wall_striking: bool = false
 ## (spearman_2d, «300 % урона»). Им же множится доля волны конницы на копьях
 ## (Unit._charge_impact). Без ручки — прежние ×3 у любой стены
 func spear_wall_mult() -> float:
-	if not _Opt.forge_spear_v2:
-		return SPEAR_WALL_DMG_MULT
 	return SPEAR_WALL_DMG_MULT if GameManager.is_researched(faction, "spearman_2d") else 1.0
 
 ## ── СБРОС СПОСОБНОСТЕЙ (ТЗ 29.09.2026, второе письмо, п. 2) ───────────────
@@ -1527,7 +1609,7 @@ func _cav_sweep_tick() -> void:
 	var hw: float = _Opt.cav_carry_half_w
 	for n in GameManager.unit_grid.query_radius(mp + dirn * (SWEEP_R * 0.5), SWEEP_R):
 		var v := n as Unit
-		if v == null or not is_instance_valid(v) or v.is_dead() or v.faction == faction:
+		if v == null or not is_instance_valid(v) or v.is_dead() or (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))):
 			continue
 		if not (v._down_until_ms > 0 or v._stun_until_ms > now_ms) or v.is_heavy_body():
 			continue
@@ -1542,7 +1624,7 @@ func _cav_sweep_tick() -> void:
 ## Тело сдвигают вперёд по ходу коня (см. _cav_sweep_tick): прямой сдвиг, вода
 ## и непроходимое его гасят; лежачий едет вместе с телом-картинкой
 func _cav_swept(dirn: Vector3, dist: float) -> void:
-	if dist <= 0.01 or is_dead() or garrisoned or (_Opt.siege_anchor and is_anchored()):
+	if dist <= 0.01 or is_dead() or garrisoned or (is_anchored()):
 		return
 	var cp: Vector3 = global_position
 	# Бюджет на тело: не дальше cav_sweep_max_m от места, где его подхватили
@@ -1894,6 +1976,13 @@ const NAV_LOOP_HITS := 8
 ## Обход переспрашивается раз в NAV_RECHECK_SEC, и любой длинный путь в обход
 ## давал строку (лог .exe 24.11.2026: 1446 строк, стояли на месте 11)
 const NAV_LOOP_MOVED_M := 4.0
+const BUILD_LOOP_GIVEUP := 3
+var _nav_loop_streak: int = 0
+
+## Пропускать ли на пересчёте обхода «хода без маршрута» углы, за которыми уже
+## виден следующий (ТЗ 17.12.2026; переопределяет Worker)
+func _nav_skip_seen_wp() -> bool:
+	return false
 
 func _nav_rebuild_note() -> void:
 	var nn: int = game_ms()
@@ -1904,6 +1993,18 @@ func _nav_rebuild_note() -> void:
 			var mz: float = position.z - _nav_rb_z
 			if mx * mx + mz * mz < NAV_LOOP_MOVED_M * NAV_LOOP_MOVED_M:
 				GameManager.probes.note_nav_loop(self)
+				# ── СТРОИТЕЛЬ У НЕДОСТИЖИМОЙ СТРОЙКИ БРОСАЕТ ЕЁ (ТЗ 09.12.2026, п. 9) ──
+				# Партия 09.12: рабочие у недостроя на скале своей карты 17 минут
+				# пересчитывали обход (747 событий nav_loop, маршруты в тяжёлых
+				# кадрах). Три окна подряд без продвижения — работа снимается
+				_nav_loop_streak += 1
+				if _Opt.build_loop_giveup and _nav_loop_streak >= BUILD_LOOP_GIVEUP 						and state == State.BUILDING and has_method("abandon_unreachable_build"):
+					_nav_loop_streak = 0
+					call("abandon_unreachable_build")
+			else:
+				_nav_loop_streak = 0
+		else:
+			_nav_loop_streak = 0
 		_nav_rb_t0 = nn
 		_nav_rb_n = 0
 		_nav_rb_x = position.x
@@ -2040,7 +2141,7 @@ func _arm_march(dist: float) -> void:
 			or _matrix_driven:
 		if _Opt.profile_physics: _Opt.prof_add(_arm_march_why(), 0)
 		return
-	if _forced_move_pass() or _retreat_pass():
+	if _forced_move_pass() or _retreat_pass() or _cav_break_ms > now_ms:
 		if _Opt.profile_physics: _Opt.prof_add(_arm_march_why(), 0)
 		return
 	var route: bool = _route_i < _route.size()
@@ -2067,8 +2168,6 @@ func _arm_march(dist: float) -> void:
 	var f_aw: float = 0.0
 	if route:
 		if _route_i == _route_ford_i:
-			if not _Opt.march_core_ford:
-				return
 			var fwp: Vector3 = _route[_route_i]
 			var fprev: Vector3 = _route[_route_i - 1] if _route_i > 0 else _route_from
 			var flx: float = fwp.x - fprev.x
@@ -2134,7 +2233,7 @@ func _arm_march(dist: float) -> void:
 	if _cav_go_ms > 0:
 		cad = minf(cad, RAMP_CAD)       # конница набирает ход — свежая скорость ядру
 	var quiet: bool = false
-	if _Opt.march_core_all and not may_sleep_physics():
+	if not may_sleep_physics():
 		var due: float = march_clock_due()
 		if due >= MARCH_CORE_MIN_CAD:
 			quiet = true
@@ -2279,11 +2378,16 @@ static var fb_compacts: int = 0
 static var fb_follows: int = 0
 const FB_NEAR_FREE_M := 2.0
 static var fb_near_frees: int = 0
+## До этого срока (игровые мс) боец выпущен к флангу сцепки (GameManager._flank_join_squad)
+var _flank_ms: int = 0
 
 func _fb_hold(mp: Vector3, dir: Vector3, dist: float, tu: Unit, rng: float) -> bool:
 	if _fb_k < 0:
 		_fb_k = 1 if GameManager.FRONT_HOLD_KINDS.has(String(stat_id)) else 0
 	if _fb_k == 0 or _soa < 0:
+		return false
+	# Выпущен к флангу (ТЗ 17.12.2026, rear_flank_join) — удержанием не связан
+	if _flank_ms > now_ms:
 		return false
 	var snap: PackedByteArray = GameManager.front_bands_snap
 	if _soa >= snap.size():
@@ -2401,6 +2505,12 @@ func _check_local_xform() -> void:
 		return
 	var p := get_parent() as Node3D
 	_local_xform = p != null and p.global_transform.is_equal_approx(Transform3D.IDENTITY)
+	# Свой узел спрайта в общей отрисовке невидим — лента в нём не листается с рождения
+	# (не только с первой регистрации: спрятанный туманом её не дожидался вовсе)
+	if _Opt.sprite_node_quiet and _Opt.mm_render_all and _active_sprite != null and is_instance_valid(_active_sprite):
+		var qasp := _active_sprite as AnimatedSprite3D
+		if qasp != null:
+			qasp.pause()
 	# Тот же ответ — признаком в строке: пакетные проходы пишут координату сами
 	# и читать поле объекта на каждого сдвинутого не должны
 	if _soa >= 0:
@@ -2817,6 +2927,37 @@ var _phys_asleep: bool = false
 func may_sleep_physics() -> bool:
 	return true
 
+## Род со своими часами в тике (may_sleep_physics = false), которому в покое до
+## такта авто-агро всё же нечего делать, вправе ждать этот такт в ядре, как
+## пехота (ArmyCore.TickRows). Спрашивается в момент взвода ожидания: род
+## запоминает здесь время, чтобы по возвращении досчитать свои часы
+func _idle_wait_kind() -> bool:
+	return false
+
+## ── СВОИ ЧАСЫ РОДА МОЛЧАТ ДО КОНЦА ДРЁМЫ ПЕРЕЗАРЯДКИ (snooze_own_quiet) ────
+## Род с часами в тике (стрелок, гнолл) в дрёме между выстрелами тикал каждый
+## такт ради одной преамбулы. Хвостом своего тика он зовёт _own_quiet_try,
+## когда этим часам нечего делать; ядро не отдаёт строку, пока стоит дрёма
+## (ArmyCore.TickRows). Первым же тиком после дрёмы род забирает пропущенное
+## время (_own_quiet_gap) и досчитывает им свои таймеры
+var _own_quiet: bool = false
+var _own_quiet_ms: int = 0
+func _own_quiet_try() -> void:
+	if _own_quiet or not _atk_snooze or state != State.ATTACKING or _soa < 0 or not _Opt.snooze_own_quiet:
+		return
+	_own_quiet = true
+	_own_quiet_ms = now_ms
+	GameManager.army.own_quiet_set(_soa, true)
+
+func _own_quiet_gap(delta: float) -> float:
+	if not _own_quiet:
+		return 0.0
+	_own_quiet = false
+	if _soa >= 0:
+		GameManager.army.own_quiet_set(_soa, false)
+	# Потолок — на случай долгого снятия с тика (гарнизон, логово) под признаком
+	return clampf(float(now_ms - _own_quiet_ms) * 0.001 - delta, 0.0, 5.0)
+
 func sleep_physics() -> void:
 	# Призрак не спит: срок и мигание ведёт его же тик (_ghost_tick)
 	if _phys_asleep or dormant or garrisoned or not tick_on or _ghost:
@@ -2923,7 +3064,7 @@ func _enter_last_stand(attacker: Node3D) -> void:
 		if n == null or not is_instance_valid(n) or not (n is Unit):
 			continue
 		var e := n as Unit
-		if e.faction == faction or e.is_dead():
+		if (e.faction == faction or (Constants.alliances_on and Constants.allied(faction, e.faction))) or e.is_dead():
 			continue
 		if e.attack_target == self:
 			e.set_attack_target(null)
@@ -3551,7 +3692,7 @@ func _end_squad_pursuit(fled_sid: int) -> void:
 		m._attack_is_forced = false
 		m._hold_loose()
 		m.state = State.IDLE
-		if _Opt.leash_resume_march and m._march_pending and m._resume_march():
+		if m._march_pending and m._resume_march():
 			leash_march_resumes += 1
 
 ## Свинобосс (PigBoss переопределяет): паника его не берёт, отход мозга не
@@ -3634,7 +3775,7 @@ func _lock_next_victim() -> Node3D:
 		# qa_no_retreat D1. Как у построек (_next_enemy_building): соседний
 		# отряд в LOCK_CHAIN_RANGE, один на весь свой отряд
 		# (GameManager.squad_lock_chain), бегущих в панике не берём
-		if nv == null and _Opt.lock_chain_squad and faction == Constants.FACTION_PLAYER:
+		if nv == null and faction == Constants.FACTION_PLAYER:
 			var ns: int = GameManager.squad_lock_chain(squad_id, _lock_squad, self)
 			if ns != 0:
 				_lock_squad = ns
@@ -4000,6 +4141,10 @@ func _ready() -> void:
 	var gg: float = giant_gap()
 	if gg > 0.0:
 		GameManager.army.set_giant_gap(_soa, gg)
+	# ОПУШКА ЛЕСА (ТЗ 18.12.2026, forest_edge_open): пешие входят в крайний
+	# слой рощи, конница, гиганты и тролли — нет (отступ навигации > пехотного)
+	if nav_clearance() > 1.6:
+		GameManager.army.set_forest_heavy(_soa, true)
 	# Корпус коня над водой (ТЗ 23.11.2026, ручка step_water_recheck): шаг и
 	# разведение мерят воду ещё и передом корпуса (ArmyCore.SetWetPad)
 	if is_cavalry():
@@ -4013,7 +4158,7 @@ func _ready() -> void:
 		_van_cls = 2 if (not pursues_target() or String(stat_id).contains("spear")) else 1
 		GameManager.army.set_van_class(_soa, _van_cls)
 	# ЯКОРЬ (осадные, ТЗ 13.11.2026): расталкивание и снос массой не двигают
-	if _Opt.siege_anchor and is_anchored():
+	if is_anchored():
 		GameManager.army.set_anchored(_soa, true)
 	# ЛИЧНЫЙ ОБЗОР (катапульта, ТЗ 09.11.2026): туман из ядра берёт его вместо дальности
 	var vo: float = vision_override()
@@ -4185,7 +4330,11 @@ func _resume_march() -> bool:
 	# Через command_move: он же переставит пост, стойку взгляда и разбудит _process.
 	# Флаг _march_pending при этом выставится заново — приказ всё ещё в силе
 	if _Opt.cmd_meter: _Opt.cmd_src = "resume_march"
+	var _pt0: int = Time.get_ticks_usec() if _Opt.cmd_atk_probe else 0
 	command_move(_march_target, _march_slow, _march_face, false, false, _march_run)
+	if _Opt.cmd_atk_probe:
+		_Opt.cmd_us[0] += Time.get_ticks_usec() - _pt0
+		_Opt.cmd_un[0] += 1
 	if _Opt.cmd_meter: _Opt.cmd_src = ""
 	return true
 
@@ -4688,6 +4837,12 @@ func command_move(target_pos: Vector3, slow_march: bool = false, face_dir: Vecto
 		elif not player_order and was_dis and state == State.MOVING:
 			_disengaging = true
 	set_attack_target(null)
+	# ── КОННИЦА: ПРИКАЗ ХОДА/ОТХОДА ИГРОКА — ПРОРЫВ К СВОИМ (ТЗ 17.12.2026) ──
+	_cav_break_ms = 0
+	if charge_range > 0.0 and _Opt.cav_break_to_squad and (_disengaging or was_stuck) \
+			and (player_order or (keep_retreat and faction == Constants.FACTION_PLAYER)) \
+			and is_cavalry():
+		cav_break_arm(CAV_BREAK_MS)
 	_hunt_sheep = null           # новый приказ снимает охоту на овцу
 	if _Opt.sys_meter:
 		var _qcm_p4: int = Time.get_ticks_usec(); _Opt.sys_add("cm_p4", _qcm_p4 - _cm_t); _cm_t = _qcm_p4
@@ -4979,8 +5134,13 @@ func _effective_cooldown() -> float:
 ## перехват заслона, ни контратака отряда замка не взводят
 func command_attack(target: Node3D, forced: bool = true, charge: bool = false,
 		lock: bool = false) -> void:
+	if _Opt.cmd_atk_probe:
+		_Opt.cmd_atk_calls += 1
 	if _Opt.ff_guard and target != null and target is Unit and is_instance_valid(target) and (target as Unit).faction == faction:
 		if _Opt.ff_trace and Unit.ff_stacks.size() < 12 and not str(get_stack()).contains("_restore_orders"): Unit.ff_stacks.append("%s → %s: %s" % [stat_id, (target as Unit).stat_id, str(get_stack().slice(1, 6))])
+		return
+	# Союзник по лобби целью не берётся (ручка lobby_alliances; матрица Constants)
+	if Constants.alliances_on and _ally_target(target):
 		return
 	if target != null and faction != Constants.FACTION_PLAYER and _Opt.truce_strict \
 			and GameManager.truce_refuses(self, target):
@@ -4991,7 +5151,7 @@ func command_attack(target: Node3D, forced: bool = true, charge: bool = false,
 	# выдавал её снова: партия из сейва «Cav» — ~2 100 сбросов за 7 минут из
 	# одной строки у копейщиков. Условие — то же, что у сброса; замок игрока
 	# (lock) приказ сохраняет
-	if _Opt.panic_target_refuse and _Opt.am_cone_memory and not lock and not target_lock 			and target != null and is_instance_valid(target) and target is Unit 			and (target as Unit)._panicked:
+	if _Opt.panic_target_refuse and not lock and not target_lock 			and target != null and is_instance_valid(target) and target is Unit 			and (target as Unit)._panicked:
 		var ptu := target as Unit
 		var pmp: Vector3 = position if _local_xform else global_position
 		var ptp: Vector3 = ptu.position if ptu._local_xform else ptu.global_position
@@ -5008,6 +5168,44 @@ func command_attack(target: Node3D, forced: bool = true, charge: bool = false,
 	if _panicked and _Opt.order_damp:
 		panic_order_skips += 1
 		return
+	# ── КУЛАК ДЕРЖИТ ВЫДАННУЮ ЦЕЛЬ (ТЗ 17.12.2026, п. 2; ручка cav_coh_hold) ──
+	# Лог .exe 16.12: всадники союзника — > 10 выборов цели за 5 с, источники
+	# «shock_cohesion» и [A]. Стяжка раз в 0.6 с давала цель у своих, командир
+	# и авто-агро тут же уводили на дальнюю — и так по кругу. COH_KEEP_MS после
+	# выдачи чужой источник цель не меняет; замок игрока и враг на длине
+	# оружия (самооборона) — по-прежнему
+	if _shock_k != 0 and _Opt.cav_coh_hold and not lock and not target_lock and target != null \
+			and now_ms - _coh_given_ms < COH_KEEP_MS and is_instance_valid(_coh_given) \
+			and target != _coh_given and attack_target == _coh_given \
+			and not bool(_coh_given.call("is_dead")) and is_instance_valid(target) \
+			and GameManager.probes.ctx != "shock_cohesion":
+		var hmp: Vector3 = global_position
+		var htp: Vector3 = target.global_position
+		var hlim: float = attack_range + _pad_of(target) + 0.5
+		if (htp.x - hmp.x) * (htp.x - hmp.x) + (htp.z - hmp.z) * (htp.z - hmp.z) > hlim * hlim:
+			coh_hold_skips += 1
+			return
+	# ── ВСАДНИК ДОРУБАЕТ ВЗЯТУЮ ЦЕЛЬ (ТЗ 17.12.2026, п. 2; ручка cav_tgt_calm) ──
+	# Зонд qa_tz1217/Cav: всадника в свалке делят подтяг (упор в тело, раз в
+	# 0.6 с), стяжка, командир [A], заслон на марше и ответ на удар — 10 из 90
+	# меняли цель чаще 2 раз в секунду и не били никого. CAV_TGT_MIN_MS после
+	# смены живая цель держится; исключения — замок игрока и новый враг на
+	# длине оружия, когда до нынешней не достать
+	if _Opt.cav_tgt_calm and not lock and not target_lock and target != null \
+			and state == State.ATTACKING and now_ms - _cav_sw_ms < CAV_TGT_MIN_MS \
+			and attack_target != null and is_instance_valid(attack_target) and target != attack_target \
+			and is_instance_valid(target) and not bool(attack_target.call("is_dead")) and _shock_cav() \
+			and GameManager.probes.ctx != "shock_cohesion":
+		var cmp: Vector3 = global_position
+		var ctp: Vector3 = target.global_position
+		var cop: Vector3 = attack_target.global_position
+		var clim: float = attack_range + _pad_of(target) + 0.3
+		var olim: float = attack_range + _target_pad + 0.3
+		var new_in: bool = (ctp.x - cmp.x) * (ctp.x - cmp.x) + (ctp.z - cmp.z) * (ctp.z - cmp.z) <= clim * clim
+		var old_in: bool = (cop.x - cmp.x) * (cop.x - cmp.x) + (cop.z - cmp.z) * (cop.z - cmp.z) <= olim * olim
+		if old_in or not new_in:
+			cav_calm_skips += 1
+			return
 	# ── ОТРЯДНЫЙ ФОКУС: цель вне общей цели отряда — только на длине оружия ──
 	if _Opt.squad_focus and not lock and not target_lock and squad_id > 0 and target != null \
 			and is_instance_valid(target) and target is Unit and _focus_kind \
@@ -5024,6 +5222,19 @@ func command_attack(target: Node3D, forced: bool = true, charge: bool = false,
 		_nav_t = 0.0
 		return
 	atk_orders_n += 1
+	if _Opt.cmd_atk_probe:
+		var _rel: String = "новая"
+		if target == attack_target:
+			_rel = "та же"
+		elif target is Unit and attack_target != null and is_instance_valid(attack_target) and attack_target is Unit \
+				and (target as Unit).squad_id > 0 and (target as Unit).squad_id == (attack_target as Unit).squad_id:
+			_rel = "тот же отряд"
+		var _inr: bool = false
+		if target != null and is_instance_valid(target):
+			var _lim: float = attack_range + _pad_of(target) + 0.3
+			var _dv: Vector3 = target.global_position - global_position
+			_inr = _dv.x * _dv.x + _dv.z * _dv.z <= _lim * _lim
+		_Opt.cmd_atk_note(faction, stat_id, _rel, state, forced, get_instance_id(), _inr, game_ms())
 	if _Opt.cmd_meter:
 		var _ks: String = _Opt.cmd_src
 		_Opt.cmd_src = "ATK:" + (_ks if _ks != "" else "other")
@@ -5054,7 +5265,7 @@ func command_attack(target: Node3D, forced: bool = true, charge: bool = false,
 	# Приказ атаки (ПКМ, [A], приказ ИИ) отряду «вольно» — окно рывка; стойка
 	# «Защита» держит строй. Перехват по дороге (forced=false) окно не взводит
 	# Под [A] цель выдаёт командир (не forced) — рывок взводится и там (ТЗ 18.11.2026, письмо 12)
-	if _Opt.ease_rush and _Opt.ease_rush_order and stance == "attack" \
+	if _Opt.ease_rush and stance == "attack" \
 			and EASE_RUSH_KINDS.has(stat_id) and target != null and is_instance_valid(target) \
 			and target is Unit and _rush_until_ms <= now_ms \
 			and (forced or (_Opt.wall_charge_am and squad_id > 0 and GameManager.squad_under_am(squad_id))):
@@ -5344,7 +5555,7 @@ func _tick_plow(delta: float) -> bool:
 	var any: bool = false
 	for n in near:
 		var v := n as Unit
-		if v == null or not is_instance_valid(v) or v.is_dead() or v.faction == faction:
+		if v == null or not is_instance_valid(v) or v.is_dead() or (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))):
 			continue
 		var vp: Vector3 = v.global_position
 		if (vp.x - np.x) * dirn.x + (vp.z - np.z) * dirn.z < -0.25:
@@ -5368,7 +5579,7 @@ func _tick_plow(delta: float) -> bool:
 		var side := Vector3(dirn.z, 0.0, -dirn.x)
 		for n in near:
 			var v := n as Unit
-			if v == null or not is_instance_valid(v) or v.is_dead() or v.faction == faction:
+			if v == null or not is_instance_valid(v) or v.is_dead() or (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))):
 				continue
 			if v._down_until_ms > 0 or v._stun_until_ms > now_ms \
 					or now_ms - v._cav_hit_ms < PLOW_HIT_GRACE_MS:
@@ -5610,7 +5821,7 @@ func _series_full_pace() -> bool:
 	return false
 
 func pull_up_speed() -> float:
-	if charge_range > 0.0 and _Opt.cav_full_pace:
+	if charge_range > 0.0:
 		return 1.0
 	# Серия срыва/ярости: подход полным ходом (подтягивание шагом съедало рывок под [A])
 	if _Opt.wall_charge_am and _series_full_pace():
@@ -5665,6 +5876,8 @@ func _should_pull_up(dist: float) -> bool:
 ## которого поправка всегда ноль. Считается она один раз при смене цели — а
 ## смена цели событие редкое (см. set_attack_target).
 var _target_pad: float = 0.0
+## Рукопашный у постройки меряет «стену» овалом по рисунку (Building.oval_pad)
+var _pad_oval: bool = false
 
 ## ── ОПОЯСЫВАНИЕ КРУПНОЙ ЦЕЛИ (ТЗ 26.10.2026, блок 3) ───────────────────────
 ## Жалоба владельца: отряд рыцарей, посланный на тролля, бьёт его втроём,
@@ -5701,6 +5914,60 @@ const GIANT_SECTOR_WAIT_LAYER := 0.7
 var _ring_line: int = 0
 var _ring_ep: int = -1
 static var gsec_waits: int = 0
+
+## ── ОБСТУПАНИЕ ПОСТРОЙКИ (ТЗ 17.12.2026, блок 2, п. 4; ручка bld_attack_surround) ──
+## Скриншоты владельца: конница бьёт крепость 2-3 клиньями с одной стороны,
+## остальные ждут сзади (bld_rear_hold: ряды ≥ 2 стоят строем; сектора отрядов
+## на дуге подхода RING_ARC), вокруг здания свободно. Теперь рукопашнику и
+## всаднику при подходе к постройке раздаётся ЛИЧНОЕ место на периметре
+## (GameManager.bld_slot_claim: ближайшая свободная ячейка окружности от его
+## азимута, шаг BLD_SLOT_GAP, второй слой — длинному оружию). К месту идёт по
+## кольцу вокруг здания (радиус — за спинами бьющих), дотянувшийся раньше бьёт
+## там, где стоит. Мест нет / место недостижимо / не дошёл за BSLOT_PATIENCE_MS —
+## прежнее поведение (сектор отряда, ожидание заднего ряда)
+const BSLOT_CLAIM_M := 22.0
+const BSLOT_WALK_OUT := 1.3
+const BSLOT_WALK_ARC := 2.2
+const BSLOT_WALK_STEP := 3.0
+const BSLOT_PATIENCE_MS := 14000
+const BSLOT_ARRIVE := 0.45
+var _bslot_bid: int = 0
+var _bslot_on: bool = false
+var _bslot_at: bool = false
+var _bslot_ang: float = 0.0
+var _bslot_r: float = 0.0
+var _bslot_ms: int = 0
+static var bslot_claims: int = 0
+static var bslot_fails: int = 0
+static var bslot_drops: int = 0
+
+func _bslot_claim(mp: Vector3) -> void:
+	var b := attack_target as Building
+	if b == null:
+		return
+	_bslot_bid = b.get_instance_id()
+	_bslot_on = false
+	_bslot_at = false
+	if squad_id <= 0 or not pursues_target() or _stance_holds_ground():
+		return
+	if faction != Constants.FACTION_PLAYER and not _Opt.bld_surround_ai:
+		return
+	var wide: int = 2 if sep_radius() > 0.45 else 1
+	var res: Vector3 = GameManager.bld_slot_claim(b, self, mp, wide, attack_range)
+	if res.x == INF:
+		bslot_fails += 1
+		return
+	_bslot_ang = res.x
+	_bslot_r = res.y
+	_bslot_ms = now_ms
+	_bslot_on = true
+	bslot_claims += 1
+
+func _bslot_drop() -> void:
+	if _bslot_on:
+		_bslot_on = false
+		bslot_drops += 1
+		GameManager.bld_slot_release(_bslot_bid, get_instance_id())
 
 func _ring_note(target: Node3D) -> void:
 	_ring_on = false
@@ -5943,6 +6210,17 @@ func _tgt_account(target: Node3D) -> void:
 		_tgt_prev_id = attack_target.get_instance_id()
 	_tgt_switch_ms = now_ms
 
+## Цель — боец или постройка союзной по лобби стороны (зовётся только при
+## включённых союзах: Constants.alliances_on)
+func _ally_target(target: Node3D) -> bool:
+	if target == null or not is_instance_valid(target):
+		return false
+	var tf: Variant = target.get("faction")
+	if tf == null or int(tf) == faction or not Constants.allied(faction, int(tf)):
+		return false
+	GameManager.ally_refusals += 1
+	return true
+
 const TGT_SPAM_WINDOW_MS := 5000
 const TGT_SPAM_LIMIT := 10
 var _tsp_t0: int = -100000
@@ -5954,13 +6232,16 @@ func set_attack_target(target: Node3D) -> void:
 	if _Opt.ff_guard and target != null and target is Unit and is_instance_valid(target) and (target as Unit).faction == faction:
 		if _Opt.ff_trace and Unit.ff_stacks.size() < 12 and not str(get_stack()).contains("_restore_orders"): Unit.ff_stacks.append("%s → %s: %s" % [stat_id, (target as Unit).stat_id, str(get_stack().slice(1, 6))])
 		return
+	# Союзник по лобби целью не берётся (ручка lobby_alliances)
+	if Constants.alliances_on and _ally_target(target):
+		return
 	# Строгое перемирие: цель на базе игрока не берётся (ТЗ 04.11.2026)
 	if target != null and faction != Constants.FACTION_PLAYER and _Opt.truce_strict \
 			and GameManager.truce_refuses(self, target):
 		return
 	# Перемирие с ордой: боец игрока без приказа мирную орду целью не берёт
 	# (01.12.2026 вечер, ручка truce_horde_calm; см. GameManager.truce_player_refuses)
-	if target != null and _Opt.truce_horde_calm and faction == Constants.FACTION_PLAYER \
+	if target != null and (_Opt.truce_horde_calm or _Opt.truce_red_calm) and faction == Constants.FACTION_PLAYER \
 			and not target_lock and GameManager.truce_player_refuses(self, target):
 		return
 	# Призрак «последнего выжившего» целью не берётся — ни замком, ни отрядной
@@ -5988,6 +6269,8 @@ func set_attack_target(target: Node3D) -> void:
 	# Учёт смен цели — только под измерителем стендов (аудит 6000, 09.11.2026)
 	if _Opt.scan_meter:
 		_tgt_account(target)
+	if target != null and _shock_k == 1:
+		_cav_sw_ms = now_ms
 	if target != null:
 		wake_physics()
 		# Призрак, взявший цель, дерётся — и перестаёт быть невидимым (п. 3
@@ -6008,8 +6291,16 @@ func set_attack_target(target: Node3D) -> void:
 			GameManager.army.set_attackers(prev._soa, prev.attackers)
 	if target == null:
 		tgt_drop_n += 1
+		if _Opt.cmd_atk_probe:
+			_Opt.cmd_drop_note(get_instance_id(), game_ms(), stat_id, faction)
 	elif attack_target != null and is_instance_valid(attack_target):
 		tgt_sw_n += 1
+	# Место на периметре постройки — на одну цель (bld_attack_surround)
+	if _bslot_bid != 0:
+		if _bslot_on:
+			_bslot_on = false
+			GameManager.bld_slot_release(_bslot_bid, get_instance_id())
+		_bslot_bid = 0
 	attack_target = target
 	_tgt_set_ms = game_ms()
 	# Смена цели — смена направления и рода позы (атака/оборона): событие.
@@ -6044,6 +6335,7 @@ func set_attack_target(target: Node3D) -> void:
 	# Габарит цели — сюда же, по тому же поводу: смена цели редка, а читают
 	# поправку каждый кадр (см. _target_pad)
 	_target_pad = _pad_of(target)
+	_pad_oval = _Opt.bld_ring_oval and target is Building and pursues_target() and not ranged_kind()
 	_ring_note(target)
 	# Якорь поводка отряда — откуда боец пошёл за этой погоней (см. CHASE_LEASH)
 	if target != null:
@@ -6057,7 +6349,7 @@ func set_attack_target(target: Node3D) -> void:
 		var tu2 := target as Unit
 		if tu2 != null:
 			trow = tu2._soa
-		GameManager.army.set_target(_soa, trow)
+		GameManager.army.set_target_has(_soa, trow, target != null)
 	if target != null:
 		if not target.died.is_connected(_on_attack_target_died):
 			target.died.connect(_on_attack_target_died)
@@ -6115,7 +6407,7 @@ func _on_attack_target_died(who: Node) -> void:
 	# унаследовала бы «стену» погибшего здания (см. _target_pad)
 	_target_pad = 0.0
 	if _soa >= 0:
-		GameManager.army.set_target(_soa, -1)
+		GameManager.army.set_target_has(_soa, -1, false)
 	# ── ВОЗВРАТ ИЗ ТЫЛА ПО СОБЫТИЮ, А НЕ ПО СРОКУ ────────────────────────────
 	# Аренда признака и так истечёт на ближайшей разметке отряда, но здесь
 	# ждать нельзя: без цели тыловому бойцу нечего подпирать, а полный автомат
@@ -6402,7 +6694,7 @@ func _set_anim(want: StringName) -> bool:
 	if not _mm_only and _active_sprite != null:
 		(_active_sprite as Node3D).position.y = _sprite_base_y
 	# Узел ведём синхронно ТОЛЬКО пока он на экране (запасной режим отрисовки)
-	if not _mm_only:
+	if not _mm_only and not (_Opt.sprite_node_quiet and _Opt.mm_render_all):
 		var asp := _active_sprite as AnimatedSprite3D
 		if asp != null:
 			asp.play(want)
@@ -6630,6 +6922,11 @@ func _shield_snd() -> bool:
 		_shield_k = 1 if (stat_id == "warrior" or stat_id == "spearman" or stat_id == "swordsman") else 0
 	return _shield_k == 1
 
+## ── «НАШИ» ДЛЯ ТУМАНА (ТЗ 05.12.2026, общий туман команды) ───────────────
+## Биты фракций, которых туман этого ПК не прячет: своя и союзники по команде.
+## 1 — только игрок (как было). Ставит GameManager._fog_team_apply
+static var fog_mask: int = 1
+
 func _hide_in_fog() -> void:
 	if _far_registered:
 		GameManager.unregister_far(self)
@@ -6834,7 +7131,7 @@ func tick_visual(delta: float, frame: int = -1, anim_every: int = ANIM_EVERY,
 	# на каждого ЧУЖОГО бойца в каждом кадре. При выключенном тумане — а он
 	# выключен во всех перф-стендах и во всех стендах, меряющих звук и тряску, —
 	# это была чистая переплата за заведомо известный ответ
-	if fog_on and faction != Constants.FACTION_PLAYER and state != State.DEAD:
+	if fog_on and ((fog_mask >> faction) & 1) == 0 and state != State.DEAD:
 		if not GameManager.fog_lit_at(gp.x, gp.z):
 			# ── ГАСНЕТ НЕ МГНОВЕННО, А ЧЕРЕЗ ЗАДЕРЖКУ ───────────────────────
 			# Маска тумана пересчитывается раз в FogOfWar.UPDATE_INTERVAL
@@ -6864,7 +7161,7 @@ func tick_visual(delta: float, frame: int = -1, anim_every: int = ANIM_EVERY,
 					_proc_sleeping = true
 					GameManager.note_sleep(self, true, true)
 					if _soa >= 0:
-						GameManager.army.set_flag(_soa, 1 << 16, true)
+						GameManager.army.sleep_mark(_soa, true)
 					set_draw(false)
 				elif _Opt.vis_quiet_rows and _Opt.fog_core and _soa >= 0 \
 						and not _vis_quiet and _fling_left <= 0.0:
@@ -7056,7 +7353,7 @@ func tick_visual(delta: float, frame: int = -1, anim_every: int = ANIM_EVERY,
 		# этот бит (см. ArmyCore.FSleepDraw). Событие редкое — платить нечем
 		GameManager.note_sleep(self, true)
 		if _soa >= 0:
-			GameManager.army.set_flag(_soa, 1 << 16, true)
+			GameManager.army.sleep_mark(_soa, false)
 		set_draw(false)
 		return
 	# ── ТИХАЯ СТРОКА: картинку ведёт ядро, GDScript — только по поводу ─────
@@ -7809,6 +8106,9 @@ func _apply_flip_to_node() -> void:
 func _play_attack_anim(anim: String, dur_ms: int = 500) -> void:
 	if not _has_anim(anim):
 		return
+	# Сеть, этап 2: удар уходит клиентам картинкой (хост, perf_config.net_fx)
+	if GameManager.net_tap:
+		GameManager.net.note_anim(self, anim, dur_ms)
 	_anim_lock_until_ms = Unit.game_ms() + dur_ms
 	# По истечении замка поза обязана вернуться сама (этап E3)
 	_lock_pending = true
@@ -7830,7 +8130,7 @@ func _play_attack_anim(anim: String, dur_ms: int = 500) -> void:
 		_look_frame = 0
 		_anim_phase = 0.0
 		_push_row_anim()
-		if not _mm_only:
+		if not _mm_only and not (_Opt.sprite_node_quiet and _Opt.mm_render_all):
 			var asp := _active_sprite as AnimatedSprite3D
 			if asp != null:
 				asp.stop()
@@ -8028,6 +8328,8 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		_tick_trample(delta)
 	elif _grind_until_ms > 0:
 		_tick_grind(delta)
+	if _shock_k != 0 and state == State.ATTACKING and now_ms >= _lone_chk_ms and _Opt.cav_lone_return and _shock_cav():
+		_lone_return_check()
 	if _shock_k != 0 and state == State.ATTACKING and now_ms >= _shock_coh_ms and _shock_cav():
 		_shock_cohesion()
 	if now_ms < _sweep_until_ms and now_ms >= _sweep_next_ms and _Opt.cav_carry:
@@ -8308,7 +8610,7 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 				if _Opt.core_tick_list and state == State.IDLE and _aggro_timer > 0.0 \
 						and _soa >= 0 and not _panicked and not _stance_holds_ground() \
 						and _fling_vel.x == 0.0 and _fling_vel.z == 0.0 \
-						and _down_until_ms == 0 and may_sleep_physics():
+						and _down_until_ms == 0 and (may_sleep_physics() or _idle_wait_kind()):
 					_idle_wait = true
 					GameManager.army.idle_wait_arm(_soa, _aggro_timer)
 			if _prof: _Opt.prof_add("check_auto_aggro", Time.get_ticks_usec() - _t0)
@@ -8327,11 +8629,11 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 				# PHALANX_ADVANCE_SCAN_MS, шаг в неё ведёт защёлка _closing_gap —
 				# пока она снята, до такта агро бойцу делать нечего. Будят те же
 				# события, что «Вольно»: приказ, удар, цель, паника
-				if _Opt.hold_idle_wait and _Opt.core_tick_list and state == State.IDLE \
+				if _Opt.core_tick_list and state == State.IDLE \
 						and not _closing_gap and _aggro_timer > 0.0 and attack_damage > 0.0 \
 						and not retreating and _soa >= 0 and not _panicked \
 						and _fling_vel.x == 0.0 and _fling_vel.z == 0.0 \
-						and _down_until_ms == 0 and _reform_permit <= 0.0 and may_sleep_physics():
+						and _down_until_ms == 0 and _reform_permit <= 0.0 						and (may_sleep_physics() or _idle_wait_kind()):
 					_idle_wait = true
 					GameManager.army.idle_wait_arm(_soa, _aggro_timer)
 		State.DEAD:
@@ -8679,9 +8981,16 @@ func _effective_speed() -> float:
 			Unit.pace_orphans += 1
 		else:
 			s *= pace_mult
+	# ТЕМП КУЛАКА (ТЗ 16.12.2026, ally_fist): штаб союзника придерживает отряд,
+	# ушедший вперёд своей пачки; срок не подтвердили — темп снят
+	if fist_pace != 1.0 and state == State.MOVING:
+		if Unit.game_ms() > _fist_pace_until_ms:
+			fist_pace = 1.0
+		else:
+			s *= fist_pace
 	# СКОРОСТЬ ПОСТРОЕНИЯ («Награды за заслуги», bonus_reform_speed): ход на
 	# место в строю, пока действует окно смыкания/перестроения (allow_reform_move)
-	if _reform_permit > 0.0 and state == State.MOVING and not sprinting and _Opt.forge_spear_v2:
+	if _reform_permit > 0.0 and state == State.MOVING and not sprinting:
 		var rf: float = GameManager.unit_bonus(faction, stat_id, "bonus_reform_speed")
 		if rf > 0.0:
 			s *= 1.0 + rf
@@ -8694,6 +9003,9 @@ func walk_anim_mult() -> float:
 
 ## Множитель темпа колонны; ставит и снимает только SquadCommander
 var pace_mult: float = 1.0
+## Темп кулака штаба (RedHQ._fist_pace): отряд впереди пачки идёт медленнее
+var fist_pace: float = 1.0
+var _fist_pace_until_ms: int = 0
 ## Срок подтверждения темпа (ставит SquadCommander._pace каждый скан); 0 — бессрочно (кулак штурма)
 var _pace_until_ms: int = 0
 const PACE_TTL_MS := 5000
@@ -8719,7 +9031,7 @@ func _commit_step(step: Vector3) -> void:
 		if _clear_trunk:        sfl |= 1 << 7     # F_CLEAR_TRUNK
 		# ПАНИКУЮЩИЙ ПРОСАЧИВАЕТСЯ СКВОЗЬ ТЕЛА (ТЗ 29.10.2026, п. 3): тем же
 		# битом, что коридор отряда, — чужие тела шаг не блокируют
-		if _clear_enemy or (_panicked and _Opt.panic_pass): sfl |= 1 << 8     # F_CLEAR_ENEMY
+		if _clear_enemy or (_panicked): sfl |= 1 << 8     # F_CLEAR_ENEMY
 		if _trunk_ignore > 0.0: sfl |= 1 << 12    # F_TRUNK_IGNORE
 		# ПОСЛАБЛЕНИЕ ПРИКАЗА ИГРОКА ЕДЕТ ЗДЕСЬ, А НЕ ТОЛЬКО В _move_blocked.
 		# Горячий путь шага — ПАКЕТНЫЙ (очередь → ArmyCore.BatchStep), и
@@ -8731,7 +9043,7 @@ func _commit_step(step: Vector3) -> void:
 		# Отдельного признака заводить не нужно: смысл у обоих один — «этому
 		# бойцу разрешено выбраться из тел, в которых он уже стоит». Разные
 		# поводы, одно правило и один бит в колонке
-		if _forced_move_pass() or _retreat_pass() or breaks_bodies or _mixing:
+		if _forced_move_pass() or _retreat_pass() or breaks_bodies or _mixing or _cav_break_ms > now_ms:
 			sfl |= 1 << 17                        # F_ORDER_PASS
 		# ЗАЯВКА КЛАДЁТСЯ В ОЧЕРЕДЬ АВТОЗАГРУЗКИ, А НЕ УХОДИТ ЗА ГРАНИЦУ ЯЗЫКОВ.
 		# Прямой вызов солвера — это переход границы на КАЖДОГО шагающего
@@ -8900,10 +9212,10 @@ func _move_blocked(step: Vector3) -> void:
 	# БИЛЕТ ПРОХОДА СУЖАЕТ ТЕЛО ДО ЯДРА, А НЕ СНИМАЕТ ЕГО (см. PASS_CORE_FRAC
 	# и ArmyCore.PassCoreFrac — правило обязано совпадать в обеих дорогах)
 	var brad: float = BLOCK_RADIUS
-	var pass_on: bool = _forced_move_pass() or _retreat_pass()
+	var pass_on: bool = _forced_move_pass() or _retreat_pass() or _cav_break_ms > now_ms
 	if pass_on:
 		brad = BLOCK_RADIUS * PASS_CORE_FRAC
-	if not _clear_enemy and not (_panicked and _Opt.panic_pass):
+	if not _clear_enemy and not (_panicked):
 		block = GameManager.unit_grid.enemy_block(self, np, brad, pass_on)
 	if _prof: _Opt.prof_add("mb_enemyblock", Time.get_ticks_usec() - _t)
 	if block.length_squared() > 1e-8:
@@ -9116,7 +9428,7 @@ func _rear_step(delta: float) -> void:
 	# и там скан идёт — ровно тот же, что делает обычный шаг. Экономия дешёвого
 	# шага от этого никуда не девается: он по-прежнему пропускает и воду, и
 	# стволы, и весь боевой автомат
-	if not _clear_enemy and not retreating and not (_panicked and _Opt.panic_pass):
+	if not _clear_enemy and not retreating and not (_panicked):
 		if GameManager.unit_grid.enemy_block(self, np, BLOCK_RADIUS).length_squared() > 1e-8:
 			velocity = Vector3.ZERO
 			return
@@ -9504,7 +9816,7 @@ func _may_unstick() -> bool:
 	# вызволений «cliff» за 6 с, бойцов дёргало по метру, сдачи так и не было.
 	# Стрелок не преследует: стоять у цели в полторы дальности — это ожидание
 	# выстрела или очереди к рубежу, а не застревание
-	if _Opt.unstick_ranged_target and has_target and not pursues_target():
+	if has_target and not pursues_target():
 		var tp: Vector3 = (attack_target as Node3D).global_position
 		var td: float = Vector2(tp.x - p.x, tp.z - p.z).length()
 		# ── …НО НЕ ВЕЧНО (аудит .exe 16.11.2026) ──────────────────────────────
@@ -9517,7 +9829,7 @@ func _may_unstick() -> bool:
 		if td <= attack_range * 1.6 + 2.0 and not waited:
 			return false
 	var near: float = UNSTICK_NEAR
-	if _Opt.unstick_goal_clip and state == State.MOVING and move_target != Vector3.ZERO:
+	if state == State.MOVING and move_target != Vector3.ZERO:
 		var gd: float = Vector2(move_target.x - p.x, move_target.z - p.z).length()
 		near = minf(UNSTICK_NEAR, gd + UNSTICK_GOAL_PAD)
 		if near < UNSTICK_MIN_PROBE:
@@ -9605,7 +9917,7 @@ func _unstick() -> void:
 		# за минуту, 23 вызволения «cliff»). Теперь встаём, а замок живёт:
 		# погоня замка ждёт LOCK_GIVEUP_RETRY_MS и пробует снова; цель,
 		# подошедшая на длину руки, бьётся сразу
-		var keep_lock: bool = _Opt.lock_giveup_keep and target_lock \
+		var keep_lock: bool = target_lock \
 			and faction == Constants.FACTION_PLAYER
 		var k_sq: int = _lock_squad
 		var k_tg = _lock_target
@@ -9834,6 +10146,9 @@ func _process_move(delta: float) -> void:
 	# скольжение вдоль строя держит moved_recently() истинным, и без этого
 	# «упор» у бегущего не наступал никогда (qa_combat_gate D3)
 	var wall: bool = _enemy_contact and (not moved_recently() or (sprinting and _player_run))
+	# Прорыв конницы к своим (ТЗ 17.12.2026): упор телом в бой не разворачивает
+	if wall and _cav_break_ms > now_ms:
+		wall = false
 	# ── КОННИЦА ПОД ПРИКАЗОМ ХОДА РАСТАЛКИВАЕТ (ТЗ 17.11.2026, п. 2) ────────
 	if plow_order and (_plowing or _enemy_contact) and _Opt.cav_plow and not _panicked \
 			and is_cavalry() and _tick_plow(delta):
@@ -9864,7 +10179,7 @@ func _process_move(delta: float) -> void:
 	# встают там, где достанут: линия огня выравнивается по дальности сама
 	if _Opt.am_archer_hold_fire and attack_damage > 0.0 and not retreating \
 			and squad_id > 0 and not pursues_target() and _is_ranged() \
-			and not (_panicked and _Opt.panic_pass) \
+			and not (_panicked) \
 			and GameManager.am_marching.has(squad_id) \
 			and not (line_walk_until_ms > 0 and Unit.game_ms() < line_walk_until_ms):
 		# Стоит «в очереди» за чужим отрядом стрелков (archer_queue_stop):
@@ -9915,7 +10230,7 @@ func _process_move(delta: float) -> void:
 	# перебирают ногами у чужой шеренги до конца замка приказа
 	# Паникующему перехват запрещён (ТЗ 29.10.2026, п. 3): ветка снимала бег и	# звала command_attack, который он отклоняет, — «бег на месте» до конца ступора
 	if attack_damage > 0.0 and not retreating and (wall or not sprinting) \
-			and (wall or free_to_intercept) and not (_panicked and _Opt.panic_pass):
+			and (wall or free_to_intercept) and not (_panicked):
 		# КАСАНИЕ ЧУЖОГО СТРОЯ ПЕРЕБИВАЕТ ТАЙМЕР. Обычный опрос идёт раз в
 		# полсекунды, и за это время боец успевал соскользнуть вдоль вражеской
 		# шеренги и уйти дальше по маршруту, так и не вступив в бой
@@ -9960,7 +10275,11 @@ func _process_move(delta: float) -> void:
 						_set_sprinting(false)
 					var pc0: String = GameManager.probes.ctx
 					GameManager.probes.ctx = "wall_contact" if wall else "march_blocker"   # упор телом — штатный перехват (заказ владельца), а не сброс
+					var _pt2: int = Time.get_ticks_usec() if _Opt.cmd_atk_probe else 0
 					command_attack(blocker, false)
+					if _Opt.cmd_atk_probe:
+						_Opt.cmd_us[2] += Time.get_ticks_usec() - _pt2
+						_Opt.cmd_un[2] += 1
 					GameManager.probes.ctx = pc0
 					# СЦЕПКА: взятый по физическому контакту заслон не
 					# сбрасывается на границе дальности — иначе боец бегает
@@ -10081,6 +10400,12 @@ func _process_move(delta: float) -> void:
 					if _Opt.probes_ext: _nav_rebuild_note()
 					_atk_route = GameManager._nav_spread(mypos, GameManager.squad_leg(squad_id, mypos, move_target, lat2, _nav_clear, false), lat2, _nav_clear, GameManager.squad_half_w(squad_id))
 					_atk_route_i = 0
+					# Рабочий (Worker, ручка worker_route_skip_seen): угол, за которым
+					# уже виден следующий, пропускается — как в _atk_waypoint
+					if _nav_skip_seen_wp():
+						while _atk_route_i + 1 < _atk_route.size() \
+								and not GameManager.nav_blocked(mypos, _atk_route[_atk_route_i + 1], _nav_clear):
+							_atk_route_i += 1
 				else:
 					_nav_t = (NAV_RECHECK_FREE_LONG_SEC if _Opt.march_cad_long else NAV_RECHECK_FREE_SEC) + float(get_instance_id() % 7) * 0.05
 					if not _atk_route.is_empty():
@@ -10126,7 +10451,7 @@ func _process_move(delta: float) -> void:
 		# зажимается остатком: боец садится В точку и прибывает следующим
 		# тиком. Три умножения, без вызовов
 		var mv_step: Vector3 = velocity * delta
-		if _Opt.step_clamp and _route_i >= _route.size() and _atk_route_i >= _atk_route.size():
+		if _route_i >= _route.size() and _atk_route_i >= _atk_route.size():
 			if mv_step.x * mv_step.x + mv_step.z * mv_step.z > dist * dist:
 				mv_step = dir * dist
 		if _prof: _t = Time.get_ticks_usec()
@@ -10300,8 +10625,8 @@ func _process_attack(delta: float) -> void:
 			# у ЭТОГО бойца цели больше нет, но сосед в паре метров ещё может
 			# драться — смыкание не должно выдёргивать его приказом на марш,
 			# иначе следующая же авто-агро проверка ведёт его обратно ("пляска")
-			if squad_id > 0 and not GameManager.squad_in_combat(squad_id):
-				GameManager.call_deferred("squad_close_ranks", squad_id, true)
+			if squad_id > 0 and not GameManager.squad_in_combat(squad_id) and not GameManager.squad_fight_near(squad_id):
+				GameManager.call_deferred("squad_close_ranks_auto", squad_id, true)
 		return
 	# ── ДРЁМА ПЕРЕЗАРЯДКИ: ДЕРУЩИЙСЯ В УПОР НЕ ДУМАЕТ КАЖДЫЙ ТИК ────────────
 	# process_attack — крупнейшая ветка тика свалки (25%, ~900 вызовов на кадр
@@ -10344,6 +10669,10 @@ func _process_attack(delta: float) -> void:
 	# ДАЛЬНОСТЬ С ПОПРАВКОЙ НА ГАБАРИТ ЦЕЛИ (см. _target_pad): до здания
 	# считаем до СТЕНЫ, иначе пехота лезет внутрь коробки, а стрелок жмётся
 	# к ней вплотную
+	if _pad_oval:
+		var ob := attack_target as Building
+		if ob != null:
+			_target_pad = ob.oval_pad(-dir.x, -dir.z)
 	var rng: float = attack_range + _target_pad
 	if _pa: _pa_t = _pa_lap("pa_pre", _pa_t)
 	# В прорыве после удара всадника ведёт _tick_trample: автомат боя молчит
@@ -10358,7 +10687,7 @@ func _process_attack(delta: float) -> void:
 	# копейщики гнали его поштучно до поводка — отряд в [A] «откатывался» на
 	# 6-8 м назад. Без замка игрока бегущего отпускают, как только он ушёл
 	# дальше длины оружия и радиуса агро; дальше — ближайшая цель или покой
-	if _Opt.am_cone_memory and tu != null and tu._panicked and not target_lock \
+	if tu != null and tu._panicked and not target_lock \
 			and dist > maxf(rng + 1.0, AGGRO_RADIUS):
 		panic_chase_drops += 1
 		set_attack_target(null)
@@ -10392,7 +10721,7 @@ func _process_attack(delta: float) -> void:
 	if charge_range > 0.0 and tu != null:
 		# ── СИНХРОННЫЙ РАЗГОН (ТЗ 13.11.2026, cav_sync_charge): один всадник
 		# вышел на рубеж — весь отряд разгоняется разом и бьёт первой линией
-		var sync: bool = _Opt.cav_sync_charge and squad_id > 0 and dist > charge_range \
+		var sync: bool = squad_id > 0 and dist > charge_range \
 				and dist <= charge_range * CAV_SYNC_RANGE_MULT \
 				and now_ms - GameManager.squad_charge_ms(squad_id) <= CAV_SYNC_WINDOW_MS
 		if dist > charge_range and not sync:
@@ -10415,7 +10744,7 @@ func _process_attack(delta: float) -> void:
 				_charge_last = mp
 				# Кабан в откате отряда окно синхронизации не продлевает (цепочка
 				# разгонов прямо в откате — boar_charge_strict)
-				if _Opt.cav_sync_charge and squad_id > 0 and not sync \
+				if squad_id > 0 and not sync \
 						and (not _boar_strict() or now_ms >= charge_cd_end()):
 					GameManager.squad_charge_note(squad_id, now_ms)
 				# ТЗ 22.11.2026, п. Б6 (cav_cd_on_start): откат отряда — с
@@ -10462,7 +10791,9 @@ func _process_attack(delta: float) -> void:
 		return
 	if _pa: _pa_t = _pa_lap("pa_mid", _pa_t)
 	if _pa: _pa_tag = 5
-	if dist > rng:
+	# Со своим местом на периметре постройки боец сперва встаёт на него
+	# (bld_attack_surround): иначе первые дотянувшиеся закрывают подход остальным
+	if dist > rng or (_bslot_on and not _bslot_at):
 		# ── СНОСИМЫЙ МАССОЙ НЕ ШАГАЕТ НАВСТРЕЧУ (ТЗ 10.11.2026, Mass-Push) ──
 		# Снос (GameManager._mass_drift_apply) отодвигает строку на сантиметры
 		# за кадр, а шаг к цели возвращал их тем же кадром — фронт стоял, где
@@ -10637,8 +10968,13 @@ func _process_attack(delta: float) -> void:
 		if _Opt.front_band_hold and tu != null and squad_id > 0 and _fb_hold(mp, dir, dist, tu, rng):
 			return
 		if _pa: _pa_tag = 9
+		# Место на периметре постройки (ТЗ 17.12.2026, bld_attack_surround):
+		# раз на цель, когда подошёл на BSLOT_CLAIM_M
+		if tu == null and _bslot_bid == 0 and _attack_is_forced and _Opt.bld_attack_surround \
+				and dist < rng + BSLOT_CLAIM_M:
+			_bslot_claim(mp)
 		if not target_lock and not _stance_holds_ground() and not holds_ground_on_aggro() \
-				and _should_pull_up(dist):
+				and not _bslot_on and _should_pull_up(dist):
 			# ── ЗАСЛОН ВПЛОТНУЮ ВАЖНЕЕ ПОДТЯГИВАНИЯ (ТЗ 29.09.2026, блок 7) ──
 			# Эта ветка выходила раньше перехвата заслона: гоблин в горловине
 			# брода упирался телом в ЧУЖОГО бойца, а его назначенная цель стояла
@@ -10739,7 +11075,11 @@ func _process_attack(delta: float) -> void:
 				if blk_pull != null and blk_pull != attack_target:
 					if _pa: _pa_tag = 21
 					velocity = Vector3.ZERO
+					var _pt3: int = Time.get_ticks_usec() if _Opt.cmd_atk_probe else 0
 					command_attack(blk_pull, false)
+					if _Opt.cmd_atk_probe:
+						_Opt.cmd_us[3] += Time.get_ticks_usec() - _pt3
+						_Opt.cmd_un[3] += 1
 					_melee_grip = true
 					return
 			dir /= dist
@@ -10884,7 +11224,7 @@ func _process_attack(delta: float) -> void:
 				# марша («красные приходят и стоят», зонд qa_ai_march_answer:
 				# 30 из 30 в покое в 80 м от точки приказа). Отряд соседей
 				# поднимает _end_squad_pursuit ниже
-				var resumed: bool = _Opt.leash_resume_march and _march_pending and _resume_march()
+				var resumed: bool = _march_pending and _resume_march()
 				# ── И ВЕСЬ ОТРЯД ВМЕСТЕ С НИМ (лог партии 26.10.2026) ────────
 				# Снятый якорь отряда не останавливал соседей: каждый мерил
 				# дальше от СВОЕЙ точки касания и срывался поодиночке, через
@@ -10958,7 +11298,7 @@ func _process_attack(delta: float) -> void:
 		# (ветка «гнаться не буду» ниже). Замок приказа при этом цел: выбьют
 		# соседа — _lock_next_victim вернёт бойца к назначенному отряду
 		if _pa: _pa_tag = 13
-		if not _stance_holds_ground() and not retreating and not sprinting:
+		if not _stance_holds_ground() and not retreating and not sprinting and not _bslot_on:
 			if _tick_stuck(delta, _stuck_dist(dist, _atk_route, _atk_route_i, mp)) 					and _stuck_streak >= STUCK_RETARGET_STREAK:
 				var alt := _find_nearest_enemy_in_range(STUCK_RETARGET_RANGE, "stuck_retarget")
 				if alt != null and alt != attack_target:
@@ -11041,7 +11381,9 @@ func _process_attack(delta: float) -> void:
 		# ТЗ 21.11.2026 вечер (bld_rear_hold): у постройки бьют ряды 0-1, кто
 		# достаёт; задние ряды рукопашного отряда встают строем на глубине своего
 		# ряда и ждут (выбит передний — ряд пересчитается, и боец шагнёт вперёд)
-		if _Opt.bld_rear_hold and squad_id > 0 and attack_target is Building and pursues_target() 				and _live_rank >= 2 and dist <= rng + 1.2 * float(_live_rank) + 1.0:
+		if _bslot_on and now_ms - _bslot_ms > BSLOT_PATIENCE_MS:
+			_bslot_drop()
+		if _Opt.bld_rear_hold and not _bslot_on and squad_id > 0 and attack_target is Building and pursues_target() 				and _live_rank >= 2 and dist <= rng + 1.2 * float(_live_rank) + 1.0:
 			velocity = Vector3.ZERO
 			_facing = dir
 			bld_rear_waits += 1
@@ -11057,7 +11399,25 @@ func _process_attack(delta: float) -> void:
 				GameManager.army.autopilot_arm_stand(_soa, dir.x, dir.z, BLD_WAIT_CADENCE)
 			return
 		var nav_goal: Vector3 = Vector3.INF
-		if squad_id > 0 and attack_target is Building and dist > rng:
+		if _bslot_on:
+			# ── К СВОЕМУ МЕСТУ НА ПЕРИМЕТРЕ: ПО КОЛЬЦУ ВОКРУГ ЗДАНИЯ ─────────
+			var ba: float = atan2(mp.z - tp.z, mp.x - tp.x)
+			var da: float = wrapf(_bslot_ang - ba, -PI, PI)
+			if absf(da) * _bslot_r > BSLOT_WALK_ARC:
+				var rw: float = rng + BSLOT_WALK_OUT
+				var wa: float = ba + clampf(da, -BSLOT_WALK_STEP / rw, BSLOT_WALK_STEP / rw)
+				nav_goal = Vector3(tp.x + cos(wa) * rw, 0.0, tp.z + sin(wa) * rw)
+			else:
+				nav_goal = Vector3(tp.x + cos(_bslot_ang) * _bslot_r, 0.0, tp.z + sin(_bslot_ang) * _bslot_r)
+			var bgx: float = nav_goal.x - mp.x
+			var bgz: float = nav_goal.z - mp.z
+			var bgl: float = sqrt(bgx * bgx + bgz * bgz)
+			if bgl < BSLOT_ARRIVE and absf(da) * _bslot_r <= BSLOT_WALK_ARC:
+				_bslot_at = true
+			if bgl > 0.05:
+				dir = Vector3(bgx / bgl, 0.0, bgz / bgl)
+				_facing = dir
+		elif squad_id > 0 and attack_target is Building and dist > rng:
 			var anc: Vector3 = GameManager.squad_attack_anchor(squad_id)
 			if anc != Vector3.INF:
 				var adx: float = anc.x - mp.x
@@ -11186,7 +11546,28 @@ func _process_attack(delta: float) -> void:
 				# ближе не идёт — к этой точке и строится дорога
 				var kk: float = maxf(rng - 0.5, 0.0) / dist
 				ntp = Vector3(tp.x + (mp.x - tp.x) * kk, tp.y, tp.z + (mp.z - tp.z) * kk)
+			# Стрелок идёт к точке огня, пока цель та же и стоит там же (ТЗ 17.12.2026)
+			if _fire_spot_tid != 0:
+				if _fire_spot_tid == attack_target.get_instance_id() and tp.distance_squared_to(_fire_spot_tp) < 16.0:
+					ntp = _fire_spot
+				else:
+					_fire_spot_tid = 0
 			var wp: Vector3 = _atk_waypoint(mp, ntp, delta)
+			# ── СТРЕЛКУ ДОРОГА К ЦЕЛИ НЕ НУЖНА — НУЖНА ТОЧКА, ОТКУДА ДОСТАЁТ ────
+			# Цель на плато без спуска (дикие своей карты): под приказом игрока
+			# стрелок стоял в тупике в 30 м и не стрелял. Берём проходимую точку
+			# на своей стороне стены в радиусе оружия от цели — одна на отряд
+			if _nav_dead_end and _fire_spot_tid == 0 and _Opt.lair_spawn_passable and _attack_is_forced \
+					and _is_ranged() and attack_target is Unit:
+				var fsp: Vector3 = _SpotU.fire_spot(squad_id, attack_target.get_instance_id(), mp, tp, rng)
+				if fsp.x != INF:
+					_fire_spot = fsp
+					_fire_spot_tp = tp
+					_fire_spot_tid = attack_target.get_instance_id()
+					_nav_dead_end = false
+					_nav_t = 0.0
+					velocity = Vector3.ZERO
+					return
 			# ── ЦЕЛЬ ЗА СКАЛОЙ БЕЗ ОБХОДА — В СТЕНУ НЕ ИДЁМ (ТЗ 19.09.2026, п. 3)
 			# Раньше «пути нет» означало «иди прямо»: тролль с целью на плато
 			# вставал лбом в угол скалы и стоял там до конца партии
@@ -11194,6 +11575,11 @@ func _process_attack(delta: float) -> void:
 			# (авто-агро возьмёт другую), приказ игрока держится: боец стоит
 			# и переспрашивает путь раз в NAV_RECHECK_SEC — спустится цель,
 			# срубят лес, освободится проход
+			if _nav_dead_end and _bslot_on:
+				# Место на периметре недостижимо — подход прежним путём
+				_nav_dead_end = false
+				_bslot_drop()
+				return
 			if _nav_dead_end:
 				velocity = Vector3.ZERO
 				_facing = dir
@@ -11694,7 +12080,7 @@ func _squad_member_in_reach(sid: int, mp: Vector3) -> Unit:
 ## «красные бегают одиночками по карте и гибнут поодиночке»)
 func _leash_side() -> bool:
 	return faction == Constants.FACTION_PLAYER \
-		or (faction == Constants.FACTION_ENEMY and _Opt.red_leash)
+		or (Constants.is_ai_side(faction))
 
 func _leash_note(target: Node3D) -> void:
 	if target == null or not (target is Unit) or _leash_from.x != INF:
@@ -11723,6 +12109,9 @@ static var panic_chase_drops: int = 0
 const LEASH_FAR_DROP_M := 8.0
 static var leash_far_drops: int = 0
 static var panic_target_refuses: int = 0
+## Пеший без приказа к всаднику дальше этого не идёт (foot_no_chase_cav), м
+const FOOT_CAV_STEP := 4.0
+static var foot_cav_holds: int = 0
 
 ## Ушёл дальше поводка — бросить цель и вернуться. true — погоня оборвана
 func _leash_check(mp: Vector3) -> bool:
@@ -12207,8 +12596,7 @@ func _apply_push(target: Unit, dirn: Vector3) -> void:
 	if _Opt.goblin_no_knockback and faction == Constants.FACTION_GOBLIN and charge_push_mult <= 1.0:
 		push_mass_skips += 1
 		return
-	if _Opt.push_voice:
-		_push_voice(target)
+	_push_voice(target)
 	# Пехота бойца ударом не двигает: первый ряд принимает удар, теснит масса отряда
 	# (GameManager._push_nodes_tick — плавный снос фронта проигрывающего)
 	# ТЗ 19.11.2026, п. 6: и без отряда (одиночки, остатки орды) — пехота от удара не отлетает
@@ -12571,7 +12959,7 @@ func _charge_impact(target: Unit, dirn: Vector3) -> void:
 		var v := n as Unit
 		if v == null or not is_instance_valid(v) or v.is_dead():
 			continue
-		if v.faction == faction or _shielded(v):
+		if (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))) or _shielded(v):
 			continue
 		victims.append(v)
 	if trample > 0 and not victims.is_empty():
@@ -12787,7 +13175,7 @@ func _tick_trample(delta: float) -> void:
 	if _Opt.cav_gap_stop and not spear_proof:
 		for n2 in GameManager.unit_grid.query_radius(np, GAP_SPEAR_R):
 			var g := n2 as Unit
-			if g == null or not is_instance_valid(g) or g.is_dead() or g.faction == faction 					or not g.repels_charge():
+			if g == null or not is_instance_valid(g) or g.is_dead() or (g.faction == faction or (Constants.alliances_on and Constants.allied(faction, g.faction))) 					or not g.repels_charge():
 				continue
 			var gp: Vector3 = g.global_position
 			if (gp.x - np.x) * _tr_dir.x + (gp.z - np.z) * _tr_dir.z < -0.3:
@@ -12799,7 +13187,7 @@ func _tick_trample(delta: float) -> void:
 				return
 	for n in GameManager.unit_grid.query_radius(np, hit_r):
 		var v := n as Unit
-		if v == null or not is_instance_valid(v) or v.is_dead() or v.faction == faction:
+		if v == null or not is_instance_valid(v) or v.is_dead() or (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))):
 			continue
 		var vp: Vector3 = v.global_position
 		var ox: float = vp.x - np.x
@@ -12970,7 +13358,7 @@ func _tick_trample(delta: float) -> void:
 				var lc2: Vector3 = np + _tr_dir * (look * 0.5)
 				for n8 in GameManager.unit_grid.query_radius(lc2, look * 0.5 + SHOCK_LANE_HALF):
 					var e8 := n8 as Unit
-					if e8 == null or not is_instance_valid(e8) or e8.is_dead() or e8.faction == faction \
+					if e8 == null or not is_instance_valid(e8) or e8.is_dead() or (e8.faction == faction or (Constants.alliances_on and Constants.allied(faction, e8.faction))) \
 							or e8.garrisoned or e8._down_until_ms != 0:
 						continue
 					var ex: float = e8.global_position.x - np.x
@@ -12982,7 +13370,7 @@ func _tick_trample(delta: float) -> void:
 			var lc: Vector3 = np + _tr_dir * SHOCK_EXIT_LOOK_M
 			for n9 in (GameManager.unit_grid.query_radius(lc, SHOCK_EXIT_LOOK_M) if not brake_on else []):
 				var e9 := n9 as Unit
-				if e9 != null and is_instance_valid(e9) and not e9.is_dead() and e9.faction != faction and e9._down_until_ms == 0:
+				if e9 != null and is_instance_valid(e9) and not e9.is_dead() and not (e9.faction == faction or (Constants.alliances_on and Constants.allied(faction, e9.faction))) and e9._down_until_ms == 0:
 					ahead = true
 					break
 			if not ahead:
@@ -13007,7 +13395,7 @@ func _charge_fan(hit: Unit, at: Vector3, side: Vector3) -> void:
 	var spear_proof: bool = immune_to_spears()
 	for n in GameManager.unit_grid.query_radius(at, CHARGE_FAN_R):
 		var w := n as Unit
-		if w == null or w == hit or not is_instance_valid(w) or w.is_dead() or w.faction == faction:
+		if w == null or w == hit or not is_instance_valid(w) or w.is_dead() or (w.faction == faction or (Constants.alliances_on and Constants.allied(faction, w.faction))):
 			continue
 		if _shielded(w):
 			continue
@@ -13083,7 +13471,7 @@ func _trample_hit_tail(v: Unit, mp: Vector3, at: Vector3) -> void:
 		return
 	for n in GameManager.unit_grid.query_radius(at, charge_splash):
 		var w := n as Unit
-		if w == null or w == v or not is_instance_valid(w) or w.is_dead() or w.faction == faction:
+		if w == null or w == v or not is_instance_valid(w) or w.is_dead() or (w.faction == faction or (Constants.alliances_on and Constants.allied(faction, w.faction))):
 			continue
 		if w._down_until_ms > 0 or _shielded(w):
 			continue
@@ -13169,14 +13557,14 @@ func _cav_rescan() -> void:
 	# только что велел уходить: 34 перехвата «attack_over_move» у всадников
 	# игрока сериями по 15-20 с (отряды 360/384/408/414) — ПКМ «иди» тонул в
 	# новой цели. Под свежим приказом хода — не перехватываем
-	if _Opt.cav_rescan_respects_move and player_order_active() and attack_target == null:
+	if player_order_active() and attack_target == null:
 		return
 	# ── И С ЦЕЛЬЮ, ОСТАВШЕЙСЯ ОТ ПРОРЫВА (лог .exe 14.11.2026) ──────────────
 	# Замок хода ставит ТОЛЬКО приказ хода (command_attack его гасит), то есть
 	# при живом замке последнее слово игрока — «иди». Цель от прорыва (топтал
 	# на бегу) переживала приказ, условие выше пропускало перескан — отряды
 	# 315/318 давали по 1-2 «attack_over_move» каждые 3 с весь бой
-	if _Opt.cav_rescan_move_strict and player_order_active():
+	if player_order_active():
 		return
 	cav_rescans += 1
 	var mp: Vector3 = global_position
@@ -13397,9 +13785,9 @@ func _charge_heavy_hit(v: Unit, dirn: Vector3, at: Vector3, cav_up: float) -> vo
 func knock_down(sec: float) -> void:
 	if is_dead() or sec <= 0.0:
 		return
-	if _Opt.siege_anchor and is_anchored():
+	if is_anchored():
 		return
-	if _Opt.giant_no_knock and HEAVY_BODIES.has(stat_id) and not _knock_bypass:
+	if HEAVY_BODIES.has(stat_id) and not _knock_bypass:
 		return
 	# Всадника из седла не выбить (ТЗ 17.11.2026, п. 3): урон и толчок — да, падение — нет
 	if _Opt.cav_no_knockdown and is_cavalry():
@@ -13485,10 +13873,10 @@ func _drop_down_prop() -> void:
 func apply_knockback(dirn: Vector3, dist: float, from: Vector3, side_k: float = -1.0) -> void:
 	if dist <= 0.0 or is_dead():
 		return
-	if _Opt.siege_anchor and is_anchored():
+	if is_anchored():
 		return
 	# Тролля, тушу и Свинобосса не сбить (ТЗ 13.11.2026): урон получают, отлёта нет
-	if _Opt.giant_no_knock and HEAVY_BODIES.has(stat_id) and not _knock_bypass:
+	if HEAVY_BODIES.has(stat_id) and not _knock_bypass:
 		return
 	wake_physics()
 	# ── НАПРАВЛЕНИЕ: ПО ВЕКТОРУ УДАРА, А НЕ ВБОК ───────────────────────────
@@ -13555,7 +13943,7 @@ const PUSH_MAX_SPEED := 14.0
 func push_smooth(dirn: Vector3, dist: float, solid: bool = false) -> void:
 	if dist <= 0.0 or is_dead():
 		return
-	if _Opt.siege_anchor and is_anchored():
+	if is_anchored():
 		return
 	if solid:
 		_fling_solid = true
@@ -13610,6 +13998,11 @@ const MASS_HOLD_ENGAGE_M := 0.5
 
 func drown(at: Vector3) -> void:
 	if _drowning or is_dead() or garrisoned:
+		return
+	# Теснота у берега не топит спокойного (ТЗ 17.12.2026, shore_no_push):
+	# из прохода разведения ядра сюда приходят прижатые СВОЕЙ толпой
+	if GameManager.in_sep_pass and _Opt.shore_no_push and GameManager.shore_calm(self):
+		GameManager.shore_spared += 1
 		return
 	_drowning = true
 	var fx = GameManager.ground_fx()
@@ -13695,8 +14088,7 @@ func _tick_fling(delta: float) -> void:
 		_fling_vel = Vector3.ZERO
 		_fling_solid = false
 		# Сбросили в реку — тонет (ТЗ 03.11.2026): брод сушей, сюда не входит
-		if _Opt.drown_fling:
-			drown(np)
+		drown(np)
 		return
 	# ── И У СТЕНЫ (ТЗ 23.10.2026, третье письмо: первопричина ловушек) ─────
 	# Разлёт пишет координату мимо пакетного шага — сбитого заносило в лес-
@@ -13971,6 +14363,8 @@ func should_switch_to_attacker(attacker: Node3D) -> bool:
 	return p.distance_squared_to(au.global_position) < p.distance_squared_to(t.global_position)
 
 func _may_answer_blow(attacker: Node3D) -> bool:
+	if _cav_break_ms > now_ms:
+		return false
 	if not _disengaging and _move_lock <= 0.0:
 		# ── ПОЧЕМУ ЗДЕСЬ НЕТ РАЗДЕЛИТЕЛЯ «ИДУ ПРОЧЬ» ──────────────────────
 		# Замок приказа живёт FORCED_MOVE_SEC, а марш на тридцать метров —
@@ -14057,7 +14451,7 @@ func _nearest_threat(range_limit: float, my_squad_only: bool = false) -> Unit:
 		if raw == null or not is_instance_valid(raw):
 			continue
 		var u := raw as Unit
-		if u == null or u.faction == faction or u.faction < 0 or u.faction >= Constants.FACTION_COUNT 				or u.is_dead() or u.garrisoned or u.is_ghost():
+		if u == null or (u.faction == faction or (Constants.alliances_on and Constants.allied(faction, u.faction))) or u.faction < 0 or u.faction >= Constants.FACTION_COUNT 				or u.is_dead() or u.garrisoned or u.is_ghost():
 			continue
 		var t = u.attack_target
 		if t == null or not is_instance_valid(t):
@@ -14322,7 +14716,7 @@ func _check_auto_aggro() -> void:
 	# столбами среди уцелевших. Пока натиск свеж (CAV_HOT_MS) или отряд в бою
 	var cav_hot: bool = charge_range > 0.0 and _Opt.cav_breakthrough \
 		and (in_fight or now_ms < _cav_hot_until_ms) \
-		and not (_Opt.cav_rescan_respects_move and player_order_active())
+		and not (player_order_active())
 	if cav_hot:
 		watch = maxf(watch, CAV_RESCAN_R)
 	# ── ЦЕНТРОВОЙ НОД ОТРЯДА ОТВЕЧАЕТ ЗА ВЕСЬ ОТРЯД ────────────────────────
@@ -14486,6 +14880,21 @@ func _check_auto_aggro() -> void:
 		# Цель найдена лишь расширенным поиском, а отряд ещё идёт по приказу —
 		# первый пришедший не срывает остальных с марша (qa_attack_move_override
 		# A1); бьём лишь то, до чего дотягиваемся с места
+		# ── ПЕШИЙ ЗА КОННИЦЕЙ САМ НЕ БЕГАЕТ (ТЗ 19.12.2026, foot_no_chase_cav) ──
+		# Сейв 18.12: налётчики орды на кабанах кружат у строя; заметивший их
+		# боец срывал весь отряд («вольно — в бой отрядом», добор общей цели),
+		# каждому доставался всадник в 16-24 м, тот уезжал, отряд шёл назад
+		# строиться — и так по кругу («отбегают, разворачиваются, снова в
+		# атаку»). Пеший отряд игрока без приказа бьёт всадника, дошедшего до
+		# него сам (ближе FOOT_CAV_STEP), и с места за ним не сходит
+		if far and _Opt.foot_no_chase_cav and faction == Constants.FACTION_PLAYER and squad_id > 0 \
+				and nearby is Unit and not target_lock and not _is_ranged() and not is_cavalry() \
+				and (nearby as Unit).is_cavalry() and mypos.distance_to(nb_pos) > FOOT_CAV_STEP:
+			foot_cav_holds += 1
+			var at_hand8 := _find_nearest_enemy_in_range(attack_range, "cav_at_hand")
+			if at_hand8 != null:
+				command_attack(at_hand8, false)
+			return
 		if far and ease_ext and mypos.distance_to(nb_pos) > base_watch \
 				and GameManager.squad_on_march(squad_id):
 			var at_hand7 := _find_nearest_enemy_in_range(attack_range, "ease_at_hand")
@@ -14943,6 +15352,15 @@ func _nearest_of_squad(sid: int, mp: Vector3, fallback: Node3D) -> Node3D:
 	var raw: Variant = GameManager.squads.get(sid)
 	if raw == null:
 		return fallback
+	if _Opt.squad_pick_core:
+		var pk: int = GameManager.army.squad_pick(sid, mp.x, mp.z, 0.0)
+		var pr: int = (pk & 0xFFFFF) - 1
+		var ru: Array = GameManager._row_units
+		# Число строк ядра сошлось со списком узлов — ответ ядра; иначе обход ниже
+		if pr >= 0 and pr < ru.size() and (pk >> 20) == ((raw as Dictionary)["members"] as Array).size():
+			var pu = ru[pr]
+			if pu != null and is_instance_valid(pu) and not pu.is_dead():
+				return pu
 	var best: Node3D = fallback
 	var bd := INF
 	for m in (raw as Dictionary)["members"]:
@@ -15027,7 +15445,7 @@ func _squad_cached_enemy(range_limit: float) -> Node3D:
 	# qa_free_attack flank=1: из 60 дрались 6-9). Пустой ответ чужого скана —
 	# повод посмотреть самому; скан идёт только у отряда, рядом с которым
 	# враг есть (иначе отсекает коридор отряда, _clear_enemy)
-	if found == null and scout != self and _Opt.squad_cache_null_own:
+	if found == null and scout != self:
 		return _find_nearest_enemy_in_range(range_limit, "squad_cache_null")
 	return found
 
@@ -15110,7 +15528,7 @@ func _find_nearest_enemy_in_range(range_limit: float, site: String = "?") -> Nod
 		# и проверка заслона шли этим сканом и брали цель за лесной стеной —
 		# бойцы упирались в деревья. Ближе полосы леса (aggro_forest_run)
 		# проверки нет: вплотную лес между двумя телами не помещается
-		if _Opt.forest_scan_los and best_dist > _Opt.aggro_forest_run \
+		if best_dist > _Opt.aggro_forest_run \
 				and GameManager.forest_between(mp, bp):
 			best = null
 			best_dist = range_limit
@@ -15137,11 +15555,17 @@ func _find_nearest_enemy_in_range(range_limit: float, site: String = "?") -> Nod
 	var snap: Array = GameManager.enemy_buildings_snapshot(faction)
 	var bnodes: Array = snap[0]
 	var bxz: PackedFloat32Array = snap[1]
+	# Отсев по квадрату дальности: корень — только у постройки ближе лучшего (аудит 08.12.2026;
+	# у орды сотня хижин, а скан идёт у каждого ищущего цель)
+	var best_d2: float = best_dist * best_dist
 	for i in range(bnodes.size()):
 		var dx: float = bxz[i * 2] - mp.x
 		var dz: float = bxz[i * 2 + 1] - mp.z
-		var d: float = sqrt(dx * dx + dz * dz)
-		if d < best_dist:
+		var d2: float = dx * dx + dz * dz
+		if d2 < best_d2:
+			var d: float = sqrt(d2)
+			if d >= best_dist:
+				continue
 			var node = bnodes[i]
 			if not is_instance_valid(node):
 				continue
@@ -15155,6 +15579,7 @@ func _find_nearest_enemy_in_range(range_limit: float, site: String = "?") -> Nod
 			if _Opt.mine_capture_no_hit and node.has_method("capturing_faction"):
 				continue
 			best_dist = d
+			best_d2 = d2
 			best = node
 	if _prof: _Opt.prof_add("atk_find_enemy", Time.get_ticks_usec() - _t)
 	return best
@@ -15187,7 +15612,7 @@ func _nearest_visible_enemy(mp: Vector3, range_limit: float) -> Node3D:
 		if raw == null or not is_instance_valid(raw):
 			continue
 		var u := raw as Unit
-		if u == null or u == self or u.faction == faction or u.faction < 0 				or u.faction >= Constants.FACTION_COUNT or u.is_dead() or u.garrisoned 				or u.is_ghost():
+		if u == null or u == self or (u.faction == faction or (Constants.alliances_on and Constants.allied(faction, u.faction))) or u.faction < 0 				or u.faction >= Constants.FACTION_COUNT or u.is_dead() or u.garrisoned 				or u.is_ghost():
 			continue
 		var up: Vector3 = u.position if u._local_xform else u.global_position
 		var d2: float = (up.x - mp.x) * (up.x - mp.x) + (up.z - mp.z) * (up.z - mp.z)
@@ -15252,12 +15677,21 @@ func take_frac_damage(frac: float, attacker: Node3D = null) -> void:
 
 static var retreat_stuck_answers: int = 0   # стендам: ответов застрявшего в отходе
 func take_damage(amount: float, attacker: Node3D = null) -> void:
+	# Сетевой клиент: урон считает хост (снимки несут здоровье и смерти)
+	if GameManager.net_puppet and not GameManager.net_applying:
+		return
 	if attacker != null and faction != Constants.FACTION_PLAYER and is_instance_valid(attacker):
 		var _af: Variant = attacker.get("faction")
 		if _af != null and int(_af) == Constants.FACTION_PLAYER:
 			_hurt_by_player_ms = now_ms
 	if state == State.DEAD:
 		return
+	# Союзник по лобби не ранит (стрела в полёте, брызги, натиск, дуга): урон гаснет
+	if Constants.alliances_on and attacker != null and is_instance_valid(attacker):
+		var _aaf: Variant = attacker.get("faction")
+		if _aaf != null and int(_aaf) != faction and Constants.allied(faction, int(_aaf)):
+			GameManager.ally_dmg_blocked += 1
+			return
 	wake_physics()
 	# ── СПЯЩИЙ ПРОСЫПАЕТСЯ ОТ УДАРА — ВЕСЬ ОТРЯД (ТЗ 22.10.2026) ────────────
 	# Охрана рудника орды (F_DORMANT, физтик снят) будилась только чужим
@@ -15438,8 +15872,9 @@ func take_damage(amount: float, attacker: Node3D = null) -> void:
 	# молча погибал. Идущий по-прежнему уходит; стоящий под ударом — бьёт в
 	# ответ, признак отхода не снимается (пинок крепости переиздаст отход,
 	# когда он снова встанет IDLE)
-	elif retreating and _Opt.retreat_answer_stuck and attacker is Unit and attack_damage > 0.0 \
+	elif retreating and attacker is Unit and attack_damage > 0.0 \
 			and not _panicked and attack_target == null and not moved_recently() \
+			and _cav_break_ms <= now_ms \
 			and not (attacker as Unit).is_dead() and (attacker as Unit).faction != faction \
 			and global_position.distance_to(attacker.global_position) <= attack_range + _pad_of(attacker) + 0.3:
 		retreat_stuck_answers += 1
@@ -15460,7 +15895,7 @@ func take_damage(amount: float, attacker: Node3D = null) -> void:
 		_note_outreach(attacker)
 	elif sprinting and (state == State.IDLE or state == State.MOVING) and attacker \
 			and attack_damage > 0.0 and not retreating and attacker is Unit \
-			and not (attacker as Unit).is_dead() \
+			and not (attacker as Unit).is_dead() and _cav_break_ms <= now_ms \
 			and global_position.distance_to(attacker.global_position) <= LOCK_BLOCKER_RANGE:
 		# ── БЕГУЩЕГО УДАРИЛИ В УПОР — БЕГ КОНЧЕН, ОТВЕЧАЕМ (ТЗ 19.09.2026-3) ─
 		# Раньше бег глушил ответ целиком, и отряд на двойном ПКМ пробегал
@@ -15597,8 +16032,8 @@ func _die() -> void:
 	# нельзя. GameManager сам решит, набралось ли потерь на перестроение.
 	# И ТОЛЬКО если отряд не в бою (см. squad_in_combat) — иначе смыкание
 	# выдёргивает ещё дерущихся соседей погибшего прямо посреди свалки
-	if squad_id > 0 and not GameManager.squad_in_combat(squad_id):
-		GameManager.call_deferred("squad_close_ranks", squad_id)
+	if squad_id > 0 and not GameManager.squad_in_combat(squad_id) and not GameManager.squad_fight_near(squad_id):
+		GameManager.call_deferred("squad_close_ranks_auto", squad_id)
 	# ПРЕДСМЕРТНЫЙ СТОН. Строго при гибели: если вешать его на каждый заметный
 	# урон, в свалке стон превращается в непрерывный вой. Ограничитель держит
 	# не больше трёх голосов сразу — крики выходят россыпью, а не хором

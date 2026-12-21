@@ -1,0 +1,12 @@
+﻿ШЛЮЗ: стендов 10, минут 34
+qa_attack_move_vector_test/Test              КРАСНЫЙ        провалов    1  ошибок   0    178 с
+qa_battle_stress_gateway/Test                ТАЙМАУТ        провалов    3  ошибок   0    600 с
+qa_red_tactics/Test                          КРАСНЫЙ        провалов    1  ошибок   0    121 с
+qa_relic/Test                                КРАСНЫЙ        провалов    1  ошибок   0     18 с
+qa_res2/Test                                 КРАСНЫЙ        провалов    2  ошибок   0     23 с
+qa_sheep_herding/Test                        КРАСНЫЙ        провалов    1  ошибок   0     89 с
+qa_squad_leash_test/Test                     КРАСНЫЙ        провалов    2  ошибок   0    231 с
+qa_tz1021c/Test                              КРАСНЫЙ        провалов    5  ошибок   0    129 с
+qa_order_chase/Test                          ok             провалов    0  ошибок   0    390 с
+qa_tz1120am/Test                             ok             провалов    0  ошибок   0    244 с
+НЕ ЗЕЛЁНЫХ: 8

@@ -217,6 +217,14 @@ func _mobilize(sid: int, fs: int, r: Array, now: int) -> void:
 		for m in men:
 			if (m as Unit).player_order_active():
 				return
+	# Пеший отряд игрока за конницей добором не гоняется (foot_no_chase_cav):
+	# всадника бьёт тот, до кого он дошёл сам
+	if free > 0 and _Opt.foot_no_chase_cav and lead.faction == Constants.FACTION_PLAYER and not lead.is_cavalry():
+		for fm in (GameManager.squads.get(fs, {}) as Dictionary).get("members", []):
+			if fm != null and is_instance_valid(fm) and not (fm as Unit).is_dead():
+				if (fm as Unit).is_cavalry():
+					free = 0
+				break
 	if free > 0:
 		mobs += 1
 		var pc: String = GameManager.probes.ctx

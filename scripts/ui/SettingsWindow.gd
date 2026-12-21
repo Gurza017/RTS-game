@@ -313,6 +313,14 @@ func _tab_game() -> Control:
 	var tt := _check("TutorialTipsCheck", "три подсказки: панель Tab, фронт [1]/[2], остановка Backspace", _GS.tutorial_tips())
 	_row(g, "Подсказки новичку", tt)
 	tt.toggled.connect(func(on: bool): _GS.set_tutorial_tips(on))
+	# Новый дизайн зданий по уровням (ТЗ 17.12.2026, блок 5) — действует сразу
+	var nb := _check("NewBuildingArtCheck", "башни, бараки и крепость меняют вид с каждой ступенью", _GS.new_building_art())
+	_row(g, "Применить новый дизайн зданий", nb)
+	nb.toggled.connect(func(on: bool): _GS.set_new_building_art(on))
+	# Новые иконки улучшений (ТЗ 17.12.2026) — отдельно от дизайна зданий
+	var ni := _check("NewIconsCheck", "значки улучшений кузницы и построек из нового набора", _GS.new_icons())
+	_row(g, "Включить новые иконки", ni)
+	ni.toggled.connect(func(on: bool): _GS.set_new_icons(on))
 
 	# Dev Sandbox (ТЗ 02.11.2026): только до начала партии — в партии карта уже собрана
 	if not in_game:
@@ -409,6 +417,12 @@ func _tab_video() -> Control:
 	vs.toggled.connect(func(on: bool):
 		_GS.set_vsync(on)
 		Engine.max_fps = 0)
+	# Пресет производительности (аудит 08.12.2026) — действует сразу, и в партии
+	var pp := _option(_GS.PERF_LABELS)
+	pp.name = "PerfPresetOpt"
+	pp.selected = _GS.perf_preset()
+	_row(g, "Производительность", pp, "«Высокий FPS»: армия считается на 30 Гц, дальние бойцы и тела проще, 3D в 0.8 разрешения")
+	pp.item_selected.connect(func(i: int): _GS.set_perf_preset(i))
 	var fps := _check("FpsCheck", "счётчик в правом верхнем углу", _GS.show_fps())
 	_row(g, "Отображать FPS", fps)
 	fps.toggled.connect(func(on: bool):

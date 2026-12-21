@@ -709,6 +709,20 @@ func _alive_members(sid: int) -> Array:
 			out.append(m)
 	return out
 
+## Центр отряда для приказов песочницы. Кэш центра в GameManager наполняет
+## коридор отряда на первом такте; отряд, созданный в этом же кадре («Очистить»
+## → расстановка → СТАРТ), в нём ещё не значится — тогда центр считается по
+## живым бойцам, иначе СТАРТ молча не раздавал приказ (шлюз 09.12.2026)
+func _centre_xz(sid: int) -> Vector2:
+	var c: Vector2 = GameManager.squad_centre_xz(sid)
+	if c != Vector2.INF:
+		return c
+	var men := _alive_members(sid)
+	if men.is_empty():
+		return Vector2.INF
+	var p: Vector3 = GameManager._centroid_of(men)
+	return Vector2(p.x, p.z)
+
 func _record_of(sid: int) -> Variant:
 	for r in _records:
 		if int(r["sid"]) == sid:
@@ -776,8 +790,8 @@ func _attack_move(sid: int, tsid: int, men: Array) -> bool:
 	var sc = sm.squad_commander()
 	if sc == null:
 		return false
-	var c: Vector2 = GameManager.squad_centre_xz(sid)
-	var t: Vector2 = GameManager.squad_centre_xz(tsid)
+	var c: Vector2 = _centre_xz(sid)
+	var t: Vector2 = _centre_xz(tsid)
 	if c == Vector2.INF or t == Vector2.INF:
 		return false
 	var dest := Vector3(t.x, 0.0, t.y)
@@ -791,7 +805,7 @@ func _attack_move(sid: int, tsid: int, men: Array) -> bool:
 	return true
 
 func _nearest_enemy_squad(sid: int, side: int) -> int:
-	var c: Vector2 = GameManager.squad_centre_xz(sid)
+	var c: Vector2 = _centre_xz(sid)
 	if c == Vector2.INF:
 		return 0
 	var best := 0
@@ -802,7 +816,7 @@ func _nearest_enemy_squad(sid: int, side: int) -> int:
 		var s2: int = int(r["sid"])
 		if _alive_members(s2).is_empty():
 			continue
-		var c2: Vector2 = GameManager.squad_centre_xz(s2)
+		var c2: Vector2 = _centre_xz(s2)
 		if c2 == Vector2.INF:
 			continue
 		var d: float = c.distance_squared_to(c2)
@@ -2002,16 +2016,6 @@ var ctl_sids: Array = []
 var _ctl_amove: bool = false
 var ctl_orders: int = 0
 
-func set_ctl_enemy(on: bool) -> void:
-	ctl_enemy = on
-	_ctl_amove = false
-	if on:
-		var sm = main.selection_manager
-		if sm != null and is_instance_valid(sm) and sm.has_method("clear_selection"):
-			sm.clear_selection()
-	else:
-		_ctl_select([], false)
-	_set_status("Управление противником: %s" % ("ЛКМ — выбрать, ПКМ — идти/атаковать, [A]+ПКМ — атака по пути" if on else "снято"))
 
 func _ctl_select(sids: Array, add: bool) -> void:
 	if not add:
@@ -2067,7 +2071,7 @@ func ctl_order(wp: Vector3, amove: bool) -> void:
 	var xs: Array = []
 	var zs: Array = []
 	for sid in live:
-		var c: Vector2 = GameManager.squad_centre_xz(sid)
+		var c: Vector2 = _centre_xz(sid)
 		if c != Vector2.INF:
 			xs.append(c.x)
 			zs.append(c.y)

@@ -591,7 +591,7 @@ func _sweep_now(loud: bool) -> void:
 		if n == null or not is_instance_valid(n):
 			continue
 		var u := n as Unit
-		if u == null or u.is_dead() or u.faction == faction:
+		if u == null or u.is_dead() or (u.faction == faction or (Constants.alliances_on and Constants.allied(faction, u.faction))):
 			continue
 		var dp: Vector3 = u.position if u._local_xform else u.global_position
 		var to := Vector3(dp.x - mp.x, 0.0, dp.z - mp.z)

@@ -473,7 +473,7 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 func _tick_aura() -> void:
 	var scr: bool = screech_active()
 	var sup: bool = _OptPB.boss_aura
-	var icons: bool = scr and _OptPB.boss_aura_icons
+	var icons: bool = scr and _OptPB.boss_aura_icons and not _OptPB.aura_plus_hide
 	_ally_sids.clear()
 	if not sup and not scr:
 		suppressed_n = 0
@@ -870,7 +870,7 @@ func _sweep_now() -> void:
 			u.apply_knockback(away.normalized(), _sw_kb(), mp)
 			# После тарана — дубина тролля: накрытый лежит (Troll._release_swing)
 			if brawl:
-				u.knock_down(_GobCfgP.TROLL_KNOCKDOWN_SEC)
+				u._knock_src = Unit.SHOCK_SRC_BOSS; u.knock_down(_GobCfgP.TROLL_KNOCKDOWN_SEC)
 				brawl_knockdowns += 1
 	if n_hit > 0:
 		sweeps += 1
@@ -1181,7 +1181,7 @@ func _ram_hits(mp: Vector3) -> void:
 			sgn = 1.0 if (iid & 1) == 0 else -1.0
 		var away: Vector3 = (side * sgn * 0.85 + _ram_dir * 0.35).normalized()
 		u.apply_knockback(away, _GobCfgP.BOSS_RAM_SIDE_KNOCK, mp)
-		u.knock_down(_GobCfgP.BOSS_RAM_KNOCKDOWN_SEC)
+		u._knock_src = Unit.SHOCK_SRC_BOSS; u.knock_down(_GobCfgP.BOSS_RAM_KNOCKDOWN_SEC)
 		ram_flung += 1
 
 ## Конец тарана: босс в бою «как тролль» BOSS_BRAWL_SEC, цель — ближайший
@@ -1358,7 +1358,7 @@ func _lane_hit(u: Unit, lat: float, side: Vector3, mp: Vector3) -> void:
 			sgc = 1.0 if (u.get_instance_id() & 1) == 0 else -1.0
 		u.apply_knockback((side * sgc * 0.9 + _ram_dir * 0.25).normalized(),
 			_GobCfgP.BOSS_RAM_SIDE_KNOCK, mp)
-		u.knock_down(_GobCfgP.BOSS_RAM_KNOCKDOWN_SEC)
+		u._knock_src = Unit.SHOCK_SRC_BOSS; u.knock_down(_GobCfgP.BOSS_RAM_KNOCKDOWN_SEC)
 		ram_flung += 1
 		return
 	_lane_acc += _GobCfgP.BOSS_LANE_SIDE_DEATH
@@ -1379,7 +1379,7 @@ func _lane_hit(u: Unit, lat: float, side: Vector3, mp: Vector3) -> void:
 		sgn = 1.0 if (u.get_instance_id() & 1) == 0 else -1.0
 	var away: Vector3 = (side * sgn * 0.9 + _ram_dir * 0.25).normalized()
 	u.apply_knockback(away, _GobCfgP.BOSS_RAM_SIDE_KNOCK, mp)
-	u.knock_down(_GobCfgP.BOSS_RAM_KNOCKDOWN_SEC)
+	u._knock_src = Unit.SHOCK_SRC_BOSS; u.knock_down(_GobCfgP.BOSS_RAM_KNOCKDOWN_SEC)
 	ram_flung += 1
 
 func hit_run_phase() -> int:

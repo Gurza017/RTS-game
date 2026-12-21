@@ -731,6 +731,33 @@ const BOSS_REGEN_PER_SEC := 0.004
 const BOSS_ESCORT_VET := 3
 const BOSS_ESCORT_PICKS := 2
 const BOSS_FROM_SEC := 1800.0
+
+## ── РАНГ ВОЛН ПО ЧАСАМ (ТЗ 03.12.2026, ручка perf_config.horde_wave_vet) ──
+## [час партии, с; ранг] по возрастанию: отряд волны/штурма рождается с рангом последней пройденной ступени
+const WAVE_VET_STEPS := [[1800.0, 1], [2700.0, 2], [3600.0, 3]]
+## Потолок ранга волн (по часам и с золотом вместе; убийствами отряд растёт дальше сам)
+const WAVE_VET_MAX := 3
+## ── ЗОЛОТО ОРДЫ В ДЕЛО (ручка perf_config.horde_gold_use, GoblinForgeAI._gold_tick) ──
+## Запас золота на кузницу (ряд V — 1300): ниже него золото не тратится ни на ранг, ни на еду
+const GOLD_KEEP := 2500.0
+## Ранг за золото: +1 к рангу по часам новобранцам волны, не раньше этой секунды; цена за ранг за голову
+const GOLD_RANK_FROM_SEC := 1500.0
+const GOLD_RANK_PER_HEAD := 4.0
+## Обмен на еду: не раньше секунды; золота за единицу еды; потолок еды в минуту; копилка золота сверх GOLD_KEEP не меньше
+const GOLD_FOOD_FROM_SEC := 1200.0
+const GOLD_PER_FOOD := 2.0
+const GOLD_FOOD_MAX_PER_MIN := 120.0
+const GOLD_FOOD_BUFFER := 1500.0
+## Докупка недостачи кузнице: золота за единицу дерева (еда — по GOLD_PER_FOOD)
+const GOLD_PER_WOOD := 3.0
+
+## Ранг волны по часам (0 — новобранцы)
+static func wave_vet_floor(clock_sec: float) -> int:
+	var lvl := 0
+	for st in WAVE_VET_STEPS:
+		if clock_sec >= float((st as Array)[0]):
+			lvl = int((st as Array)[1])
+	return mini(lvl, WAVE_VET_MAX)
 ## Павший полководец снова нанимается через столько игровых секунд (ТЗ 02.11.2026)
 const BOSS_RESPAWN_SEC := 300.0
 ## Клич полководца перед тараном и при кличе ауры — боевой клич гоблинов (ТЗ 02.11.2026)

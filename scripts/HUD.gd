@@ -4,6 +4,8 @@ const _OptSys := preload("res://scripts/perf_config.gd")
 
 const _UIAssets := preload("res://scripts/UIAssets.gd")
 const _GSHud := preload("res://scripts/game_settings.gd")
+const _NewIcons := preload("res://scripts/ui/NewIcons.gd")
+const _TTechHUD := preload("res://scripts/defense/TowerTech.gd")
 const _GobCfgH := preload("res://scripts/goblin/goblin_config.gd")   # срок перемирия для подписи чекбокса
 const _UCfg     := preload("res://scripts/unit_stats_config.gd")
 ## Пресеты сложности: подписи и переключение в меню паузы
@@ -98,7 +100,7 @@ const PANEL_PAD_Y   := 3
 # заказов сразу, прогресс — только на самой первой (активной) ячейке.
 # 5 колонок × 2 ряда = 10 ячеек по QUEUE_ORDER_ICON px — фиксированная сетка,
 # custom_minimum_size не даёт ей ужаться и вытолкнуть соседей при пустой очереди
-const QUEUE_ORDER_ICON := 10    # (было 17)
+const QUEUE_ORDER_ICON := 13    # (было 17, потом 10; ТЗ 18.12.2026 — +30 %)
 const QUEUE_ORDER_COLS := 5
 ## ДВА РЯДА ПО ПЯТЬ (заказ владельца): 5 сверху, 5 снизу. Раньше очередь была
 ## ОДНОЙ строкой — при пяти-шести заказах ячейки уже жались до нечитаемых
@@ -125,11 +127,11 @@ const QUEUE_CELL_GAP    := 3
 ## Пределы стороны ячейки: крупнее MAX не растём (одинокий заказ не должен быть
 ## во всю панель), мельче MIN не жмёмся — иконка перестала бы читаться.
 ## Объявлены ВЫШЕ QUEUE_BOX_INNER: высота зоны считается из них
-const QUEUE_CELL_MAX := 20.0
+const QUEUE_CELL_MAX := 26.0    # ТЗ 18.12.2026: +30 % (было 20)
 const QUEUE_CELL_MIN := 8.0
 ## Внутренний размер зоны (без полей). Ширины хватает на 10 колонок минимального
 ## размера, высоты — ровно на QUEUE_ORDER_ROWS ряда самой крупной ячейки
-const QUEUE_BOX_INNER := Vector2(118.0,
+const QUEUE_BOX_INNER := Vector2(142.0,
 	QUEUE_CELL_MAX * float(QUEUE_ORDER_ROWS) + float(QUEUE_CELL_GAP) * float(QUEUE_ORDER_ROWS - 1))
 
 ## СКОЛЬКО КОЛОНОК В СЕТКЕ ЗАКАЗОВ.
@@ -233,6 +235,7 @@ const FORGE_PANEL_H := FORGE_CAP_H + FORGE_SEP \
 ## силуэту в _icon_texture (см. FRAME_SHEET_ICONS ниже). Прагматичная заглушка,
 ## а не «неправильный путь»: портрета для монаха в проекте попросту нет.
 const UNIT_ICONS := {
+	"tower":    "icon_shield.png",   # вкладка «Башни» кузницы (forge_tower_tab)
 	"worker":   "res://assets/factions/humans/icons/units/Avatars_25.png",
 	"spearman": "res://assets/factions/humans/icons/units/Lancer.png",
 	"archer":   "res://assets/factions/humans/icons/units/Archer.png",
@@ -379,7 +382,7 @@ static func prewarm_panel_art() -> int:
 		if ResourceLoader.exists(ip) and tex_keep(ip) != null:
 			n += 1
 	for uid in UNIT_ICONS:
-		if String(uid) == "economy":
+		if String(uid) == "economy" or String(uid) == "tower":
 			continue
 		for ip2 in [String(UNIT_ICONS[uid]), unit_figure_path(String(uid), Constants.FACTION_PLAYER)]:
 			if not ip2.is_empty() and ResourceLoader.exists(ip2) and tex_keep(ip2) != null:
@@ -529,7 +532,7 @@ static func unit_slot_figure(uid: String, faction: int) -> Texture2D:
 const UNIT_TITLES := {
 	"worker": "Рабочий", "spearman": "Копейщик",
 	"archer": "Лучник",  "warrior": "Рыцарь", "monk": "Монах",
-	"swordsman": "Двуручник", "horseman": "Всадник", "catapult": "Катапульта",
+	"swordsman": "Двуручник", "horseman": "Всадник", "catapult": "Катапульта", "tower": "Башни",
 	"troll": "Тролль", "pig_boss": "Свинобосс",
 	"economy": "Экономика: промыслы, найм, стройка",
 }
@@ -666,6 +669,13 @@ const SCMD_ICONS := {
 	"S": ICON_STANCE_DEFENSE,
 	"F1": ICON_TO_CASTLE,
 }
+## Плитки нового набора для ряда команд (рисует scratchpad cmd_tiles.py;
+## рамка снята с плитки набора, цвет нутра = SCMD_COLORS)
+const SCMD_ICONS_NEW := {
+	"A": "res://assets/ui/icons_new/cmd_attack_move.png",
+	"C": "res://assets/ui/icons_new/cmd_at_ease.png",
+	"S": "res://assets/ui/icons_new/cmd_hold.png",
+}
 const SCMD_COLORS := {
 	"A": Color(0.52, 0.14, 0.12),   # красный — бой
 	"C": Color(0.24, 0.26, 0.34),   # серо-синий — нейтральное состояние
@@ -757,6 +767,9 @@ const WORKER_PANEL_W_BOOST := 1.0
 ## не тронуто: оно про читаемость мелких картинок зданий, а не про рост
 ## панели, и высоту задаёт уже само содержимое
 const WORKER_PANEL_H_BOOST := 1.0
+## Сколько «воздуха» снизу допускает выравнивание верха плашки рабочих по
+## окошку строя (worker_panel_align) при ручке worker_panel_compact, px
+const WORKER_ALIGN_MAX_AIR := 12.0
 const WORKER_ICON_BOOST    := 1.10   # 19.11.2026: 1.25 → 1.10 — панель вровень с окошком строя
 var _worker_boost: bool = false
 
@@ -836,6 +849,7 @@ func _ready() -> void:
 		tutorial_tips = preload("res://scripts/ui/TutorialTips.gd").new()
 		add_child(tutorial_tips)
 	_build_drag_rect()
+	_tuning_banner()
 	ResourceManager.resources_changed.connect(_on_resources_changed)
 	GameManager.keep_vet_changed.connect(_on_keep_vet_changed)
 	GameManager.research_finished.connect(_on_research_finished)
@@ -1294,14 +1308,32 @@ const WORKER_GROUP := "worker"
 const WORKER_GROUP_FIGURE := "res://assets/ui/unit_figures/%s/worker.png"
 var _parent_workers: Array = []
 
+## Рабочий, которого можно выделить: жив, не укрыт в здании (убежище замка,
+## рудник) и под управлением. Тот же фильтр, что у SelectionManager._select_one —
+## иначе полоса родов и карточки считали укрытого, а портрет — нет (ТЗ
+## 02.12.2026, п. 7: «7» на ярлыке и карточках, «6» на портрете)
+static func _worker_pickable(w) -> bool:
+	if w == null or not is_instance_valid(w) or not (w is Worker):
+		return false
+	var wk := w as Worker
+	if wk.is_dead():
+		return false
+	if _OptSys.worker_count_sync and (wk.garrisoned or GameManager.squad_no_control(wk.squad_id)):
+		return false
+	return true
+
+## Панель рабочих открыта из Tab / мульти-выбора (род развёрнут, есть
+## родительский набор или пачка) — там она компактная (worker_tab_compact)
+func _worker_tab_ctx() -> bool:
+	return _expanded_type == WORKER_GROUP or not _parent_sids.is_empty() or not _wpack.is_empty()
+
 ## Свои живые рабочие текущего выделения
 func _selected_workers() -> Array:
 	var out: Array = []
 	if not _OptSys.mixed_worker_group:
 		return out
 	for u in _sel_units:
-		if u != null and is_instance_valid(u) and u is Worker \
-				and (u as Worker).faction == Constants.FACTION_PLAYER and not (u as Worker).is_dead():
+		if _worker_pickable(u) and (u as Worker).faction == Constants.FACTION_PLAYER:
 			out.append(u)
 	return out
 
@@ -1315,7 +1347,7 @@ func _group_workers() -> Array:
 		if not _has_army_squad(_parent_sids):
 			return []
 		for w in _parent_workers:
-			if w != null and is_instance_valid(w) and not (w as Worker).is_dead():
+			if _worker_pickable(w):
 				out.append(w)
 		return out
 	if not _has_army_squad(_selected_squad_ids()):
@@ -1521,6 +1553,66 @@ func _build_idle_widget() -> void:
 
 	_apply_idle_state(_idle_last if _idle_last >= 0 else 0)
 	_build_mine_widget()
+	_build_stuck_widget()
+
+## ── КРУГЛАЯ КНОПКА «?» — ЗАСТРЯВШИЕ РАБОЧИЕ (ТЗ 17.12.2026, блок 2, ручка
+## worker_stuck_mark) ── справа от плашек бездельников и рудников; видна, только
+## пока есть кучки застрявших (scripts/WorkerStuck.gd); клик ведёт камеру к
+## кучке, повторный — к следующей
+const _WStuckHud := preload("res://scripts/WorkerStuck.gd")
+var _stuck_btn: Button = null
+var stuck_btn_clicks: int = 0
+
+func _build_stuck_widget() -> void:
+	if _stuck_btn != null and is_instance_valid(_stuck_btn):
+		return
+	var b := Button.new()
+	b.name = "StuckWorkersWidget"
+	b.position = Vector2(IDLE_WIDGET_LEFT + (IDLE_WIDGET_SIZE + MINE_WIDGET_GAP) * 2.0, IDLE_WIDGET_TOP)
+	b.custom_minimum_size = Vector2(IDLE_WIDGET_SIZE, IDLE_WIDGET_SIZE)
+	b.size = Vector2(IDLE_WIDGET_SIZE, IDLE_WIDGET_SIZE)
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.07, 0.07, 0.13, 0.92)
+	st.set_corner_radius_all(int(IDLE_WIDGET_SIZE * 0.5))
+	_borders(st, 2); st.border_color = Color(0.86, 0.22, 0.18)
+	var hov := st.duplicate() as StyleBoxFlat
+	hov.bg_color = Color(0.20, 0.09, 0.10, 0.96)
+	hov.border_color = Color(1.0, 0.45, 0.38)
+	b.add_theme_stylebox_override("normal", st)
+	b.add_theme_stylebox_override("hover", hov)
+	b.add_theme_stylebox_override("pressed", st)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.text = "?"
+	b.add_theme_font_size_override("font_size", 24)
+	for cn in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(cn, Color(0.96, 0.22, 0.18))
+	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+	b.add_theme_constant_override("outline_size", 4)
+	b.tooltip_text = _WStuckHud.TIP_BTN
+	b.focus_mode = Control.FOCUS_NONE
+	b.visible = false
+	b.pressed.connect(_focus_stuck_workers)
+	add_child(b)
+	_stuck_btn = b
+
+func _focus_stuck_workers() -> void:
+	_WStuckHud.refresh(get_tree(), true)
+	var p: Vector3 = _WStuckHud.next_focus()
+	if not p.is_finite():
+		return
+	stuck_btn_clicks += 1
+	if GameManager.main != null and GameManager.main.has_method("focus_camera_on"):
+		GameManager.main.focus_camera_on(Vector3(p.x, GameManager.get_terrain_height(p.x, p.z), p.z))
+
+func _update_stuck_widget() -> void:
+	if _stuck_btn == null or not is_instance_valid(_stuck_btn):
+		return
+	var on: bool = false
+	if _OptSys.worker_stuck_mark:
+		_WStuckHud.refresh(get_tree())
+		on = _WStuckHud.group_count() > 0
+	if on != _stuck_btn.visible:
+		_stuck_btn.visible = on
 
 ## ── ЗНАЧОК РУДНИКОВ — РЯДОМ С ПЛАШКОЙ БЕЗДЕЛЬНИКОВ (ТЗ 25.10.2026, UI, п. 3)
 ## Был мини-шахтой под монетой в панели ресурсов, с крупной цифрой. Теперь —
@@ -2720,7 +2812,13 @@ func _sync_panel_height() -> void:
 		var fp_top: float = _preset_bar_top()
 		if _OptSys.worker_panel_align and fp_top > 0.0:
 			var tgt: float = get_viewport().get_visible_rect().size.y - float(PANEL_BOTTOM_GAP) - fp_top
-			if tgt > 0.0 and need < tgt:
+			# ── КОМПАКТНО (ТЗ 03.12.2026, п. 3, ручка worker_panel_compact) ──
+			# Ряд карточек рабочих (Tab / слот рабочих над панелью) ниже окошка
+			# строя на 30-40 px — добор «воздухом» давал пустое дно плашки
+			# (скриншот 03.12 01:51). Добираем только мелочь, ровняющую верх
+			# с окошком; большой зазор — панель по содержимому
+			var air_ok: bool = not _OptSys.worker_panel_compact or tgt - need <= WORKER_ALIGN_MAX_AIR
+			if tgt > 0.0 and need < tgt and air_ok:
 				need = tgt
 	# ОБЩАЯ ШИРИНА ЛЕВОГО СТОЛБЦА (см. _panel_w): пока карточка статов на
 	# экране, обе панели тянутся до одного числа. Без карточки навязывать
@@ -2975,7 +3073,7 @@ func fame_panel() -> Control:
 
 func _sync_fame_panel(units: Array) -> void:
 	var hs: Node = null
-	if _OptSys.house_fame and units.size() == 1 and is_instance_valid(units[0]) 			and units[0] is Building and _UCfg.is_house(String((units[0] as Building).building_id)) 			and int((units[0] as Building).faction) == Constants.FACTION_PLAYER 			and not (units[0] as Building).is_dead():
+	if units.size() == 1 and is_instance_valid(units[0]) 			and units[0] is Building and _UCfg.is_house(String((units[0] as Building).building_id)) 			and int((units[0] as Building).faction) == Constants.FACTION_PLAYER 			and not (units[0] as Building).is_dead():
 		hs = units[0]
 	if hs == null:
 		if _fame_panel != null and is_instance_valid(_fame_panel):
@@ -3156,6 +3254,73 @@ func _build_recon_panel(members: Array) -> void:
 	if sid > 0:
 		# ЖИВОЕ ЗДОРОВЬЕ — ТОЛЬКО ЗДЕСЬ: ради него карточку разведки и открывают
 		_show_stat_panel(sid, members, true)
+	# Одиночный враг/дикий (тролль, туша, босс): полоска здоровья над опытом
+	# (ТЗ 17.12.2026, ручка wild_hp_panel)
+	_wild_hp_show(sample if (_OptSys.wild_hp_panel and members.size() == 1) else null)
+
+## ── ПОЛОСКА ЗДОРОВЬЯ ОДИНОЧНОГО ВРАГА В КАРТОЧКЕ РАЗВЕДКИ (wild_hp_panel) ───
+## Стоит в колонке «что выбрано» НАД шкалой опыта; число — поверх полоски.
+## Освежается раз в кадр, пока карточка открыта (_wild_hp_tick): один боец
+var _wild_hp_bar: ProgressBar = null
+var _wild_hp_lbl: Label = null
+var _wild_hp_unit = null     # сырая ссылка: боец мог погибнуть (правило 5)
+var _wild_hp_last: int = -1
+
+func _wild_hp_show(u: Unit) -> void:
+	if u == null:
+		_wild_hp_unit = null
+		if _wild_hp_bar != null and is_instance_valid(_wild_hp_bar):
+			_wild_hp_bar.visible = false
+		return
+	if _xp_bar == null or not is_instance_valid(_xp_bar) or _xp_bar.get_parent() == null:
+		return
+	if _wild_hp_bar == null or not is_instance_valid(_wild_hp_bar):
+		_wild_hp_bar = ProgressBar.new()
+		_wild_hp_bar.name = "WildHP"
+		_wild_hp_bar.custom_minimum_size = Vector2(INFO_W - 8, 12)
+		_wild_hp_bar.show_percentage = false
+		_wild_hp_bar.max_value = 1.0
+		_wild_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bg := StyleBoxFlat.new(); bg.bg_color = Color(0.16, 0.05, 0.05); _corners(bg, 3)
+		bg.border_color = Color(0.05, 0.03, 0.03); _borders(bg, 1)
+		var fl := StyleBoxFlat.new(); fl.bg_color = Color(0.78, 0.20, 0.16); _corners(fl, 3)
+		_wild_hp_bar.add_theme_stylebox_override("background", bg)
+		_wild_hp_bar.add_theme_stylebox_override("fill", fl)
+		_wild_hp_lbl = Label.new()
+		_wild_hp_lbl.name = "WildHPText"
+		_wild_hp_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_wild_hp_lbl.add_theme_font_size_override("font_size", 9)
+		_wild_hp_lbl.add_theme_color_override("font_color", Color(1.0, 0.95, 0.88))
+		_wild_hp_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_wild_hp_lbl.add_theme_constant_override("outline_size", 3)
+		_wild_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_wild_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_wild_hp_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_wild_hp_bar.add_child(_wild_hp_lbl)
+		var par: Node = _xp_bar.get_parent()
+		par.add_child(_wild_hp_bar)
+		par.move_child(_wild_hp_bar, _xp_bar.get_index())
+	_wild_hp_unit = u
+	_wild_hp_last = -1
+	_wild_hp_bar.visible = true
+	_wild_hp_tick()
+
+func _wild_hp_tick() -> void:
+	if _wild_hp_bar == null or not _wild_hp_bar.visible:
+		return
+	var raw = _wild_hp_unit
+	if raw == null or not is_instance_valid(raw) or (raw as Unit).is_dead():
+		_wild_hp_unit = null
+		_wild_hp_bar.visible = false
+		return
+	var u: Unit = raw
+	var hp: int = int(ceil(u.current_health))
+	if hp == _wild_hp_last:
+		return
+	_wild_hp_last = hp
+	var mx: float = maxf(u.max_health, 1.0)
+	_wild_hp_bar.value = clampf(u.current_health / mx, 0.0, 1.0)
+	_wild_hp_lbl.text = "%d / %d" % [hp, int(mx)]
 
 ## Разведка активна прямо сейчас (для стендов и для проверок фокуса)
 func recon_visible() -> bool:
@@ -3178,6 +3343,7 @@ func _refresh_panel() -> void:
 		b.queue_free()
 	_selected_node = null
 	_selected_iid  = 0
+	_bld_group = []
 	_detail_gain = false
 	_detail_icon_path = ""
 	if progress_bar: progress_bar.visible = false
@@ -3188,6 +3354,7 @@ func _refresh_panel() -> void:
 	# Шкала опыта прошлого отряда не переживает смену выделения на здание
 	# (ветки отрядов включают её сами) — иначе у загона висело «Ранг 2 → 3»
 	_update_xp_bar(0)
+	_wild_hp_show(null)
 
 	_clear_queue_ui()
 	_hide_card()
@@ -3205,6 +3372,7 @@ func _refresh_panel() -> void:
 	_cap_watch.clear()
 	_keep_rank_ui.clear()   # и кнопка ранга рыцарей с её радаром
 	_tower_fort_ui.clear()
+	_def_ui.clear()
 	_shelter_ui.clear()
 	_free_alert_bell()      # колокол замка висит на HUD, не в ряду кнопок
 	_last_research_id = ""
@@ -3290,11 +3458,20 @@ func _refresh_panel() -> void:
 	if _bottom_panel: _bottom_panel.visible = true
 
 	var u = units[0]
-	if units.size() == 1:
+	# ── НЕСКОЛЬКО ОДИНАКОВЫХ ЗДАНИЙ (ТЗ 02.12.2026, п. 1, ручка bld_group_panel):
+	# двойной клик по конюшне выделяет обе — панель та же, что у одной, заказ
+	# найма уходит наименее загруженной (_bld_pick_for_order), цифра на иконке —
+	# сумма по группе, точку сбора ПКМ ставит всем (SelectionManager._try_set_rally)
+	_bld_group = _same_bld_group(units)
+	if not _bld_group.is_empty():
+		u = _bld_group[0]
+	if units.size() == 1 or not _bld_group.is_empty():
 		_selected_node = u
 		_selected_iid  = (u as Object).get_instance_id() if u is Object else 0
 		if "current_health" in u and "max_health" in u:
 			info_label.text  = "%s  %d/%d HP" % [u.display_name, int(u.current_health), int(u.max_health)]
+			if not _bld_group.is_empty():
+				info_label.text = "%s ×%d" % [u.display_name, _bld_group.size()]
 		else:
 			info_label.text = u.display_name if "display_name" in u else "Объект"
 
@@ -3333,7 +3510,7 @@ func _refresh_panel() -> void:
 			var tsz: float = TOWER_BTN_SIZE if _OptSys.tower_one_garrison_btn else BTN_SIZE * CASTLE_PANEL_BOOST
 			var tib: float = TOWER_ICON_BOOST if _OptSys.tower_one_garrison_btn else CASTLE_ICON_BOOST
 			# Кнопку «Выпустить» заменяет слот секции «Гарнизон» (ТЗ 26.11.2026, п. 6)
-			if u.has_method("has_garrison") and bool(u.call("has_garrison")) 					and not _gar_post_section(u as Castle):
+			if u.has_method("has_garrison") and bool(u.call("has_garrison")) and not (u as Castle).roof_owned() 					and not _gar_post_section(u as Castle):
 				var g_n: int = (u as Castle).garrison.size()
 				var rb: Button = _cmd("Выпустить", Color(0.20, 0.28, 0.16),
 					func(): _on_tower_release(u as Castle),
@@ -3353,7 +3530,11 @@ func _refresh_panel() -> void:
 				and u.has_method("ballista_installed") \
 				and not bool(u.call("ballista_installed")) and not bool(u.call("ballista_busy")) \
 				and (not (u as Castle).garrison.is_empty() or not (u as Castle)._incoming.is_empty())
-			if u.has_method("ballista_start") and _GSHud.ballistae() and not bal_hide:
+			if _OptSys.tower_one_upgrade and (u as Castle).roof_owned():
+				# Единая кнопка улучшения (щит): отдельной кнопки баллисты нет —
+				# вид башни выбран при постройке, ступень ведёт и баллисту
+				pass
+			elif u.has_method("ballista_start") and _GSHud.ballistae() and not bal_hide:
 				_tower_ballista_cmd(u as Castle, tsz, tib)
 			elif bal_hide and _OptSys.tower_gar_compact and _tower_panel_fixed_for(u) \
 					and button_container != null and is_instance_valid(button_container):
@@ -3406,6 +3587,9 @@ func _refresh_panel() -> void:
 			# УЛУЧШЕНИЯ ЗАМКА (ТЗ 09.11.2026, второе письмо): колонка плиток —
 			# двуручники, конюшня, осадная мастерская
 			_keep_tech_column(u, big)
+			# Улучшение обороны: свои лучники на крыше (ТЗ 07.12.2026 вечер, п. 1)
+			if (u as Castle).roof_owned() and (u as Castle).def_max() > 0:
+				_def_cmd(u as Castle, big, CASTLE_ICON_BOOST)
 			# Тревога (ТЗ 20.10.2026, блок 5) — с 21.10.2026 колокол в ПРАВОМ
 			# ВЕРХНЕМ УГЛУ панели, а не кнопкой ряда; отдельной кнопки слота
 			# укрытых рабочих больше нет — они мини-слотом в «Гарнизоне»
@@ -3457,9 +3641,16 @@ func _refresh_panel() -> void:
 			# ИКОНКА — НЕ ПОРТРЕТ ЛУЧНИКА (ТЗ 18.09.2026, п. 7): с портретом в
 			# ряду найма кнопка читалась как «нанять лучников в бараках»; теперь
 			# стрелы-вниз, узкая, как кнопка ранга Крепости, — ряд не растёт
-			_show_garrison(u as Castle)
-			_garrison_vet_menu(u as Castle)
-			if (u as Castle).has_roof_garrison() and not _OptSys.barracks_panel_v2:
+			# ТЗ 18.12.2026: блока гарнизона и значка посадки/высадки у бараков
+			# НЕТ — лучники на крыше по умолчанию, управление только ступенями
+			# обороны (ручка barracks_no_garrison)
+			if not (_OptSys.barracks_no_garrison and _OptSys.roof_upgrade):
+				_show_garrison(u as Castle)
+				_garrison_vet_menu(u as Castle)
+			# Улучшение обороны бараков (ТЗ 07.12.2026 вечер, п. 4): кнопка справа
+			if (u as Castle).roof_owned() and (u as Castle).def_max() > 0:
+				_def_cmd(u as Castle, bbig, CASTLE_ICON_BOOST)
+			if (u as Castle).has_roof_garrison() and not _OptSys.barracks_panel_v2 and not (u as Castle).roof_owned():
 				_cmd("Выгрузить", Color(0.20, 0.28, 0.16),
 					func(): _on_tower_release(u as Castle),
 					"icon_rain_of_arrows.png", {"title": "Выгрузить лучников с крыши",
@@ -3557,6 +3748,10 @@ func _refresh_panel() -> void:
 			portrait.color = Color(0.24, 0.22, 0.16)
 			info_label.text = "%s  %d/%d HP\nРабочие сдают сюда груз — сразу в казну" % [
 				u.display_name, int(u.current_health), int(u.max_health)]
+			# Компактная панель (ТЗ 19.12.2026, store_panel_compact): строка-пояснение
+			# раздвигала панель пустотой — остаётся подпись с запасом прочности
+			if _OptSys.store_panel_compact:
+				info_label.text = "%s  %d/%d HP" % [u.display_name, int(u.current_health), int(u.max_health)]
 			_eco_upgrade_cmds(u as Building)
 
 		elif u is Smithy and u.faction == Constants.FACTION_PLAYER:
@@ -4248,7 +4443,7 @@ func _maybe_add_ability_buttons(units: Array) -> void:
 				for s_r in mine_r:
 					GameManager.squad_start_rage(int(s_r), false)
 			var rb: Button = _cmd(title, Color(0.42, 0.16, 0.12), on_rage,
-				String(node.get("icon", "")), {"title": title, "lines": lines})
+				_NewIcons.of(node), {"title": title, "lines": lines})
 			if rb != null:
 				rb.clip_contents = true
 				var rad = _CooldownRadialS.new()
@@ -4257,7 +4452,7 @@ func _maybe_add_ability_buttons(units: Array) -> void:
 			continue
 		var btn: Button = _cmd(title, col,
 			func(): _on_buy_squad_ability(units, need, nid),
-			String(node.get("icon", "")), {"title": title, "lines": lines})
+			_NewIcons.of(node), {"title": title, "lines": lines})
 		if btn == null:
 			continue
 		if need.is_empty():
@@ -4336,7 +4531,7 @@ func _add_ability_toggle(units: Array, sids: Array, node_id: String,
 			lines.append(String(ln))
 	var btn: Button = _cmd(title, col,
 		func(): _on_ability_toggle(units, sids, node_id, not on),
-		String(node.get("icon", "")), {"title": title, "lines": lines},
+		_NewIcons.of(node), {"title": title, "lines": lines},
 		0.0, 1.0, on)
 	if btn != null:
 		btn.tooltip_text = "%s — %s" % [title, "ВКЛ" if on else "ВЫКЛ"]
@@ -4407,6 +4602,27 @@ func _on_send_to_castle(sm: SelectionManager) -> void:
 		var s0: int = (m as Unit).squad_id
 		if s0 > 0 and not sids.has(s0):
 			sids.append(s0)
+	# ── ЗДОРОВЫЕ ОСТАЮТСЯ НА МЕСТЕ (ТЗ 07.12.2026, ручка heal_wounded_only) ──
+	# Уходят только раненые или неполные отряды; полностью здоровые приказа
+	# не получают вовсе. Здоровы все — кнопка отвечает плашкой
+	castle_skipped = 0
+	if _OptSys.heal_wounded_only:
+		var hurt: Array = []
+		for s9 in sids:
+			# Рабочие прячутся, а не лечатся: их правило не касается
+			if GameManager.squad_needs_heal(int(s9)) or GameManager.squad_type(int(s9)) == "worker":
+				hurt.append(int(s9))
+		castle_skipped = sids.size() - hurt.size()
+		if hurt.is_empty():
+			if not sids.is_empty():
+				show_notice("Раненых нет — отряды остаются на местах")
+			return
+		sids = hurt
+		var men_h: Array = []
+		for m9 in men:
+			if hurt.has((m9 as Unit).squad_id):
+				men_h.append(m9)
+		men = men_h
 	# ── ВСЕ ОТРЯДЫ УХОДЯТ С ПЕРВОГО КЛИКА (ТЗ 22.10.2026, блок 2) ──────────
 	# Лог партии 22.10, 30:18: девять отрядов одним кликом, в замке 6 + 2 в
 	# пути при лимите 8 — семь отрядов получили отказ и ждали в очереди
@@ -4447,6 +4663,7 @@ func _on_send_to_castle(sm: SelectionManager) -> void:
 ## Теперь они снимаются и из родительского набора панели, и из выделения;
 ## если в выделении никого не осталось — возвращается остаток набора
 var castle_drops: int = 0            # стендам
+var castle_skipped: int = 0          # стендам: сколько здоровых отрядов «В замок» оставил на месте
 func _drop_sent_squads(sm: SelectionManager, gone: Array) -> void:
 	var et: String = _expanded_type
 	var parent: Array = []
@@ -4780,6 +4997,11 @@ func _expand_type_from_parent(unit_id: String) -> void:
 		# Панель — обычная панель артели: детальной панели рода у рабочих нет
 		_expanded_type = unit_id
 		_rebuild_overbar(true)
+		# Род выставлен ПОСЛЕ сборки панели выше (show_selection) — ряд карточек
+		# рабочих и компактная сетка построек появлялись лишь со следующей
+		# пересборкой (ТЗ 02.12.2026, п. 7)
+		if _OptSys.worker_tab_compact:
+			_refresh_panel()
 		return
 	if main != null and main.selection_manager != null:
 		var sm: SelectionManager = main.selection_manager
@@ -4857,6 +5079,16 @@ func _rebuild_squad_strip() -> void:
 	if _expanded_type == "":
 		return
 	var src: Array = _parent_sids if not _parent_sids.is_empty() else _selected_squad_ids()
+	# Карточки рабочих — по тем же рабочим, что портрет и ярлык рода
+	if _expanded_type == WORKER_GROUP and _OptSys.worker_count_sync:
+		var gws: Array = _group_workers()
+		if gws.is_empty():
+			gws = _selected_workers()
+		src = []
+		for w in gws:
+			var wsid: int = (w as Worker).squad_id
+			if wsid > 0 and not src.has(wsid):
+				src.append(wsid)
 	var n := 0
 	for s in src:
 		var sid: int = int(s)
@@ -5261,6 +5493,9 @@ func _refresh_garrison_split() -> void:
 func _gar_post_section(c: Castle) -> bool:
 	if not _OptSys.gar_section_posts or c.faction != Constants.FACTION_PLAYER:
 		return false
+	# Свои стрелки крыши (roof_upgrade): секции «Гарнизон» у башни и бараков нет
+	if c.roof_owned():
+		return false
 	if c.split_slots() or c.is_stronghold() or c.is_in_group("construction_sites"):
 		return false
 	if c.has_method("ballista_blocks_garrison") and bool(c.call("ballista_blocks_garrison")):
@@ -5464,6 +5699,9 @@ func _show_garrison_split(castle: Castle) -> void:
 	rcnt.name = "GarrisonRoofCount"
 	rv.add_child(rcnt)
 	row.add_child(roof_box)
+	# Свои стрелки крыши (roof_upgrade): фиолетовой секции нет вовсе
+	if castle.roof_owned():
+		roof_box.visible = false
 	# 2) ЛЕЧЕНИЕ — 4 × 2, полоска лечения под иконкой
 	var hv := VBoxContainer.new()
 	hv.name = "GarrisonHealBox"
@@ -5475,6 +5713,9 @@ func _show_garrison_split(castle: Castle) -> void:
 	var hg := GridContainer.new()
 	hg.name = "GarrisonSlots"
 	hg.columns = GARRISON_MINI_COLS
+	if castle.roof_owned():
+		# 4 места, +2 за ступень обороны: два ряда
+		hg.columns = maxi(int(ceil(float(castle.heal_limit()) * 0.5)), 2)
 	hg.add_theme_constant_override("h_separation", 2)
 	hg.add_theme_constant_override("v_separation", 2)
 	hv.add_child(hg)
@@ -5516,7 +5757,23 @@ func _show_garrison_split(castle: Castle) -> void:
 	if qn > 0:
 		hcnt.add_theme_color_override("font_color", Color(0.98, 0.90, 0.60))
 	hv.add_child(hcnt)
-	row.add_child(hv)
+	if castle.roof_owned():
+		# «Лечение» — своя аккуратная зелёная рамка
+		var hbox := PanelContainer.new()
+		hbox.name = "GarrisonHealFrame"
+		hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var hs := StyleBoxFlat.new()
+		hs.bg_color = Color(0.10, 0.20, 0.11, 0.86)
+		_borders(hs, 1); _corners(hs, 5)
+		hs.border_color = Color(0.36, 0.72, 0.36, 0.95)
+		hs.content_margin_left = 4; hs.content_margin_right = 4
+		hs.content_margin_top = 1; hs.content_margin_bottom = 1
+		hbox.add_theme_stylebox_override("panel", hs)
+		hcap.add_theme_color_override("font_color", Color(0.62, 0.94, 0.58))
+		hbox.add_child(hv)
+		row.add_child(hbox)
+	else:
+		row.add_child(hv)
 	if not bars.is_empty():
 		var upd := func():
 			for e in bars:
@@ -5718,84 +5975,7 @@ func _card_heal_bar(h: Dictionary, w: float) -> Control:
 	vb.add_child(tm)
 	return vb
 
-## Прежняя плавающая полоса (56 px, над панелью). Не зовётся: заменена
-## секцией выше. Оставлена целиком — механизм рабочий, и если крупные слоты
-## понадобятся снова, возвращать их не придётся писать заново
-func _show_garrison_strip_legacy(castle: Castle) -> void:
-	_hide_garrison()
-	if castle == null or not is_instance_valid(castle):
-		return
-	if castle.garrison.is_empty() and castle._incoming.is_empty():
-		return
 
-	var panel := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.05, 0.07, 0.11, 0.92)
-	_borders(st); _corners(st, 6)
-	st.border_color = Color(0.42, 0.50, 0.30)
-	st.content_margin_left = 8; st.content_margin_right = 8
-	st.content_margin_top  = 6; st.content_margin_bottom = 6
-	panel.add_theme_stylebox_override("panel", st)
-	panel.anchor_left = 0.0; panel.anchor_right = 0.0
-	panel.anchor_top  = 1.0; panel.anchor_bottom = 1.0
-	panel.offset_left   = PANEL_LEFT
-	panel.offset_right  = PANEL_LEFT + float(castle.garrison_limit()) * (GARRISON_SLOT + 8) + 16
-	panel.offset_bottom = PANEL_TOP - 6
-	panel.offset_top    = PANEL_TOP - 6 - (GARRISON_SLOT + 34)
-	add_child(panel)
-	_garrison_strip = panel
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	panel.add_child(row)
-
-	for g in castle.garrison:
-		var rec: Dictionary = g
-		row.add_child(_garrison_slot(castle, int(rec["sid"]), String(rec["type"]), true))
-	for s in castle._incoming:
-		var sid: int = s
-		row.add_child(_garrison_slot(castle, sid, GameManager.squad_type(sid), false))
-
-## Один слот: иконка типа, счётчик состава и кнопка «выпустить»
-func _garrison_slot(castle: Castle, squad_id: int, unit_type: String, inside: bool) -> Control:
-	var vb := VBoxContainer.new()
-	vb.custom_minimum_size = Vector2(GARRISON_SLOT, 0)
-	vb.add_theme_constant_override("separation", 2)
-
-	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(GARRISON_SLOT, GARRISON_SLOT)
-	btn.clip_contents = true
-	btn.text = ""
-	var col: Color = Color(0.16, 0.26, 0.18) if inside else Color(0.24, 0.22, 0.12)
-	var sn := StyleBoxFlat.new(); sn.bg_color = col.darkened(0.2)
-	_borders(sn, 2); _corners(sn, 4)
-	sn.border_color = col.lightened(0.3)
-	var sh := StyleBoxFlat.new(); sh.bg_color = col.lightened(0.15)
-	_borders(sh, 2); _corners(sh, 4)
-	sh.border_color = Color(0.95, 0.88, 0.55)
-	btn.add_theme_stylebox_override("normal", sn)
-	btn.add_theme_stylebox_override("hover",  sh)
-	btn.add_theme_stylebox_override("pressed", sn)
-	var ipath: String = String(UNIT_ICONS.get(unit_type, ""))
-	if ipath and ResourceLoader.exists(ipath):
-		var tex := tex_keep(ipath)
-		if tex != null:
-			btn.add_child(_stretched_icon(tex, 3.0))
-	if inside:
-		btn.pressed.connect(func(): _on_garrison_release(castle, squad_id))
-	vb.add_child(btn)
-
-	var have: int = GameManager.squad_members(squad_id).size()
-	var want: int = _UCfg.squad_size(unit_type)
-	var lbl := Label.new()
-	lbl.text = ("%d/%d" % [have, want]) if inside else "идёт…"
-	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color",
-		Color(0.75, 0.95, 0.75) if have >= want else Color(0.95, 0.85, 0.55))
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_fix_label(lbl, GARRISON_SLOT, 1)
-	vb.add_child(lbl)
-	return vb
 
 func _on_garrison_release(castle: Castle, squad_id: int) -> void:
 	if castle == null or not is_instance_valid(castle):
@@ -8230,6 +8410,44 @@ func _build_worker_menu(worker: Worker, crew: Array = [], size: float = 0.0,
 			card["info"] = inf
 		# Иконка берётся из конфига здания; цена и темп стройки — в карточке
 		var icon: String = String(d.get("icon", ""))
+		# ── ДВЕ БАШНИ: С ЛУЧНИКАМИ И С БАЛЛИСТОЙ (ТЗ 07.12.2026, tower_two_kinds) ──
+		# Постройка одна ("tower"), вид едет с заказом; в углу кнопки — значок вида
+		if bid == "tower" and _OptSys.tower_two_kinds and not locked:
+			for kind in _TTechHUD.KINDS:
+				var kd: String = String(kind)
+				if kd == _TTechHUD.KIND_BALLISTA and not _GSHud.ballistae():
+					continue
+				var kcost: Dictionary = GameManager.tower_kind_cost(worker.faction, kd)
+				var kcard: Dictionary = card.duplicate(true)
+				kcard["title"] = String(_TTechHUD.KIND_NAMES[kd])
+				kcard["cost"] = kcost
+				var kinf: Array = kcard.get("info", [])
+				kinf.append(["Сразу", ("%d лучников на площадке" % _TTechHUD.KIND_ARCHERS_N)
+					if kd == _TTechHUD.KIND_ARCHERS else "баллиста установлена"])
+				kcard["info"] = kinf
+				var kbtn: Button = _cmd(String(_TTechHUD.KIND_NAMES[kd]),
+					_build_bg(ResourceManager.can_afford(worker.faction, kcost)),
+					func(): GameManager.try_worker_build_tower(worker, kd, crew),
+					_tower_kind_icon(kd, icon), kcard, size,
+					icon_boost * (TOWER_ARCHERS_ICON_SCALE if kd == _TTechHUD.KIND_ARCHERS else 1.0))
+				kbtn.name = "Build_tower_" + kd
+				kbtn.set_meta("card", kcard)
+				if _tower_kind_icon(kd, icon) != icon:
+					# Свой рисунок вида (tower_kind_icons): значок в углу не нужен
+					_watch_build_afford(kbtn, kcost, worker.faction, bid)
+					build_btns.append(kbtn)
+					continue
+				var mark := _stretched_icon(_icon_texture(_NewIcons.kind(String(kd), String(_TTechHUD.KIND_ICONS[kd]))))
+				mark.name = "KindMark"
+				var ks: float = kbtn.custom_minimum_size.x
+				mark.offset_left = ks * 0.52
+				mark.offset_top = ks * 0.52
+				mark.offset_right = -ks * 0.04
+				mark.offset_bottom = -ks * 0.04
+				kbtn.add_child(mark)
+				_watch_build_afford(kbtn, kcost, worker.faction, bid)
+				build_btns.append(kbtn)
+			continue
 		var btn: Button = _cmd(String(d.get("name", bid)), col,
 			func(): GameManager.try_worker_build(worker, bid, crew),
 			icon, card, size, icon_boost)
@@ -8261,7 +8479,8 @@ func _build_worker_menu(worker: Worker, crew: Array = [], size: float = 0.0,
 		var ordered: Array = []
 		for want in BUILD_MENU_ORDER:
 			for b0 in build_btns:
-				if String((b0 as Button).name) == "Build_" + String(want):
+				var bn0: String = String((b0 as Button).name)
+				if bn0 == "Build_" + String(want) or (want == "tower" and bn0.begins_with("Build_tower_")):
 					ordered.append(b0)
 		for b1 in build_btns:
 			if not ordered.has(b1):
@@ -8858,7 +9077,7 @@ func _keep_tech_cmd(bld: Building, key: String, size: float) -> Button:
 	# Значок улучшения — левая часть плитки
 	var ic := TextureRect.new()
 	ic.name = "TechIcon"
-	ic.texture = _icon_texture(String(d.get("icon", "icon_hammer.png")))
+	ic.texture = _icon_texture(_NewIcons.of(d, "icon_hammer.png"))
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -8870,19 +9089,22 @@ func _keep_tech_cmd(bld: Building, key: String, size: float) -> Button:
 	btn.add_child(ic)
 	var info: Array = [["Открывает", String(d.get("desc", ""))],
 		["Работы", "%.0f с" % float(lv.get("time", GameManager.ECO_UPG_TIME))]]
-	var card: Dictionary = {"title": String(d.get("name", key)), "icon": String(d.get("icon", "")),
+	var card: Dictionary = {"title": String(d.get("name", key)), "icon": _NewIcons.of(d, String(d.get("icon", ""))),
 		"info": info}
 	var base: Color = KEEP_RANK_BASE
 	var mark := TextureRect.new()
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	var msz: float = roundf(bh * TRAIN_UPG_ARROW_FRAC)
-	mark.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	mark.offset_left = -msz - 2.0
-	mark.offset_right = -2.0
-	mark.offset_top = -msz * 0.5
-	mark.offset_bottom = msz * 0.5
+	# ТЗ 18.12.2026: стрелка — строго в правом нижнем углу плитки и того же
+	# размера, что на прочих кнопках улучшений (было 0.86 высоты плитки)
+	var msz: float = clampf(roundf(bh * 0.6), 8.0, 14.0)
+	mark.anchor_left = 1.0; mark.anchor_top = 1.0
+	mark.anchor_right = 1.0; mark.anchor_bottom = 1.0
+	mark.offset_left = -msz - UPG_ARROW_INSET
+	mark.offset_right = -UPG_ARROW_INSET
+	mark.offset_top = -msz - UPG_ARROW_INSET
+	mark.offset_bottom = -UPG_ARROW_INSET
 	if done:
 		card["status"] = "Изучено"
 		card["status_col"] = UPG_CHECK_COLOR
@@ -8930,6 +9152,8 @@ func _keep_tech_cmd(bld: Building, key: String, size: float) -> Button:
 			AudioManager.play_ui("menu_close"))
 	var radar: Control = _RadarProgress.new()
 	radar.name = "TechRadar"
+	if _OptSys.bld_queue_unified and not done and GameManager.bq_waiting(f, "eco", key):
+		_bq_mark_queued(btn, card)
 	radar.visible = busy
 	radar.progress = GameManager.eco_progress(f, key)
 	btn.add_child(radar)
@@ -9071,6 +9295,8 @@ func _train_speed_cmd(bld: Building, key: String, width: float) -> Button:
 			AudioManager.play_ui("menu_close"))
 	var radar: Control = _RadarProgress.new()
 	radar.name = "TrainRadar"
+	if _OptSys.bld_queue_unified and GameManager.bq_waiting(f, "eco", key):
+		_bq_mark_queued(btn, card)
 	radar.visible = busy
 	radar.progress = GameManager.eco_progress(f, key)
 	btn.add_child(radar)
@@ -9184,7 +9410,8 @@ func _keep_rank_cmd(bld: Building, width: float) -> Button:
 			_UCfg.roman(cur), _UCfg.roman(target)]
 		# ТЗ 21.11.2026 (п. 2): одна строка и рыцарь с флажком нового ранга
 		card = {"title": btn.tooltip_text,
-			"lines": ["Новые рыцари Крепости будут выходить с рангом %s" % _UCfg.roman(target)],
+			"lines": ["Новые рыцари Крепости будут выходить с рангом %s" % _UCfg.roman(target),
+				"ПКМ — отменить (цена вернётся)"],
 			"icon": unit_figure_path("warrior", f), "vet_flag": target}
 		base = KEEP_RANK_BUSY
 		btn.disabled = true
@@ -9216,9 +9443,23 @@ func _keep_rank_cmd(bld: Building, width: float) -> Button:
 	btn.mouse_exited.connect(_hide_card)
 	btn.tree_exiting.connect(_hide_card)
 	btn.pressed.connect(func(): _on_keep_vet_buy(bld))
+	# ТЗ 10.12.2026 п. 1: ПКМ по идущему исследованию ранга — отмена с возвратом
+	# цены (как у остальных улучшений замка; кнопка погашена, но gui_input ловит)
+	btn.gui_input.connect(func(e: InputEvent):
+		var mb := e as InputEventMouseButton
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT \
+				and is_instance_valid(bld) and GameManager.keep_vet_cancel(bld.faction):
+			AudioManager.play_ui("menu_close")
+			_reselect_now())
 	# Радар живёт на кнопке всегда, но виден только на время исследования
 	var radar: Control = _RadarProgress.new()
 	radar.name = "RankRadar"
+	if _OptSys.bld_queue_unified and GameManager.bq_waiting(f, "keep_vet"):
+		_bq_mark_queued(btn, card)
+		card["title"] = "Ранг рыцарей [ %s ] → [ %s ]: в очереди" % [_UCfg.roman(cur), _UCfg.roman(nxt)]
+		card["lines"] = ["Исследование начнётся, когда дойдёт очередь крепости",
+			"ПКМ — отменить (цена вернётся)"]
+		btn.tooltip_text = String(card["title"])
 	radar.visible = busy
 	radar.progress = GameManager.keep_vet_progress(f)
 	btn.add_child(radar)
@@ -9443,7 +9684,7 @@ func _pure_player_workers(units: Array) -> Array:
 			continue
 		if not (u is Worker) or int((u as Worker).faction) != Constants.FACTION_PLAYER:
 			return []
-		if (u as Worker).is_dead():
+		if not _worker_pickable(u):
 			continue
 		out.append(u)
 	return out
@@ -9451,7 +9692,7 @@ func _pure_player_workers(units: Array) -> Array:
 func _wpack_live() -> Array:
 	var out: Array = []
 	for w in _wpack:
-		if w != null and is_instance_valid(w) and not (w as Worker).is_dead():
+		if _worker_pickable(w):
 			out.append(w)
 	_wpack = out
 	if _wpack_pick != null and (not is_instance_valid(_wpack_pick) or not out.has(_wpack_pick)):
@@ -9927,8 +10168,9 @@ func _tower_fort_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICON_BO
 	var busy: bool = bool(tw.call("fort_busy"))
 	var nxt: Dictionary = tw.call("fort_next")
 	var cost: Dictionary = tw.call("fort_cost")
-	var base_hp: float = _UCfg.building_stat("tower", "max_hp", 1200.0)
-	var card: Dictionary = {"icon": "icon_shield.png",
+	var base_hp: float = _UCfg.building_stat("tower", "max_hp", 1200.0) * Building.hp_mult_for(int(tw.faction))
+	var fort_ic: String = _NewIcons.fort_icon()
+	var card: Dictionary = {"icon": fort_ic,
 		"stats": [{"icon": "icon_heart.png", "label": "Прочность",
 			"value": "%d" % int(tw.max_health)}]}
 	if nxt.is_empty():
@@ -9959,7 +10201,7 @@ func _tower_fort_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICON_BO
 		if not busy:
 			card["cost"] = cost
 	var btn := _cmd("Укрепить башню", TOWER_FORT_COL, func(): _on_tower_fort(tw),
-		"icon_shield.png", card, size, icon_boost)
+		fort_ic, card, size, icon_boost)
 	btn.name = "TowerFortBtn"
 	btn.disabled = nxt.is_empty() or busy
 	if not nxt.is_empty() and not busy:
@@ -9980,20 +10222,9 @@ func _tower_fort_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICON_BO
 	# Зелёная стрелка апгрейда в правом нижнем углу — есть куда расти; на
 	# III (пределе) её нет
 	if not nxt.is_empty():
-		var ar := TextureRect.new()
-		ar.name = "FortUpArrow"
-		ar.texture = _upgrade_arrow_texture()
-		ar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		var asz: float = maxf(12.0, size * 0.30)
-		ar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-		# ТЗ 03.11.2026 (четвёртое письмо): стрелка — в самом углу рамки
-		ar.offset_left = -asz + ECO_ARROW_OUT
-		ar.offset_top = -asz + ECO_ARROW_OUT
-		ar.offset_right = ECO_ARROW_OUT
-		ar.offset_bottom = ECO_ARROW_OUT
-		btn.add_child(ar)
+		_put_upg_arrow(btn, size, 0.32, "FortUpArrow")
+	if busy:
+		_keep_brand_color(btn)
 	var radar: Control = _RadarProgress.new()
 	radar.name = "FortRadar"
 	radar.visible = busy
@@ -10017,6 +10248,8 @@ func _eco_upgrade_cmds(bld: Building) -> void:
 	var keys: Variant = _UCfg.ECO_UPGRADE_SITES.get(String(bld.building_id))
 	if keys == null:
 		return
+	# Хозяин общей очереди складов ищется здесь, при сборке панели (не покадрово)
+	GameManager.bq_host(bld, true)
 	for k in (keys as Array):
 		_eco_upgrade_cmd(bld.faction, String(k), TOWER_BTN_SIZE, TOWER_ICON_BOOST)
 	if not GameManager.eco_upgraded.is_connected(_on_eco_upgraded):
@@ -10066,7 +10299,7 @@ func _eco_upgrade_cmd(f: int, key: String, size: float, icon_boost: float) -> Bu
 	var nxt: Dictionary = GameManager.eco_next(f, key)
 	var cost: Dictionary = GameManager.eco_cost(f, key)
 	var is_meat: bool = key == "meat"
-	var icon: String = String(d.get("icon", "icon_trader.png"))
+	var icon: String = _NewIcons.eco(key, String(d.get("icon", "icon_trader.png")))
 	var cur: float = GameManager.eco_bonus(f, key)
 	var busy: bool = GameManager.eco_busy(f, key)
 	var card: Dictionary = {"icon": icon,
@@ -10111,26 +10344,19 @@ func _eco_upgrade_cmd(f: int, key: String, size: float, icon_boost: float) -> Bu
 		rl.offset_top = 2
 	# Зелёная стрелка — есть куда расти; на пределе её нет
 	if not nxt.is_empty():
-		var ar := TextureRect.new()
-		ar.name = "EcoUpArrow"
-		ar.texture = _upgrade_arrow_texture()
-		ar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		var asz: float = maxf(12.0, size * 0.30)
-		ar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-		# ТЗ 03.11.2026 (четвёртое письмо): стрелка — в самом углу рамки
-		ar.offset_left = -asz + ECO_ARROW_OUT
-		ar.offset_top = -asz + ECO_ARROW_OUT
-		ar.offset_right = ECO_ARROW_OUT
-		ar.offset_bottom = ECO_ARROW_OUT
-		btn.add_child(ar)
+		_put_upg_arrow(btn, size, 0.32, "EcoUpArrow")
 	# Радар прогресса — тот же, что у укрепления башни
 	var radar: Control = _RadarProgress.new()
 	radar.name = "EcoRadar"
+	if _OptSys.bld_queue_unified and GameManager.bq_waiting(f, "eco", key):
+		_bq_mark_queued(btn, card)
 	radar.visible = busy
 	radar.progress = GameManager.eco_progress(f, key)
 	btn.add_child(radar)
+	# Радар — на квадрат значка, под стрелкой; идущая работа — своего цвета
+	_fit_radar_to_icon(btn, radar)
+	if busy:
+		_keep_brand_color(btn)
 	_eco_ui.append({"radar": radar, "f": f, "key": key})
 	return btn
 
@@ -10154,8 +10380,21 @@ func _refresh_eco_upg() -> void:
 			radar.progress = GameManager.eco_progress(int(e["f"]), String(e["key"]))
 
 func _on_eco_buy(f: int, key: String) -> void:
-	if GameManager.eco_buy(f, key):
+	# Общая очередь здания (ТЗ 17.12.2026): заказ — в очередь выделенной постройки
+	var host: Node = null
+	if _OptSys.bld_queue_unified and _selected_node != null and is_instance_valid(_selected_node) \
+			and _selected_node is Building and int((_selected_node as Building).faction) == f:
+		host = _selected_node
+	if GameManager.eco_buy(f, key, host):
 		AudioManager.play_ui("smith_pick")
+		# Значок работ встанет над той постройкой, из панели которой заказано
+		var sm0: Variant = GameManager.main.get("selection_manager") if GameManager.main != null else null
+		if sm0 != null:
+			for u0 in (sm0 as SelectionManager).selected_units:
+				if u0 != null and is_instance_valid(u0) and u0 is Building and int((u0 as Building).faction) == f:
+					# …а при общей очереди складов — над хозяином очереди
+					GameManager.eco_note_site(f, key, GameManager.bq_host(u0 as Building, true))
+					break
 
 func _on_eco_started(_f: int, _k: String) -> void:
 	_reselect_now()
@@ -10163,6 +10402,41 @@ func _on_eco_started(_f: int, _k: String) -> void:
 ## Ступень куплена (в т. ч. другой панелью или загрузкой) — панель пересобрать
 func _on_eco_upgraded(_f: int, _k: String, _lvl: int) -> void:
 	_reselect_now()
+
+## ── ЗЕЛЁНАЯ СТРЕЛКА УЛУЧШЕНИЯ И «ФИРМЕННЫЙ ЦВЕТ» — ОДНО МЕСТО (ТЗ 18.12.2026) ──
+## Стрелку ставили семь копий кода с разными якорями: в очереди — правый
+## ВЕРХНИЙ угол (перекрывала значок, «улетала» при пересборке панели), у
+## плиток замка — середина правого края, у кнопок — за рамкой на 3 px, где
+## её обрезал clip_contents. Теперь одна функция: строго правый нижний угол
+## ВНУТРИ рамки (UPG_ARROW_INSET), сторона — доля стороны кнопки
+const UPG_ARROW_INSET := 1.0
+
+func _put_upg_arrow(btn: Control, side: float, frac: float = 0.34, nm: String = "UpgArrow",
+		tex: Texture2D = null) -> TextureRect:
+	var ar := TextureRect.new()
+	ar.name = nm
+	ar.texture = tex if tex != null else _upgrade_arrow_texture()
+	ar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var asz: float = clampf(roundf(side * frac), 8.0, 20.0)
+	ar.anchor_left = 1.0; ar.anchor_top = 1.0
+	ar.anchor_right = 1.0; ar.anchor_bottom = 1.0
+	ar.offset_left = -asz - UPG_ARROW_INSET
+	ar.offset_top = -asz - UPG_ARROW_INSET
+	ar.offset_right = -UPG_ARROW_INSET
+	ar.offset_bottom = -UPG_ARROW_INSET
+	btn.add_child(ar)
+	return ar
+
+## Кнопка заперта потому, что улучшение ЗАКАЗАНО или ИДЁТ — она остаётся своего
+## цвета (жалоба 18.12: «чёрное состояние заказанного улучшения»). Тема
+## движка подменяла рамку «disabled» тёмно-серой коробкой
+func _keep_brand_color(btn: Button) -> void:
+	if btn == null:
+		return
+	btn.add_theme_stylebox_override("disabled", btn.get_theme_stylebox("normal"))
+	btn.modulate = Color.WHITE
 
 ## Отступ римской цифры ступени от левого края кнопки щита, px
 const FORT_ROMAN_INSET := 9.0
@@ -10200,6 +10474,111 @@ static func _upgrade_arrow_texture() -> ImageTexture:
 	_up_arrow_tex = ImageTexture.create_from_image(img)
 	return _up_arrow_tex
 
+## ── УЛУЧШЕНИЕ ОБОРОНЫ КРЕПОСТИ И БАРАКОВ (ТЗ 07.12.2026 вечер, roof_upgrade) ──
+## Одна кнопка на три ступени (Castle.def_*): римская цифра, зелёная стрелка,
+## радар работ, ПКМ — отмена с возвратом цены. Числа — TowerTech.DEF_LEVELS
+const DEF_UPG_COL := Color(0.16, 0.34, 0.20)
+var _def_ui: Dictionary = {}
+
+func _def_cmd(c: Castle, size: float, icon_boost: float = CASTLE_ICON_BOOST) -> Button:
+	var lvl: int = c.def_level
+	var mx: int = c.def_max()
+	var busy: bool = c.def_busy()
+	var nxt: Dictionary = c.def_next()
+	var cost: Dictionary = c.def_cost()
+	var base_hp: float = _UCfg.building_stat(c.building_id, "max_hp", c.max_health) * c.hp_mult()
+	var keep: bool = c.building_id == "castle"
+	var def_ic: String = _NewIcons.def_icon()
+	var card: Dictionary = {"icon": def_ic,
+		"stats": [{"icon": "icon_heart.png", "label": "Прочность", "value": "%d" % int(c.max_health)},
+			{"icon": "icon_bow.png", "label": "Лучников на крыше", "value": "%d" % c.roof_men_now()}]}
+	if nxt.is_empty():
+		card["title"] = "Оборона усилена полностью"
+		card["status"] = "Предел"
+		card["status_col"] = UPG_CHECK_COLOR
+		card["info"] = [["Ступень", "%d из %d" % [lvl, mx]],
+			["Описание", "Лучники на крыше стреляют сами; павшие возвращаются, пока постройка стоит."]]
+	else:
+		card["title"] = String(nxt.get("name", "Гарнизон лучников"))
+		card["status"] = "Работы идут (ПКМ — отмена)" if busy else "Ступень %d/%d" % [lvl + 1, mx]
+		card["status_col"] = Color(0.56, 0.78, 0.98) if busy else Color(0.80, 0.82, 0.88)
+		var eff: Array = []
+		var prev_sq: int = int((c.def_levels()[lvl - 1] as Dictionary).get("squads", 0)) if lvl > 0 else 0
+		if int(nxt.get("squads", 0)) > prev_sq:
+			eff.append("отряд лучников на крышу (%d стрелков)" % _TTechHUD.roof_men(c.building_id))
+		if float(nxt.get("hp_add", 0.0)) > 0.0:
+			eff.append("прочность +%d" % int(base_hp * float(nxt["hp_add"])))
+		if float(nxt.get("dmg", 0.0)) > 0.0:
+			eff.append("урон стрелков +%d %%" % int(round(float(nxt["dmg"]) * 100.0)))
+		if float(nxt.get("range", 0.0)) > 0.0:
+			eff.append("дальность +%d %%" % int(round(float(nxt["range"]) * 100.0)))
+		if bool(nxt.get("fire", false)):
+			eff.append("горящие стрелы")
+		if _OptSys.roof_fill_top and lvl + 1 >= mx and (c.building_id == "castle" or c.building_id == "barracks"):
+			eff.append("стрелки на весь настил")
+		if keep and nxt.has("heal"):
+			eff.append("мест лечения %d" % int(nxt["heal"]))
+		card["info"] = [["Эффект", ", ".join(eff)],
+			["Описание", "Постройка растёт и крепнет. Лучники встают на крышу сами и не сходят; павшие возвращаются."]]
+		if not busy:
+			card["cost"] = cost
+	var btn := _cmd("Гарнизон лучников", DEF_UPG_COL, func(): _on_def_upgrade(c),
+		def_ic, card, size, icon_boost)
+	btn.name = "DefUpgradeBtn"
+	btn.disabled = nxt.is_empty() or busy
+	if not nxt.is_empty() and not busy:
+		_watch_afford(btn, DEF_UPG_COL, cost, c.faction)
+	btn.gui_input.connect(func(e: InputEvent):
+		var mb := e as InputEventMouseButton
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT \
+				and is_instance_valid(c) and c.def_cancel():
+			AudioManager.play_ui("menu_close")
+			_reselect_now())
+	if lvl > 0:
+		var rl: Label = _add_rank_chevrons(btn, 0)
+		rl.text = _UCfg.roman(lvl)
+		rl.offset_left = FORT_ROMAN_INSET
+		rl.offset_top = 2
+	if not nxt.is_empty():
+		_put_upg_arrow(btn, size, 0.32, "DefUpArrow")
+	if busy:
+		_keep_brand_color(btn)
+	var radar: Control = _RadarProgress.new()
+	radar.name = "DefRadar"
+	if _OptSys.bld_queue_unified and c.bq_waiting("def"):
+		_bq_mark_queued(btn, card)
+	radar.visible = busy
+	radar.progress = c.def_progress()
+	btn.add_child(radar)
+	_fit_radar_to_icon(btn, radar)
+	_def_ui = {"btn": btn, "radar": radar, "host": c}
+	if not c.is_connected("defended", _on_def_done):
+		c.connect("defended", _on_def_done)
+	return btn
+
+func _on_def_upgrade(c: Castle) -> void:
+	if c == null or not is_instance_valid(c):
+		return
+	if c.def_start():
+		AudioManager.play_ui("smith_pick")
+		_reselect_now()
+
+func _on_def_done(_lvl: int) -> void:
+	_reselect_now()
+
+func _refresh_def_upgrade() -> void:
+	if _def_ui.is_empty():
+		return
+	var radar = _def_ui.get("radar")
+	var c = _def_ui.get("host")
+	if radar == null or not is_instance_valid(radar) or c == null or not is_instance_valid(c):
+		_def_ui.clear()
+		return
+	var busy: bool = (c as Castle).def_busy()
+	radar.visible = busy
+	if busy:
+		radar.progress = (c as Castle).def_progress()
+
 func _on_tower_fort(tw: Castle) -> void:
 	if tw == null or not is_instance_valid(tw):
 		return
@@ -10224,7 +10603,7 @@ func _tower_ballista_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICO
 	var mx: int = int(tw.call("ballista_upgrade_max"))
 	var base_reload: float = _UCfg.BALLISTA_RELOAD_SEC
 	var cells: int = _UCfg.BALLISTA_CELLS_FWD + _UCfg.BALLISTA_CELLS_BACK + 1
-	var icon: String = "icon_crossbow.png"
+	var icon: String = _NewIcons.ballista_icon()
 	var card: Dictionary = {"icon": icon, "stats": [
 		{"icon": "icon_bow.png", "label": "Дальность", "value": "%d м" % int(_UCfg.BALLISTA_RANGE)},
 		{"icon": "icon_skull.png", "label": "Линия", "value": "%d клеток" % cells}]}
@@ -10306,19 +10685,9 @@ func _tower_ballista_cmd(tw: Castle, size: float, icon_boost: float = CASTLE_ICO
 		rl.offset_top = 2
 	# Зелёная стрелка — установлена и есть куда расти
 	if on and not nxt.is_empty():
-		var ar := TextureRect.new()
-		ar.name = "BallistaUpArrow"
-		ar.texture = _upgrade_arrow_texture()
-		ar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		var asz: float = maxf(12.0, size * 0.30)
-		ar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-		ar.offset_left = -asz + ECO_ARROW_OUT
-		ar.offset_top = -asz + ECO_ARROW_OUT
-		ar.offset_right = ECO_ARROW_OUT
-		ar.offset_bottom = ECO_ARROW_OUT
-		btn.add_child(ar)
+		_put_upg_arrow(btn, size, 0.32, "BallistaUpArrow")
+	if busy:
+		_keep_brand_color(btn)
 	var radar: Control = _RadarProgress.new()
 	radar.name = "BallistaRadar"
 	radar.visible = busy
@@ -10430,7 +10799,7 @@ func _on_keep_vet_changed(faction: int, _level: int) -> void:
 func _on_keep_vet_buy(bld: Building) -> void:
 	if bld == null or not is_instance_valid(bld):
 		return
-	if GameManager.keep_vet_buy(bld.faction):
+	if GameManager.keep_vet_buy(bld.faction, bld):
 		AudioManager.play_ui("smith_pick")
 		# Панель пересобирается штатно: кнопка гаснет, радар включается
 		var sm = GameManager.main.selection_manager if GameManager.main != null else null
@@ -10508,9 +10877,57 @@ func _train_cmd(bld: Building, unit_id: String, col: Color, size: float = 0.0,
 		_add_rank_chevrons(btn, keep_vet)
 	return btn
 
+## Группа одинаковых своих производственных зданий в выделении (2+), иначе []
+var _bld_group: Array = []
+const BLD_GROUP_IDS := ["barracks", "archery", "stable", "siege_workshop"]
+
+func _same_bld_group(units: Array) -> Array:
+	if not _OptSys.bld_group_panel or units.size() < 2:
+		return []
+	var bid: String = ""
+	var out: Array = []
+	for x in units:
+		if not is_instance_valid(x) or not (x is Building):
+			return []
+		var b := x as Building
+		if b.faction != Constants.FACTION_PLAYER or b.is_dead() 				or b.is_in_group("construction_sites"):
+			return []
+		if bid == "":
+			bid = String(b.building_id)
+			if not BLD_GROUP_IDS.has(bid):
+				return []
+		elif String(b.building_id) != bid:
+			return []
+		out.append(b)
+	return out
+
+## Живые здания группы (или одно здание, если группы нет)
+func _bld_group_of(bld: Building) -> Array:
+	if _bld_group.size() > 1 and _bld_group.has(bld):
+		var out: Array = []
+		for b in _bld_group:
+			if is_instance_valid(b) and not (b as Building).is_dead():
+				out.append(b)
+		if not out.is_empty():
+			return out
+	return [bld]
+
+## Кому отдать заказ: здание с самой короткой очередью (ничья — первое в
+## выделении), так N заказов ложатся по одному на каждое здание
+func _bld_pick_for_order(bld: Building) -> Building:
+	var best: Building = bld
+	var best_n: int = 1 << 30
+	for b in _bld_group_of(bld):
+		var n: int = (b as Building).production_queue.size()
+		if n < best_n:
+			best_n = n
+			best = b
+	return best
+
 func _on_train_click(bld: Building, unit_id: String) -> void:
 	if bld == null or not is_instance_valid(bld):
 		return
+	bld = _bld_pick_for_order(bld)
 	if GameManager.unit_locked(bld.faction, unit_id):
 		show_notice(GameManager.tech_hint(_UCfg.unit_tech(unit_id)))
 		return
@@ -10621,6 +11038,13 @@ func _on_train_rmb(e: InputEvent, bld: Building, unit_id: String) -> void:
 		return
 	if bld == null or not is_instance_valid(bld):
 		return
+	# В группе снимаем заказ у самого загруженного этим родом здания
+	var most: int = -1
+	for b in _bld_group_of(bld):
+		var q: int = (b as Building).queued_count(unit_id)
+		if q > most:
+			most = q
+			bld = b
 	if bld.cancel_order(unit_id):
 		AudioManager.play_ui("menu_close")    # отмена заказа (ТЗ 10.10.2026)
 		_refresh_train_badges(bld)
@@ -10634,7 +11058,9 @@ func _refresh_train_badges(bld: Building) -> void:
 		var lbl: Label = _train_badges[key]
 		if lbl == null or not is_instance_valid(lbl):
 			continue
-		var n: int = bld.queued_count(String(key))
+		var n: int = 0
+		for b in _bld_group_of(bld):
+			n += (b as Building).queued_count(String(key))
 		lbl.visible = n > 0
 		if n > 0:
 			lbl.text = str(n)
@@ -10714,7 +11140,7 @@ func _build_cost_row(cost: Dictionary, paid: bool = false) -> Control:
 		var gap := Control.new()
 		gap.custom_minimum_size = Vector2(6, 0)
 		row.add_child(gap)
-	if not paid and _OptSys.cost_row_live:
+	if not paid:
 		var tm := Timer.new()
 		tm.wait_time = 0.3
 		tm.autostart = true
@@ -11011,7 +11437,16 @@ func _rebuild_forge_tabs() -> void:
 		btn.add_theme_stylebox_override("normal", bs)
 		btn.add_theme_stylebox_override("hover", bs)
 		btn.add_theme_stylebox_override("pressed", bs)
-		var tex := _icon_texture(String(UNIT_ICONS.get(unit_id, "")))
+		var tab_ic: String = String(UNIT_ICONS.get(unit_id, ""))
+		if unit_id == "tower":
+			tab_ic = _NewIcons.kind("archers", tab_ic)   # ТЗ 18.12.2026: не старый щит
+		var tex := _icon_texture(tab_ic)
+		# Вкладка «Башни» — ПУСТАЯ вышка (без лучников и баллисты): рисунок
+		# самой постройки цвета игрока (ТЗ 19.12.2026, ручка forge_tab_order)
+		if unit_id == "tower" and _OptSys.forge_tab_order:
+			var tt: Texture2D = forge_tower_tab_tex()
+			if tt != null:
+				tex = tt
 		if tex != null:
 			btn.add_child(_stretched_icon(tex, 3.0))
 		btn.pressed.connect(func(): forge_set_tab(unit_id))
@@ -11075,7 +11510,7 @@ func _rebuild_forge_grid() -> void:
 		btn.add_theme_stylebox_override("hover", bs)
 		btn.add_theme_stylebox_override("pressed", bs)
 		btn.add_theme_stylebox_override("disabled", bs)
-		var tex := _icon_texture(String(node.get("icon", "")))
+		var tex := _icon_texture(_NewIcons.of(node))
 		if tex != null:
 			btn.add_child(_stretched_icon(tex, 2.0))
 		else:
@@ -11633,7 +12068,7 @@ func _show_forge_tip(node_id: String) -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.custom_minimum_size = Vector2(FORGE_TIP_W - 24 - CARD_BADGE - 30, 0)
 	head.add_child(title)
-	head.add_child(_card_badge({"icon": String(node.get("icon", "")),
+	head.add_child(_card_badge({"icon": _NewIcons.of(node),
 		"status": status, "status_col": status_col}))
 	box.add_child(head)
 	box.move_child(head, 0)
@@ -11672,7 +12107,7 @@ func _forge_tip_v2(box: VBoxContainer, node: Dictionary, status: String, status_
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.custom_minimum_size = Vector2(w - CARD_BADGE - 10, 0)
 	head.add_child(title)
-	head.add_child(_card_badge({"icon": String(node.get("icon", ""))}))
+	head.add_child(_card_badge({"icon": _NewIcons.of(node)}))
 	box.add_child(head)
 	var fpaid: bool = false
 	if _forge_smithy != null and is_instance_valid(_forge_smithy):
@@ -12386,6 +12821,7 @@ func _update_idle_counter(delta: float) -> void:
 	# меняется медленно, а пересборка узлов на каждый кадр сбрасывала бы
 	# пульсацию иконок в начало
 	_refresh_alert_stack()
+	_update_stuck_widget()
 	var n: int = _idle_workers().size()
 	if n == _idle_last:
 		return          # ничего не поменялось — не трогаем узлы UI
@@ -12421,6 +12857,7 @@ func _process_timed(_delta: float) -> void:
 	_update_top_right(_delta)
 	_update_idle_counter(_delta)
 	_update_resource_income(_delta)
+	_wild_hp_tick()
 	# ВЫДЕЛЕННЫЙ ОБЪЕКТ СНЕСЛИ — панель обязана уйти вместе с ним.
 	# Проверка идёт по ЗАПОМНЕННОМУ instance_id, а не по «_selected_node != null»:
 	# в Godot 4 освобождённый объект РАВЕН null, поэтому прежнее условие
@@ -12497,6 +12934,7 @@ func _process_timed(_delta: float) -> void:
 	_update_queue_ui(bld)
 	_refresh_keep_rank()
 	_refresh_tower_fort()
+	_refresh_def_upgrade()
 	_refresh_tower_ballista()
 	_refresh_eco_upg()
 	_refresh_shelter_slot()
@@ -12892,7 +13330,14 @@ func _focus_panels() -> Array:
 	return out
 
 ## Точка экрана попадает в интерфейс? Публичная — её зовёт SelectionManager
+## Чужие окна поверх мира, которые тоже считаются интерфейсом (кнопки шлюзов
+## своей карты — scripts/map/FloodControl.gd): клик по ним не идёт в мир
+var extra_ui: Array = []
+
 func point_over_ui(p: Vector2) -> bool:
+	for e in extra_ui:
+		if is_instance_valid(e) and (e as Control).is_visible_in_tree() and (e as Control).get_global_rect().has_point(p):
+			return true
 	for c in _focus_panels():
 		if (c as Control).get_global_rect().has_point(p):
 			return true
@@ -13592,7 +14037,7 @@ func _update_resource_income(delta: float) -> void:
 func _total_player_workers() -> int:
 	var n := 0
 	for u in GameManager.nodes_in_group_cached("player_units"):
-		if u is Worker and is_instance_valid(u) and not (u as Worker).is_dead():
+		if is_instance_valid(u) and u is Worker and not (u as Worker).is_dead():
 			n += 1
 	return n
 
@@ -13664,6 +14109,8 @@ static func _placeholder_icon() -> Texture2D:
 func _icon_texture(icon_name: String) -> Texture2D:
 	if icon_name.is_empty():
 		return null                      # иконка не задумана — это не ошибка
+	if _NewIcons.is_new(icon_name):
+		return tex_keep(icon_name)       # новый набор (ТЗ 17.12.2026): готовый путь
 	var path: String = _UCfg.smith_icon_path(icon_name)
 	if not ResourceLoader.exists(path):
 		# ЖАЛУЕМСЯ ОДИН РАЗ НА ПУТЬ, А НЕ НА КАЖДЫЙ ВЫЗОВ. Иконки запрашиваются
@@ -13834,6 +14281,30 @@ func _cmd(label_text: String, icon_color: Color, callback: Callable,
 ## растяжении башня, кузница и домик сплющивались в «пеньки». Теперь картинка
 ## вписывается в квадрат целиком, сохраняя пропорции, и центрируется в нём;
 ## лишнее место по бокам — это поля, а не искажение.
+## Значок вкладки «Башни»: рисунок пустой башни 1-й ступени цвета игрока,
+## обрезанный по занятой области (без прозрачных полей кадра)
+var _forge_tower_tex: Dictionary = {}
+func forge_tower_tab_tex() -> Texture2D:
+	var path: String = _GSHud.evo_sprite(GameManager.color_of(Constants.FACTION_PLAYER), "tower_archer", 1)
+	var hit: Variant = _forge_tower_tex.get(path)
+	if hit != null:
+		return hit
+	if not ResourceLoader.exists(path):
+		return null
+	var base: Texture2D = tex_keep(path)
+	if base == null:
+		return null
+	var img: Image = base.get_image()
+	var used: Rect2i = img.get_used_rect() if img != null else Rect2i()
+	var out: Texture2D = base
+	if used.size.x > 0 and used.size.y > 0:
+		var at := AtlasTexture.new()
+		at.atlas = base
+		at.region = Rect2(used)
+		out = at
+	_forge_tower_tex[path] = out
+	return out
+
 func _stretched_icon(tex: Texture2D, inset: float = 0.0) -> TextureRect:
 	var tr := TextureRect.new()
 	tr.texture      = tex
@@ -14448,7 +14919,8 @@ const BUILDING_INFO := {
 
 func _building_card(build_id: String) -> Dictionary:
 	var cfg: Dictionary = _UCfg.building_cfg(build_id)
-	var hp: float = _UCfg.building_stat(build_id, "max_hp", 0.0)
+	# Карточка закладки — с множителем живучести стороны игрока (bld_hp_mult)
+	var hp: float = _UCfg.building_stat(build_id, "max_hp", 0.0) * Building.hp_mult_for(Constants.FACTION_PLAYER)
 	var bt: float = _UCfg.building_stat(build_id, "build_time", 0.0)
 	var stats: Array = []
 	if hp > 0.0:
@@ -14595,11 +15067,20 @@ func _queue_signature(bld: Building) -> String:
 	if bld is Smithy:
 		var ids: Array = (bld as Smithy).queued_ids()
 		return "" if ids.is_empty() else "R:" + "|".join(ids)
-	if bld.production_queue.is_empty():
-		return ""
 	var parts: Array = []
-	for item in bld.production_queue:
-		parts.append(String((item as Dictionary).get("name", "")))
+	var total: int = 0
+	for gb in _bld_group_of(bld):
+		total += (gb as Building).production_queue.size()
+		for item in (gb as Building).production_queue:
+			# Начатое улучшение общей очереди (bld_queue_unified) — своя подпись:
+			# ячейка и кнопка меняют вид «в очереди» → «идут работы»
+			if bool((item as Dictionary).get("started", false)):
+				parts.append(String((item as Dictionary).get("name", "")) + "*")
+			else:
+				parts.append(String((item as Dictionary).get("name", "")))
+		parts.append("#")
+	if total == 0:
+		return ""
 	return "|".join(parts)
 
 ## Схлопывает button_container/_queue_box в 0 ширины и прячет их, если в них
@@ -14668,7 +15149,7 @@ func _sync_panel_grid_widths() -> void:
 		_btn_right_pad.visible = not _castle_boost
 		# Панель постройки: распорка ничего не держит, а её разделитель HBox
 		# давал справа 12 px против 6 слева (ТЗ 03.11.2026, четвёртое письмо)
-		if _OptSys.panel_tight_right and _selected_node is Building and not _worker_boost:
+		if _selected_node is Building and not _worker_boost:
 			_btn_right_pad.visible = false
 		# Рабочий: ряд построек тоже отцентрован (ТЗ 19.09.2026-3, п. 1)
 		_btn_right_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL \
@@ -14734,6 +15215,10 @@ func _sync_panel_grid_widths() -> void:
 			if _OptSys.worker_grid_panel and _OptSys.side_door:
 				# Сетка построек на WORKER_GRID_COLS колонки, дверь — у портрета
 				var gc2: int = WORKER_GRID_COLS
+				# Развёрнутые по Tab рабочие (ряд карточек): постройки в ДВА ряда,
+				# панель не «пузатится» под четыре ряда кнопок (ТЗ 02.12.2026, п. 7)
+				if _OptSys.worker_tab_compact and _worker_tab_ctx():
+					gc2 = maxi(WORKER_GRID_COLS, int(ceil(float(wn) / 2.0)))
 				var gr2: int = maxi(1, int(ceil(float(wn) / float(gc2))))
 				button_container.columns = gc2
 				button_container.add_theme_constant_override("h_separation", BTN_GAP)
@@ -14742,6 +15227,8 @@ func _sync_panel_grid_widths() -> void:
 			elif _OptSys.worker_grid_panel and button_container.get_node_or_null("WorkerShelterBtn") != null:
 				# Сетка 3 + «В замок» (ТЗ 30.10.2026): ряды по WORKER_GRID_COLS + 1
 				var gc: int = WORKER_GRID_COLS + 1
+				if _OptSys.worker_tab_compact and _worker_tab_ctx():
+					gc = maxi(gc, int(ceil(float(wn) / 2.0)))
 				var gr: int = maxi(1, int(ceil(float(wn) / float(gc))))
 				button_container.columns = gc
 				button_container.add_theme_constant_override("h_separation", BTN_GAP)
@@ -14771,7 +15258,7 @@ func _sync_panel_grid_widths() -> void:
 			# Число кнопок у здания постоянно, дрожать панели не от чего; ряд на
 			# BTN_COLS оставлял у склада с тремя кнопками пустое поле справа
 			var rc: int = BTN_COLS
-			if _OptSys.panel_tight_right and _selected_node is Building:
+			if _selected_node is Building:
 				rc = clampi(button_container.get_child_count(), 1, BTN_COLS)
 				# Башня (01.12.2026): «Укрепить» + «Баллиста» — место под обе
 				# всегда, спрятанная баллиста не сужает панель
@@ -14794,7 +15281,7 @@ func _sync_panel_grid_widths() -> void:
 		# найма вправо (жалоба "панель шагает при добавлении в очередь").
 		# Invisible-контейнер игнорируется родителем целиком (см. комментарий
 		# у BoxContainer в CLAUDE.md), поэтому visible тоже держим true
-		var keep_reserved: bool = has_q or _castle_boost
+		var keep_reserved: bool = has_q or _castle_boost or _bld_queue_capable(_selected_node)
 		if not has_q and _garrison_strip != null and is_instance_valid(_garrison_strip) 				and _garrison_strip.has_meta(&"tower_slot") 				and _garrison_strip.get_parent() == _queue_frame.get_parent():
 			keep_reserved = false
 		_queue_frame.visible = keep_reserved
@@ -14818,6 +15305,85 @@ func _sync_panel_grid_widths() -> void:
 		# держит рамка. Иначе сетка распирала бы CenterContainer до полного
 		# размера бокса и центрировать было бы нечего
 
+## ПЛАШКА «ДЕЙСТВУЮТ ЧИСЛА ПЕСОЧНИЦЫ» (ТЗ 18.12.2026): файл кнопки «КОНФИГ»
+## (user://game_tuning.json) молча менял копейщикам скорость, напор и урон —
+## в партии это выглядело регрессией «копейщики как кавалерия». Теперь, пока
+## файл действует, вверху экрана висит предупреждение с путём к файлу
+const _GTHud := preload("res://scripts/GameTuning.gd")
+func _tuning_banner() -> void:
+	if not _GTHud.loaded:
+		return
+	var l := Label.new()
+	l.name = "TuningBanner"
+	l.text = "⚠ Действуют числа песочницы (КОНФИГ): %s — удалите файл, чтобы вернуть баланс" \
+		% ProjectSettings.globalize_path(_GTHud.PATH)
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", Color(1.0, 0.82, 0.35))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+	l.add_theme_constant_override("outline_size", 4)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.offset_left = -420.0
+	l.offset_right = 420.0
+	l.offset_top = 52.0
+	l.offset_bottom = 70.0
+	add_child(l)
+
+## ЖЁСТКАЯ ШИРИНА ПАНЕЛИ ПОСТРОЙКИ (ТЗ 18.12.2026, скриншоты склада до/после
+## клика): у построек без найма зона очереди появлялась только с первым
+## заказом улучшения — панель склада раздувалась почти вдвое. Своя постройка,
+## у которой есть хоть что ставить в очередь (найм, ветки хозяйства, оборона),
+## держит зону всегда
+func _bld_queue_capable(n: Variant) -> bool:
+	if n == null or not is_instance_valid(n) or not (n is Building):
+		return false
+	var b := n as Building
+	if b.faction != Constants.FACTION_PLAYER or b.is_dead() or b.is_in_group("construction_sites"):
+		return false
+	var id: String = String(b.building_id)
+	return _UCfg.ECO_UPGRADE_SITES.has(id) or _UCfg.TRAINING.has(id) \
+		or (b.has_method("def_max") and int(b.call("def_max")) > 0)
+
+## Полоски активных заказов группы зданий: [ProgressBar, Building]
+var _queue_bars: Array = []
+
+## Ячейка «+N»: сколько заказов стоит за показанными девятью
+## Рисунок кнопки башни по виду: снимок самой башни с лучниками / с баллистой
+## (ручка tower_kind_icons; файла нет — общий рисунок со значком вида)
+## Башня с лучниками рисована во всю клетку (зубцы 123 px против 115 у
+## баллисты, корпус 85 против 79) — в меню стройки она мельче на 10 %, чтобы
+## корпус и горловина совпали с башней с баллистой (ТЗ 09.12.2026, п. 2)
+const TOWER_ARCHERS_ICON_SCALE := 0.9
+
+func _tower_kind_icon(kind: String, fallback: String) -> String:
+	if not _OptSys.tower_kind_icons:
+		return fallback
+	var nm: String = "icon_tower_%s.png" % kind
+	return nm if ResourceLoader.exists(_UCfg.smith_icon_path(nm)) else fallback
+
+func _queue_more_cell(extra: int, side: float) -> Control:
+	var p := PanelContainer.new()
+	p.name = "QueueMore"
+	p.custom_minimum_size = Vector2(side, side)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.tooltip_text = "Ещё заказов в очереди: %d" % extra
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.16, 0.15, 0.12, 0.92)
+	_borders(st, 1); _corners(st, 3)
+	st.border_color = Color(0.86, 0.72, 0.30, 0.95)
+	p.add_theme_stylebox_override("panel", st)
+	var l := Label.new()
+	l.name = "QueueMoreLabel"
+	l.text = "+%d" % extra
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 10 if extra < 100 else 8)
+	l.add_theme_color_override("font_color", Color(1.0, 0.90, 0.55))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(l)
+	return p
+
 func _rebuild_queue(bld: Building) -> void:
 	_queue_active_bar = null
 	for c in _queue_box.get_children():
@@ -14828,19 +15394,52 @@ func _rebuild_queue(bld: Building) -> void:
 		_rebuild_research_queue(bld as Smithy)
 		_sync_panel_grid_widths()
 		return
+	_queue_bars.clear()
+	if bld != null and _bld_group_of(bld).size() > 1:
+		# Группа зданий: заказы всех подряд, активный у каждого — свой
+		var cells: Array = []
+		for gb in _bld_group_of(bld):
+			var q: Array = (gb as Building).production_queue
+			for i in range(q.size()):
+				cells.append([gb, i, String((q[i] as Dictionary).get("name", ""))])
+		var gn: int = mini(cells.size(), QUEUE_ORDER_MAX)
+		var gmore: int = 0
+		if _OptSys.queue_big_cells and cells.size() > QUEUE_ORDER_COLS * QUEUE_ORDER_ROWS:
+			gn = QUEUE_ORDER_COLS * QUEUE_ORDER_ROWS - 1
+			gmore = cells.size() - gn
+		if gn > 0:
+			_queue_box.columns = _queue_grid_cols(gn)
+			var gside: float = _queue_cell_side(gn + (1 if gmore > 0 else 0))
+			for k in range(gn):
+				var c: Array = cells[k]
+				_queue_box.add_child(_order_slot(int(c[1]), c[0], String(c[2]), int(c[1]) == 0, gside))
+				if int(c[1]) == 0 and _queue_active_bar != null:
+					_queue_bars.append([_queue_active_bar, c[0]])
+			if gmore > 0:
+				_queue_box.add_child(_queue_more_cell(gmore, gside))
+		_sync_panel_grid_widths()
+		return
 	if bld != null and not bld.production_queue.is_empty():
 		var n: int = mini(bld.production_queue.size(), QUEUE_ORDER_MAX)
 		# ДВА РЯДА ПО ПЯТЬ: columns = QUEUE_ORDER_COLS, поэтому шестой заказ
 		# переносится под первый (5 сверху, 5 снизу). Сверх десяти колонок
 		# становится больше, а рядов — по-прежнему два, и _queue_cell_side
 		# ужимает ячейки так, чтобы вся сетка поместилась в зону
+		# Больше десяти заказов (ТЗ 07.12.2026 вечер, п. 8, ручка queue_big_cells):
+		# девять ближайших крупно и ячейка «+N» — вместо россыпи значков 8 px
+		var more: int = 0
+		if _OptSys.queue_big_cells and bld.production_queue.size() > QUEUE_ORDER_COLS * QUEUE_ORDER_ROWS:
+			n = QUEUE_ORDER_COLS * QUEUE_ORDER_ROWS - 1
+			more = bld.production_queue.size() - n
 		_queue_box.columns = _queue_grid_cols(n)
-		var side: float = _queue_cell_side(n)
+		var side: float = _queue_cell_side(n + (1 if more > 0 else 0))
 		for i in range(n):
 			var item: Dictionary = bld.production_queue[i]
 			var nm: String = String(item.get("name", ""))
 			# Первая ячейка — это и есть production_queue[0], активный заказ
 			_queue_box.add_child(_order_slot(i, bld, nm, i == 0, side))
+		if more > 0:
+			_queue_box.add_child(_queue_more_cell(more, side))
 	# Очередь опустела/наполнилась — колонка либо схлопывается, либо
 	# возвращает себе фиксированную ширину (см. _sync_panel_grid_widths)
 	_sync_panel_grid_widths()
@@ -14911,7 +15510,9 @@ func _research_slot(smithy: Smithy, upg_id: String, active: bool) -> Button:
 	btn.tooltip_text = "%s — %s" % [
 		String(slot.get("name", upg_id)),
 		"исследуется  •  ПКМ отменит" if active else "в очереди  •  ПКМ отменит"]
-	var tex := _icon_texture(String(slot.get("icon", "")))
+	# ТЗ 18.12.2026: тот же значок, что у узла древа (новый набор), а не
+	# прежний файл узла («капля» вместо мяса, красный топор вместо лесопилки)
+	var tex := _icon_texture(_NewIcons.of(slot))
 	if tex != null:
 		# Отступ картинки от рамки растёт вместе с ячейкой: на крупном
 		# индикаторе прежний 1 px читался бы как «иконка распирает рамку»
@@ -14957,6 +15558,10 @@ func _order_slot(index: int, bld: Building, unit_name: String, active: bool,
 	btn.tooltip_text = "%s — ПКМ: снять заказ и вернуть ресурсы" \
 		% String(UNIT_TITLES.get(unit_name, unit_name))
 	var ipath: String = String(UNIT_ICONS.get(unit_name, ""))
+	if unit_name.begins_with("@"):
+		# Улучшение в общей очереди здания (ТЗ 17.12.2026, bld_queue_unified)
+		ipath = ""
+		_order_slot_upg(btn, bld, index, side)
 	if ipath and ResourceLoader.exists(ipath):
 		var tex := tex_keep(ipath)
 		if tex != null:
@@ -14968,6 +15573,8 @@ func _order_slot(index: int, bld: Building, unit_name: String, active: bool,
 		bar.min_value = 0.0; bar.max_value = 1.0
 		var bg := StyleBoxFlat.new(); bg.bg_color = Color(0.10, 0.10, 0.18, 0.9)
 		var fl := StyleBoxFlat.new(); fl.bg_color = Color(0.34, 0.60, 1.0)
+		if unit_name.begins_with("@"):
+			fl.bg_color = Color(0.40, 0.86, 0.36)     # улучшение — зелёная шкала
 		bar.add_theme_stylebox_override("background", bg)
 		bar.add_theme_stylebox_override("fill", fl)
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -14996,20 +15603,128 @@ func _on_queue_slot_rmb(e: InputEvent, bld: Building, index: int) -> void:
 func _update_queue_ui(bld: Building) -> void:
 	if _queue_box == null:
 		return
+	# Склады ведут одну очередь: панель любого показывает очередь хозяина
+	if _OptSys.eco_queue_shared and bld != null and is_instance_valid(bld):
+		bld = GameManager.bq_host(bld)
 	var sig := _queue_signature(bld)
 	if sig != _queue_sig:
 		_queue_sig = sig
 		_rebuild_queue(bld)
+		_bq_panel_sync(bld, sig)
 	if _queue_active_bar == null or not is_instance_valid(_queue_active_bar):
 		return
 	if bld is Smithy:
 		_queue_active_bar.value = (bld as Smithy).research_progress()
+		return
+	if not _queue_bars.is_empty():
+		for pr in _queue_bars:
+			var pb = pr[0]
+			var qb = pr[1]
+			if not is_instance_valid(pb) or not is_instance_valid(qb) 					or (qb as Building).production_queue.is_empty():
+				continue
+			var gt: float = maxf(float(((qb as Building).production_queue[0] as Dictionary).get("time", 1.0)), 0.01)
+			(pb as ProgressBar).value = clampf((qb as Building)._production_timer / gt, 0.0, 1.0)
 		return
 	if bld == null or bld.production_queue.is_empty():
 		return
 	var item = bld.production_queue[0]
 	var t: float = maxf(float(item.get("time", 1.0)), 0.01)
 	_queue_active_bar.value = clampf(bld._production_timer / t, 0.0, 1.0)
+
+## ── ОБЩАЯ ОЧЕРЕДЬ ЗДАНИЯ В ПАНЕЛИ (ТЗ 17.12.2026, bld_queue_unified) ────────
+## Состав улучшений в очереди выделенной постройки сменился (заказ дождался
+## своей очереди, отменён, закончен) — кнопки панели пересобираются: «в
+## очереди» → «идут работы» → снова доступна. Сверяется только при смене
+## подписи очереди, не покадрово
+var _bq_sig: String = ""
+var _bq_sig_bld: int = 0
+
+func _bq_panel_sync(bld: Building, sig: String) -> void:
+	if not _OptSys.bld_queue_unified or bld == null or not is_instance_valid(bld):
+		return
+	var us: String = ""
+	if sig.find("@") >= 0:
+		for part in sig.split("|"):
+			if part.begins_with("@"):
+				us += part + "|"
+	var id: int = bld.get_instance_id()
+	var same: bool = id == _bq_sig_bld
+	var changed: bool = us != _bq_sig
+	_bq_sig_bld = id
+	_bq_sig = us
+	if same and changed:
+		call_deferred("_reselect_now")
+
+## Кнопка улучшения, заказанного в общую очередь и ещё ждущего: потемневшая,
+## не нажимается; ПКМ (обработчик кнопки) снимает заказ с возвратом цены
+func _bq_mark_queued(btn: Button, card: Dictionary) -> void:
+	btn.disabled = true
+	btn.set_meta(&"bq_queued", true)
+	for i in range(_afford_watch.size() - 1, -1, -1):
+		if (_afford_watch[i] as Dictionary).get("btn") == btn:
+			_afford_watch.remove_at(i)
+	# ТЗ 18.12.2026: заказанная кнопка — СВОЕГО цвета (была почти чёрной
+	# коробкой с притушенным значком); «в очереди» говорит золотая рамка
+	var nsb: StyleBox = btn.get_theme_stylebox("normal")
+	var sb: StyleBox = nsb.duplicate() if nsb != null else StyleBoxFlat.new()
+	if sb is StyleBoxFlat:
+		(sb as StyleBoxFlat).border_color = Color(0.95, 0.80, 0.35)
+		_borders(sb as StyleBoxFlat, 2)
+	btn.add_theme_stylebox_override("disabled", sb)
+	btn.modulate = Color.WHITE
+	card["status"] = "В очереди (ПКМ — отмена)"
+	card["status_col"] = Color(0.78, 0.80, 0.88)
+	card.erase("cost")
+
+func _bq_tex(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if path.begins_with("res://"):
+		return tex_keep(path) if ResourceLoader.exists(path) else null
+	return _icon_texture(path)
+
+## Ячейка очереди под улучшение: рода войск — портрет со стрелкой вверх,
+## здания — рисунок здания (шкалу активного заказа рисует _order_slot)
+func _order_slot_upg(btn: Button, bld: Building, index: int, side: float) -> void:
+	if bld == null or not is_instance_valid(bld) or index < 0 or index >= bld.production_queue.size():
+		return
+	var o: Dictionary = bld.production_queue[index]
+	var kind: String = String(o.get("upg", ""))
+	var key: String = String(o.get("key", ""))
+	var title: String = "Улучшение"
+	var tex: Texture2D = null
+	var arrow: bool = true
+	# ТЗ 18.12.2026: в очереди — ТОТ ЖЕ значок, что на кнопке панели и над
+	# зданием (_NewIcons.upg_icon), а не рисунок здания / прежний щит
+	tex = _bq_tex(_NewIcons.upg_icon(kind, key, bld))
+	if kind == "def":
+		title = "Оборона: %s" % bld.display_name
+	elif kind == "keep_vet":
+		title = "Ранг рыцарей"
+	elif kind == "eco":
+		var d: Dictionary = _UCfg.ECO_UPGRADES.get(key, {})
+		title = String(d.get("name", key))
+	btn.name = "QueueUpg_%s%s" % [kind, ("_" + key) if key != "" else ""]
+	btn.set_meta(&"upg", kind)
+	btn.tooltip_text = "%s — %s  •  ПКМ: отменить и вернуть ресурсы" % [title,
+		"идут работы" if bool(o.get("started", false)) else "в очереди"]
+	# Стрелка — в правом нижнем углу; значок отодвинут от этого угла, чтобы
+	# стрелка его не перекрывала (жалоба 18.12: закрывала значок найма)
+	var asz: float = clampf(roundf(side * 0.42), 8.0, 14.0)
+	# ТЗ 19.12.2026 (queue_upg_icon_full): значок, зажатый в левый верхний угол
+	# ячейки (17 px из 26), читался сплющенным — теперь во всю ячейку, как на
+	# кнопке панели, со сглаживанием; стрелка меньше и в самом углу
+	var full: bool = _OptSys.queue_upg_icon_full
+	if tex != null:
+		var ic := _stretched_icon(tex, 1.0)
+		if full:
+			ic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		elif arrow:
+			ic.offset_right = -asz * 0.55
+			ic.offset_bottom = -asz * 0.55
+		btn.add_child(ic)
+	if arrow:
+		_put_upg_arrow(btn, side, 0.34 if full else 0.42, "UpgArrow")
 
 func _clear_queue_ui() -> void:
 	if _queue_box == null or _queue_sig.is_empty():
@@ -15092,6 +15807,12 @@ func _build_squad_cmd_col(key: String, into: Dictionary) -> Control:
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var ipath: String = String(SCMD_ICONS.get(key, ""))
+	# ЕДИНЫЙ СТИЛЬ С КНОПКАМИ УМЕНИЙ (ТЗ 18.12.2026, скриншот 003542): при
+	# новом наборе значков [A]/[C]/[S] — плитки того же набора (cmd_*.png),
+	# а не пиксельные силуэты прежнего
+	var new_tile: bool = _NewIcons.on() and SCMD_ICONS_NEW.has(key)
+	if new_tile:
+		ipath = String(SCMD_ICONS_NEW[key])
 	var tex: Texture2D = _icon_texture(ipath) if ipath != "" else null
 	if key == "C" and tex == null:
 		tex = _at_ease_icon()
@@ -15100,7 +15821,7 @@ func _build_squad_cmd_col(key: String, into: Dictionary) -> Control:
 		tex = _castle_door_texture()
 	if tex != null:
 		btn.text = ""
-		var ic: Control = _stretched_icon(tex, 3.0)
+		var ic: Control = _stretched_icon(tex, 1.0 if new_tile else 3.0)
 		# [F1] в стиле колокола тревоги (ТЗ 02.11.2026): золотистая крепость
 		if key == "F1":
 			ic.modulate = SCMD_F1_ICON_TINT

@@ -78,6 +78,9 @@ func _process_sysm(_delta: float) -> void:
 	if _SysM.sys_meter:
 		_SysM.sys_add("ld_marches", Time.get_ticks_usec() - t0)
 		t0 = Time.get_ticks_usec()
+	if _Opt.troll_ford_cut and not GameManager.truce_active() \
+			and preload("res://scripts/game_difficulty_config.gd").horde_waves() == 2:
+		_tick_cut(now)
 	if _Opt.lair_revive:
 		_tick_revive(now)
 	if _SysM.sys_meter:
@@ -92,8 +95,58 @@ func patch_point() -> Vector3:
 	var b: Vector3 = r[1] if r.size() >= 2 else Vector3(-12.5, 0.0, 0.0)
 	return GameManager.land_target(b + Vector3(-_Spawn.LAIR_PATCH_OUT, 0.0, 0.0))
 
+const _CMapL := preload("res://scripts/map/CustomMap.gd")
+const CUSTOM_FORD_MIN := 30.0
+const CUSTOM_FORD_MAX := 260.0
+var _ford_of: Dictionary = {}
+
+## Переправа пня на своей карте: сухой брод с наименьшей суммой «пень → брод →
+## база игрока» (то есть лежащий на дороге к игроку), не ближе 30 и не дальше
+## 260 м от пня. Vector3.INF — такой нет. Кэш на пень; залитый брод не годится
+func custom_ford(l: Node) -> Vector3:
+	var key: int = l.get_instance_id()
+	var got: Variant = _ford_of.get(key)
+	if got != null:
+		return got
+	var at: Vector3 = (l as Node3D).global_position
+	var home: Vector3 = main.PLAYER_BASE_ANCHOR
+	var best: Vector3 = Vector3.INF
+	var bd := INF
+	for f in _CMapL.ford_centres():
+		var fp: Vector3 = f
+		if _CMapL.wet_at(fp.x, fp.z):
+			continue
+		var d1: float = Vector2(fp.x - at.x, fp.z - at.z).length()
+		if d1 < CUSTOM_FORD_MIN or d1 > CUSTOM_FORD_MAX:
+			continue
+		var d: float = d1 + Vector2(fp.x - home.x, fp.z - home.z).length()
+		if d < bd:
+			bd = d
+			best = fp
+	if best.is_finite():
+		best = GameManager.land_target(best)
+	_ford_of[key] = best
+	return best
+
+## Куда идёт поход пня: пятак у брода (классика) или переправа своей карты
+func patch_for(l: Node) -> Vector3:
+	if _CMapL.on:
+		return custom_ford(l)
+	return patch_point()
+
 ## Период похода пня; < 0 — пень не ходит (левый берег, чужая сторона)
 func sortie_period(l: Node) -> float:
+	if _CMapL.on:
+		# Своя карта (ручка lair_ford_custom): реки-оси нет, пень ходит к
+		# ближайшей сухой переправе на пути к базе игрока; нет такой — не ходит
+		if not _Opt.lair_ford_custom or not custom_ford(l).is_finite():
+			return -1.0
+		var sfc: int = int(l.get("side_faction"))
+		if sfc == Constants.FACTION_GOBLIN:
+			return _Spawn.LAIR_SORTIE_FAR_SEC
+		if sfc == Constants.FACTION_PLAYER or Constants.allied(sfc, Constants.FACTION_PLAYER):
+			return _Spawn.LAIR_SORTIE_NEAR_SEC
+		return -1.0
 	var side: int = int(main.call("river_side", (l as Node3D).global_position))
 	if side <= 0:
 		return -1.0
@@ -151,14 +204,16 @@ func launch_sortie(l: Node, sliced: bool = false) -> Array:
 	if l == null or not is_instance_valid(l) or (l as Building).is_dead():
 		return [0, 0]
 	var at: Vector3 = (l as Node3D).global_position
-	var goal: Vector3 = patch_point()
+	var goal: Vector3 = patch_for(l)
+	if not goal.is_finite():
+		return [0, 0]
 	var nt: int = mini(_Spawn.LAIR_SORTIE_TROLLS, _Spawn.LAIR_PATCH_TROLLS_MAX - _alive_patch_trolls() - _queued("troll"))
 	var ng: int = mini(_Spawn.LAIR_SORTIE_GNOLLS, _Spawn.LAIR_PATCH_GNOLLS_MAX - _alive_patch_gnolls() - _queued("gnoll"))
 	nt = maxi(nt, 0)
 	ng = maxi(ng, 0)
 	var parent: Node = (l as Node).get_parent()
 	# Привал у подступа к броду: вышедшие идут сперва туда (lair_sortie_march)
-	var halt: Vector3 = halt_point(at) if _Opt.lair_sortie_march else Vector3.INF
+	var halt: Vector3 = halt_point(at) if _Opt.lair_sortie_march and not _CMapL.on else Vector3.INF
 	var mr := {"halt": halt, "t0": _clock(), "first": -1.0, "all_t": -1.0,
 		"len": Vector2(halt.x - at.x, halt.z - at.z).length() if halt.is_finite() else 0.0,
 		"trolls": [], "gnolls": [], "pending": 0}
@@ -446,6 +501,76 @@ func _spread(c: Vector3, i: int, r: float) -> Vector3:
 		return c
 	var a: float = TAU * float(i) * 0.618
 	return GameManager.land_target(c + Vector3(cos(a) * r, 0.0, sin(a) * r))
+
+# ── ТРОЛЛИ РЕЖУТ ПОТОК (ТЗ 16.12.2026, п. 1; ручка troll_ford_cut, «Сложная») ──
+## Тролль пятака у брода и страж пня без цели: чужие отряды в CUT_R от его
+## центра патруля — бьёт не ближнего, а СРЕДНИЙ по ходу потока отряд (колонна
+## рвётся надвое, голова остаётся без хвоста). Приказ — не чаще CUT_CD_SEC на
+## тролля; поводок погони тролля (TROLL_CHASE_RADIUS) вернёт его на место
+const CUT_R := 46.0
+const CUT_CD_SEC := 6.0
+const _HQc := preload("res://scripts/ai/ArmyHQ.gd")
+var _cut_t: Dictionary = {}
+var cuts: int = 0
+
+func _tick_cut(now: float) -> void:
+	var pool: Array = []
+	for t in patch_trolls:
+		pool.append(t)
+	for l in GameManager.troll_lairs:
+		if l == null or not is_instance_valid(l) or (l as Building).is_dead():
+			continue
+		var lt: Variant = l.get("trolls")
+		if lt is Array:
+			for t2 in (lt as Array):
+				pool.append(t2)
+	for t3 in pool:
+		if t3 == null or not is_instance_valid(t3) or (t3 as Unit).is_dead():
+			continue
+		var u: Unit = t3
+		if u.faction != Constants.FACTION_GOBLIN or not u.is_inside_tree():
+			continue
+		var at: Variant = u.attack_target
+		if at != null and is_instance_valid(at):
+			continue
+		var key: int = u.get_instance_id()
+		if now - float(_cut_t.get(key, -1.0e9)) < CUT_CD_SEC:
+			continue
+		var c: Vector3 = u.call("_patrol_centre")
+		if not c.is_finite():
+			continue
+		var foes: Array = _HQc.snapshot_foes(c, CUT_R, Constants.human_sides())
+		if foes.is_empty():
+			continue
+		_cut_t[key] = now
+		# Ось потока — от дальнего от тролля отряда к ближнему; цель — средний
+		var far: Vector3 = (foes[0]["c"] as Vector3)
+		var near: Vector3 = far
+		for f in foes:
+			var fcn: Vector3 = f["c"]
+			if fcn.distance_squared_to(c) > far.distance_squared_to(c):
+				far = fcn
+			if fcn.distance_squared_to(c) < near.distance_squared_to(c):
+				near = fcn
+		var ax: Vector3 = near - far
+		ax.y = 0.0
+		foes.sort_custom(func(a, b): return ((a["c"] as Vector3) - far).dot(ax) < ((b["c"] as Vector3) - far).dot(ax))
+		var pick: Dictionary = foes[foes.size() / 2]
+		var sq: Variant = GameManager.squads.get(int(pick["sid"]))
+		if sq == null:
+			continue
+		var best: Unit = null
+		var bd := INF
+		for m in ((sq as Dictionary)["members"] as Array):
+			if m == null or not is_instance_valid(m) or (m as Unit).is_dead():
+				continue
+			var d: float = (m as Unit).global_position.distance_squared_to(u.global_position)
+			if d < bd:
+				bd = d
+				best = m
+		if best != null:
+			u.command_attack(best)
+			cuts += 1
 
 # ── ОЖИВЛЕНИЕ ───────────────────────────────────────────────────────────────
 

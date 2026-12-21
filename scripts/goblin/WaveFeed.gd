@@ -33,7 +33,7 @@ static func foe_squads(gai, w: Dictionary, around: Vector3, radius: float) -> Ar
 		var e := n as Unit
 		if e == null or e.is_dead() or e.squad_id <= 0 or e.garrisoned:
 			continue
-		if e.faction != Constants.FACTION_PLAYER and e.faction != Constants.FACTION_ENEMY:
+		if not Constants.is_human_side(e.faction):
 			continue
 		if e.stat_id == "sheep" or e.is_ghost():
 			continue

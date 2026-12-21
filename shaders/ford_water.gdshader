@@ -34,6 +34,9 @@ uniform vec3 glint : source_color = vec3(0.92, 0.99, 0.98);
 uniform float blend_out = 3.0;     // затухание мели за концом брода, м (центр)
 uniform float blend_w = 2.0;       // полуширина затухания, м
 uniform float deep_edge = 12.2;    // кромка мели у конца брода — за урезом глубокой воды, м
+uniform float ripple = 2.0;        // perf_config.water_ripple
+
+#include "res://shaders/water_ripple.gdshaderinc"
 
 varying vec3 wp;
 
@@ -85,10 +88,7 @@ void fragment() {
 	// Пенная кайма по самой кромке — тонкая и светлая
 	float rim = (1.0 - smoothstep(0.0, 0.9, abs(to_edge - 0.45))) * a_edge;
 	// Блики
-	vec2 sc = vec2(n * 2.0, (s - t * 1.8) * 2.0);
-	float h = hash12(floor(sc));
-	vec2 fc = fract(sc) - 0.5;
-	float speck = step(0.990, h) * step(dot(fc, fc), 0.06) * flow_on;
+	float speck = wr_glints(vec2(s - t * 1.8, n), TIME, ripple) * flow_on;
 	col = mix(col, glint, max(speck * 0.75, rim * 0.35));
 	float a = mix(alpha_mid, alpha_end, zf);
 	// Конец брода: мель продлена над глубокой водой (Main._spawn_river) и

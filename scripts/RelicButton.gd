@@ -86,6 +86,9 @@ static func tip_text(is_charged: bool, pool: int) -> String:
 	var desc: String = "Штандарт выдаётся отряду за накопленный боевой опыт. Присваивает отряду\n" \
 		+ "реликвию, увеличивая атаку, мораль и скорость удара в ауре %d м." % int(_RCfgB.AURA_RADIUS)
 	var again: String = "При повторном использовании можно выдать новый штандарт или улучшить\nсуществующий."
+	# I + I → II (ТЗ 17.12.2026, ручка banner_merge_rank)
+	if preload("res://scripts/perf_config.gd").banner_merge_rank:
+		again += "\nОтряд со штандартом I ранга, подобрав павший штандарт I ранга,\nполучает штандарт II ранга."
 	return head + "\n\n" + desc + "\n\n" + again
 
 func _gui_input(event: InputEvent) -> void:

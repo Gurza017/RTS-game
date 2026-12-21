@@ -1,0 +1,5 @@
+SCRIPT ERROR: Invalid call. Nonexistent function 'borrow_cavalry' in base 'Nil'.
+   at: _run (res://qa_ai_audit/Test.gd:95)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://qa_ai_audit/Test.gd:95)
+       [1] frames (res://qa_ai_audit/Test.gd:35)

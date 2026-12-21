@@ -53,6 +53,10 @@ static var anchor_answers: int = 0
 static var rejoins: int = 0
 
 static func is_ford_wave(w: Dictionary) -> bool:
+	# Своя карта (редактор карт): якорь и крылья считаны по руслу-формуле —
+	# там «брод» ведёт обычный штаб волны
+	if preload("res://scripts/map/CustomMap.gd").on:
+		return false
 	var nm: String = String(w["name"])
 	return nm == "ford_assault" or nm == "ford_patrol"
 

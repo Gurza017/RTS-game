@@ -1,0 +1,216 @@
+Godot Engine v4.7.1.stable.mono.official.a13da4feb - https://godotengine.org
+
+[КРАСНЫЙ ИИ] сценарий: Классика (classic), выбор: вне меню
+
+═════ A. ПРОКАЧКИ КУЗНИЦЫ В ПОКОЕ ═════
+[ЗОНД stuck_running] t=603.3 отряд 62 (gnoll, сторона 2): бегут на месте 4 из 11; состояния { "MOVING": 4 }; в коробке 0 (до места -1.00 м), к точке хода 1.57 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой true; у (-181.9, -2.7) → [-182.7, -3.1]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=603.8 отряд 61 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 2.23 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-202.6, 9.4) → [-200.2, 11.9]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=603.8 отряд 63 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 8.07 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-209.8, -5.7) → [-214.0, 2.0]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+    узел 1a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 1b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 1c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+[ЗОНД stuck_running] t=613.3 отряд 62 (gnoll, сторона 2): бегут на месте 5 из 11; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 1.57 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-181.9, -2.9) → [-182.7, -3.1]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=613.8 отряд 61 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 2.23 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-202.6, 9.4) → [-200.2, 11.9]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=613.8 отряд 63 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 8.07 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-209.8, -5.7) → [-214.0, 2.0]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+    узел 1d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 2a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 2b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 2c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+[ЗОНД stuck_running] t=623.3 отряд 62 (gnoll, сторона 2): бегут на месте 5 из 11; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 1.57 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-181.9, -2.9) → [-182.7, -3.1]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=623.8 отряд 61 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 2.23 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-202.6, 9.4) → [-200.2, 11.9]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=623.8 отряд 63 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 8.07 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-209.8, -5.7) → [-214.0, 2.0]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+    узел 2d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 3a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 3b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+[ЗОНД stuck_running] t=633.3 отряд 62 (gnoll, сторона 2): бегут на месте 5 из 11; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 1.57 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-181.9, -2.9) → [-182.7, -3.1]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=633.8 отряд 61 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 2.23 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-202.6, 9.4) → [-200.2, 11.9]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=633.8 отряд 63 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 8.07 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-209.8, -5.7) → [-214.0, 2.0]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+    узел 3c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 3d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+[ЗОНД stuck_running] t=643.3 отряд 62 (gnoll, сторона 2): бегут на месте 5 из 11; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 1.57 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-181.9, -2.9) → [-182.7, -3.1]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=643.8 отряд 61 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 2.23 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-202.6, 9.4) → [-200.2, 11.9]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=643.8 отряд 63 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 8.07 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-209.8, -5.7) → [-214.0, 2.0]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+    узел 4b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+[ЗОНД stuck_running] t=653.3 отряд 62 (gnoll, сторона 2): бегут на месте 5 из 11; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 1.57 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-181.9, -2.9) → [-182.7, -3.1]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=653.8 отряд 61 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 2.23 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-202.6, 9.4) → [-200.2, 11.9]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+[ЗОНД stuck_running] t=653.8 отряд 63 (gnoll, сторона 2): бегут на месте 5 из 12; состояния { "MOVING": 5 }; в коробке 0 (до места -1.00 м), к точке хода 8.07 м, бег 0, приказ игрока 0, замок 0, в контакте 0, бой false; у (-209.8, -5.7) → [-214.0, 2.0]; ПРИЧИНА «теснота своих или прочее» (отход 0, в замок false, под сносом 0, паника 0, с целью 0)
+    узел 5b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+[ЗОНД order_stats] t=660.0 за минуту: приказов атаки 2726 (пик 99/с), смен цели 0 (пик 0/с), сбросов цели 0 (пик 0/с); погашено order_damp=true: подтяг 0, командир 0, паника 0; отбились 0 сводок (0 бойцов), петель пути 0; бег на месте по причинам { "теснота своих или прочее": 18 }; фокус=true: взят 0, отказов 0, самооборона 0, доборов 0, переподключений 0; лёгких переключений цели 0
+[ЗОНД probe_summary] t=660.0 за минуту: перебор цели (>10 за 5 с) 0 бойцов, бег на месте 18 сводок (89 бойцов), разрывов 0, сбросов приказа 0, знамён 0, штандартов 0, отходов 0, вызволений 0 | A* 2 (ср. 947 мкс, худший 1873), маршрутов 2, отказов 0, промахов кэша 2/0
+    узел 5d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    приказы: ATK:other archer state 0 → 2684
+    приказы: ATK:other archer state 2 → 216
+  ВЕРДИКТ A1 изучено узлов ветки лучника: все: ПРОШЛО  — 20 узлов
+  ВЕРДИКТ A2 реестр отрядов не менялся ни на одном узле (одиночных отрядов не появилось): ПРОШЛО  — нарушений 0, своих отрядов 17
+  ВЕРДИКТ A3 все бойцы остались в своих отрядах: ПРОШЛО  — нарушений 0
+  ВЕРДИКТ A4 никто не ушёл дальше метра от своего места после исследования: ПРОШЛО  — ушедших 0, худший сдвиг 0.00 м (узел )
+  ВЕРДИКТ A5 через 3 с после исследования никто не идёт: ПРОШЛО  — идущих 0 (узел )
+  ВЕРДИКТ A6 потерь среди лучников нет (чужие заморожены): ПРОШЛО  — живых 48
+[ЗОНД squad_retreat] t=662.1 отряд 65 (archer, игрок): отход — живых 1/24, паника false, источник «last_stand»
+[ЗОНД squad_retreat] t=662.1 отряд 66 (archer, игрок): отход — живых 1/24, паника false, источник «last_stand»
+
+═════ B. ПРОКАЧКИ КУЗНИЦЫ ПОД ПРИКАЗОМ АТАКИ ═════
+    узел 1a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 1b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 1c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 1d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 2a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 2b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 2c: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 2d: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+[ЗОНД banner_pass] t=692.7 отряд 71 (big_goblin, орда, ранг 0): пал знаменосец — знамя без носителя, живых 0
+    узел 3a: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+    узел 3b: ушедших 0, худший 0.00, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat true, last_hit <null>
+      СТАРТ СДВИГА @CharacterBody3D@12017 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.3273, 0.33193, -17.45346), post 1.1 м
+      отряд 68: reform_at <null>, fails 0, next <null>, now 698833, slots 24
+        @CharacterBody3D@12017 st 1 pd 1.06 post_valid true snapdrift 0.52
+        @CharacterBody3D@12019 st 1 pd 0.93 post_valid true snapdrift 0.52
+        @CharacterBody3D@12021 st 1 pd 0.80 post_valid true snapdrift 0.52
+        @CharacterBody3D@12023 st 1 pd 0.68 post_valid true snapdrift 0.52
+        @CharacterBody3D@12025 st 1 pd 1.76 post_valid true snapdrift 0.47
+        @CharacterBody3D@12027 st 1 pd 1.75 post_valid true snapdrift 0.47
+        @CharacterBody3D@12029 st 1 pd 0.94 post_valid true snapdrift 0.52
+        @CharacterBody3D@12031 st 1 pd 1.28 post_valid true snapdrift 0.47
+        @CharacterBody3D@12033 st 1 pd 1.18 post_valid true snapdrift 0.47
+        @CharacterBody3D@12035 st 1 pd 1.03 post_valid true snapdrift 0.52
+        @CharacterBody3D@12037 st 1 pd 0.94 post_valid true snapdrift 0.52
+        @CharacterBody3D@12039 st 1 pd 1.72 post_valid true snapdrift 0.42
+        @CharacterBody3D@12041 st 1 pd 1.41 post_valid true snapdrift 0.47
+        @CharacterBody3D@12043 st 1 pd 1.27 post_valid true snapdrift 0.47
+        @CharacterBody3D@12045 st 1 pd 1.14 post_valid true snapdrift 0.47
+        @CharacterBody3D@12047 st 1 pd 1.54 post_valid true snapdrift 0.42
+        @CharacterBody3D@12049 st 0 pd 0.10 post_valid true snapdrift 0.00
+        @CharacterBody3D@12051 st 1 pd 1.50 post_valid true snapdrift 0.42
+        @CharacterBody3D@12053 st 1 pd 1.35 post_valid true snapdrift 0.42
+        @CharacterBody3D@12055 st 1 pd 1.22 post_valid true snapdrift 0.42
+        @CharacterBody3D@12057 st 1 pd 1.48 post_valid true snapdrift 0.42
+        @CharacterBody3D@12059 st 1 pd 1.41 post_valid true snapdrift 0.42
+        @CharacterBody3D@12061 st 1 pd 1.34 post_valid true snapdrift 0.42
+        @CharacterBody3D@12063 st 1 pd 1.28 post_valid true snapdrift 0.42
+      СТАРТ СДВИГА @CharacterBody3D@12019 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.2424, 0.334528, -16.85949), post 0.9 м
+      СТАРТ СДВИГА @CharacterBody3D@12021 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.1576, 0.336901, -16.26552), post 0.8 м
+      СТАРТ СДВИГА @CharacterBody3D@12023 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.0727, 0.339049, -15.67155), post 0.7 м
+      СТАРТ СДВИГА @CharacterBody3D@12029 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.9212, 0.318653, -17.3686), post 0.9 м
+      СТАРТ СДВИГА @CharacterBody3D@12035 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-179.3455, 0.310967, -16.09581), post 1.0 м
+      СТАРТ СДВИГА @CharacterBody3D@12037 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-179.2607, 0.313559, -15.50184), post 0.9 м
+      СТАРТ СДВИГА @CharacterBody3D@12065 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.2391, 0.330127, -9.461651), post 1.0 м
+      СТАРТ СДВИГА @CharacterBody3D@12067 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.213, 0.329161, -8.862217), post 0.9 м
+      СТАРТ СДВИГА @CharacterBody3D@12069 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.187, 0.328024, -8.262783), post 0.8 м
+      СТАРТ СДВИГА @CharacterBody3D@12071 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.1609, 0.326718, -7.66335), post 0.8 м
+      СТАРТ СДВИГА @CharacterBody3D@12077 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.8385, 0.31969, -9.435589), post 0.8 м
+      СТАРТ СДВИГА @CharacterBody3D@12079 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-178.8125, 0.318998, -8.836155), post 0.8 м
+      СТАРТ СДВИГА @CharacterBody3D@12085 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-179.3598, 0.307175, -7.611225), post 1.0 м
+      СТАРТ СДВИГА @CharacterBody3D@12093 (узел 3c, кадр 159): state 1, target -, reform_permit 5.83333333333333, move_target (-179.9853, 0.297377, -8.184596), post 1.0 м
+      СТАРТ СДВИГА @CharacterBody3D@12025 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999503295, move_target (-178.8364, 0.32146, -16.77464), post 1.7 м
+      СТАРТ СДВИГА @CharacterBody3D@12027 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999503295, move_target (-178.7516, 0.324051, -16.18066), post 1.7 м
+      СТАРТ СДВИГА @CharacterBody3D@12031 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999850988, move_target (-179.5152, 0.305155, -17.28375), post 1.2 м
+      СТАРТ СДВИГА @CharacterBody3D@12033 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999652306, move_target (-179.4304, 0.308165, -16.68978), post 1.1 м
+      СТАРТ СДВИГА @CharacterBody3D@12041 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999403954, move_target (-180.1092, 0.291444, -17.1989), post 1.4 м
+      СТАРТ СДВИГА @CharacterBody3D@12043 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999850988, move_target (-180.0243, 0.29465, -16.60493), post 1.2 м
+      СТАРТ СДВИГА @CharacterBody3D@12045 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999652306, move_target (-179.9395, 0.297657, -16.01096), post 1.1 м
+      СТАРТ СДВИГА @CharacterBody3D@12073 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999503295, move_target (-178.7864, 0.318139, -8.236721), post 1.4 м
+      СТАРТ СДВИГА @CharacterBody3D@12075 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999503295, move_target (-178.7603, 0.317114, -7.637287), post 1.4 м
+      СТАРТ СДВИГА @CharacterBody3D@12081 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999850988, move_target (-179.438, 0.308927, -9.409526), post 1.2 м
+      СТАРТ СДВИГА @CharacterBody3D@12083 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999850988, move_target (-179.4119, 0.308506, -8.810092), post 1.2 м
+      СТАРТ СДВИГА @CharacterBody3D@12089 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999850988, move_target (-180.0374, 0.297842, -9.383464), post 1.2 м
+      СТАРТ СДВИГА @CharacterBody3D@12091 (узел 3c, кадр 160): state 1, target -, reform_permit 5.79999999652306, move_target (-180.0113, 0.297689, -8.78403), post 1.1 м
+      СТАРТ СДВИГА @CharacterBody3D@12101 (узел 3c, кадр 160): state 1, target -, reform_permit 5.83333333333333, move_target (-180.6368, 0.286442, -9.357402), post 1.0 м
+      СТАРТ СДВИГА @CharacterBody3D@12039 (узел 3c, кадр 161): state 1, target -, reform_permit 5.8166666607062, move_target (-179.8546, 0.300462, -15.41699), post 1.6 м
+      СТАРТ СДВИГА @CharacterBody3D@12047 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999403954, move_target (-180.5335, 0.284128, -15.9261), post 1.4 м
+      СТАРТ СДВИГА @CharacterBody3D@12051 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999403954, move_target (-180.4486, 0.28714, -15.33214), post 1.4 м
+      СТАРТ СДВИГА @CharacterBody3D@12053 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999950329, move_target (-180.7032, 0.277529, -17.11405), post 1.2 м
+      СТАРТ СДВИГА @CharacterBody3D@12055 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999652306, move_target (-180.6183, 0.280923, -16.52008), post 1.1 м
+      СТАРТ СДВИГА @CharacterBody3D@12057 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999403954, move_target (-181.2971, 0.263417, -17.02919), post 1.4 м
+      СТАРТ СДВИГА @CharacterBody3D@12059 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999304613, move_target (-181.2123, 0.266994, -16.43522), post 1.3 м
+      СТАРТ СДВИГА @CharacterBody3D@12061 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999850988, move_target (-181.1274, 0.27039, -15.84125), post 1.2 м
+      СТАРТ СДВИГА @CharacterBody3D@12063 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999751647, move_target (-181.0426, 0.273602, -15.24728), post 1.2 м
+      СТАРТ СДВИГА @CharacterBody3D@12087 (узел 3c, кадр 161): state 1, target -, reform_permit 5.8166666607062, move_target (-179.9592, 0.296906, -7.585163), post 1.8 м
+      СТАРТ СДВИГА @CharacterBody3D@12095 (узел 3c, кадр 161): state 1, target -, reform_permit 5.8166666607062, move_target (-180.6108, 0.286553, -8.757968), post 1.6 м
+      СТАРТ СДВИГА @CharacterBody3D@12097 (узел 3c, кадр 161): state 1, target -, reform_permit 5.8166666607062, move_target (-180.5847, 0.28651, -8.158534), post 1.6 м
+      СТАРТ СДВИГА @CharacterBody3D@12099 (узел 3c, кадр 161): state 1, target -, reform_permit 5.8166666607062, move_target (-180.5587, 0.286312, -7.5591), post 1.6 м
+      СТАРТ СДВИГА @CharacterBody3D@12103 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999304613, move_target (-181.2363, 0.274734, -9.331339), post 1.3 м
+      СТАРТ СДВИГА @CharacterBody3D@12105 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999304613, move_target (-181.2102, 0.275105, -8.731905), post 1.3 м
+      СТАРТ СДВИГА @CharacterBody3D@12109 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999403954, move_target (-181.1841, 0.275326, -8.132471), post 1.4 м
+      СТАРТ СДВИГА @CharacterBody3D@12111 (узел 3c, кадр 161): state 1, target -, reform_permit 5.79999999403954, move_target (-181.1581, 0.275398, -7.533038), post 1.4 м
+    узел 3c: ушедших 37, худший 1.51, идущих 11, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+      ушёл @CharacterBody3D@12017: state 0, target -, forced false, sniper true, сдвиг 1.15
+      ушёл @CharacterBody3D@12025: state 1, target -, forced true, sniper true, сдвиг 1.50
+      ушёл @CharacterBody3D@12027: state 1, target -, forced false, sniper false, сдвиг 1.46
+      ушёл @CharacterBody3D@12031: state 0, target -, forced false, sniper false, сдвиг 1.29
+      ушёл @CharacterBody3D@12033: state 0, target -, forced false, sniper false, сдвиг 1.20
+      ушёл @CharacterBody3D@12035: state 0, target -, forced false, sniper false, сдвиг 1.10
+      ушёл @CharacterBody3D@12037: state 0, target -, forced false, sniper false, сдвиг 1.08
+      ушёл @CharacterBody3D@12039: state 1, target -, forced false, sniper false, сдвиг 1.41
+      ушёл @CharacterBody3D@12041: state 0, target -, forced false, sniper false, сдвиг 1.41
+      ушёл @CharacterBody3D@12043: state 0, target -, forced false, sniper false, сдвиг 1.31
+      ушёл @CharacterBody3D@12045: state 0, target -, forced false, sniper false, сдвиг 1.15
+      ушёл @CharacterBody3D@12047: state 1, target -, forced false, sniper false, сдвиг 1.49
+      ушёл @CharacterBody3D@12051: state 1, target -, forced false, sniper false, сдвиг 1.46
+      ушёл @CharacterBody3D@12053: state 0, target -, forced false, sniper false, сдвиг 1.31
+      ушёл @CharacterBody3D@12055: state 0, target -, forced false, sniper false, сдвиг 1.20
+      ушёл @CharacterBody3D@12057: state 0, target -, forced false, sniper false, сдвиг 1.43
+      ушёл @CharacterBody3D@12059: state 0, target -, forced false, sniper false, сдвиг 1.36
+      ушёл @CharacterBody3D@12061: state 0, target -, forced false, sniper false, сдвиг 1.31
+      ушёл @CharacterBody3D@12063: state 0, target -, forced false, sniper false, сдвиг 1.25
+      ушёл @CharacterBody3D@12065: state 0, target -, forced false, sniper true, сдвиг 1.04
+      ушёл @CharacterBody3D@12073: state 0, target -, forced true, sniper true, сдвиг 1.49
+      ушёл @CharacterBody3D@12075: state 1, target -, forced false, sniper false, сдвиг 1.51
+      ушёл @CharacterBody3D@12081: state 0, target -, forced false, sniper false, сдвиг 1.24
+      ушёл @CharacterBody3D@12083: state 0, target -, forced false, sniper false, сдвиг 1.25
+      ушёл @CharacterBody3D@12085: state 0, target -, forced false, sniper false, сдвиг 1.10
+      ушёл @CharacterBody3D@12087: state 1, target -, forced false, sniper false, сдвиг 1.41
+      ушёл @CharacterBody3D@12089: state 0, target -, forced false, sniper false, сдвиг 1.25
+      ушёл @CharacterBody3D@12091: state 0, target -, forced false, sniper false, сдвиг 1.20
+      ушёл @CharacterBody3D@12093: state 0, target -, forced false, sniper false, сдвиг 1.12
+      ушёл @CharacterBody3D@12095: state 1, target -, forced false, sniper false, сдвиг 1.46
+      ушёл @CharacterBody3D@12097: state 1, target -, forced false, sniper false, сдвиг 1.41
+      ушёл @CharacterBody3D@12099: state 1, target -, forced false, sniper false, сдвиг 1.41
+      ушёл @CharacterBody3D@12101: state 0, target -, forced false, sniper false, сдвиг 1.10
+      ушёл @CharacterBody3D@12103: state 0, target -, forced false, sniper false, сдвиг 1.39
+      ушёл @CharacterBody3D@12105: state 0, target -, forced false, sniper false, сдвиг 1.36
+      ушёл @CharacterBody3D@12109: state 0, target -, forced false, sniper false, сдвиг 1.41
+      ушёл @CharacterBody3D@12111: state 1, target -, forced false, sniper false, сдвиг 1.46
+    узел 3d: ушедших 37, худший 1.83, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4a: ушедших 37, худший 1.83, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4b: ушедших 37, худший 1.83, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4c: ушедших 37, худший 1.83, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 4d: ушедших 37, худший 1.83, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5a: ушедших 37, худший 1.83, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+[ЗОНД order_stats] t=720.0 за минуту: приказов атаки 484 (пик 166/с), смен цели 0 (пик 0/с), сбросов цели 12 (пик 6/с); погашено order_damp=true: подтяг 0, командир 0, паника 0; отбились 0 сводок (0 бойцов), петель пути 0; бег на месте по причинам {  }; фокус=true: взят 1, отказов 0, самооборона 0, доборов 0, переподключений 0; лёгких переключений цели 0
+[ЗОНД probe_summary] t=720.0 за минуту: перебор цели (>10 за 5 с) 0 бойцов, бег на месте 0 сводок (0 бойцов), разрывов 0, сбросов приказа 0, знамён 3, штандартов 0, отходов 2, вызволений 0 | A* 2 (ср. 89 мкс, худший 150), маршрутов 2, отказов 0, промахов кэша 2/0
+    узел 5b: ушедших 37, худший 1.83, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5c: ушедших 37, худший 1.83, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    узел 5d: ушедших 37, худший 1.83, идущих 0, живых 48, HP 7920, reform_pending <null>, in_combat false, last_hit <null>
+    приказы: close_ranks archer state 0 → 43
+    приказы: ATK:other archer state 0 → 6
+    приказы: close_ranks archer state 2 → 3
+  ВЕРДИКТ B1 изучено узлов ветки лучника: все: ПРОШЛО  — 20 узлов
+  ВЕРДИКТ B2 реестр отрядов не менялся ни на одном узле (одиночных отрядов не появилось): ПРОШЛО  — нарушений 0, своих отрядов 19
+  ВЕРДИКТ B3 все бойцы остались в своих отрядах: ПРОШЛО  — нарушений 0
+  ВЕРДИКТ B4 никто не ушёл дальше метра от своего места после исследования: НЕ ПРОШЛО  — ушедших 37, худший сдвиг 1.83 м (узел 3c)
+  ВЕРДИКТ B5 через 3 с после исследования никто не идёт: НЕ ПРОШЛО  — идущих 11 (узел 3c)
+  ВЕРДИКТ B6 потерь среди лучников нет (чужие заморожены): ПРОШЛО  — живых 48
+[ЗОНД banner_pass] t=726.2 отряд 68 (archer, игрок, ранг 0): пал знаменосец — знамя без носителя, живых 0
+[ЗОНД banner_pass] t=726.2 отряд 69 (archer, игрок, ранг 0): пал знаменосец — знамя без носителя, живых 0
+
+═════ C. СТРЕЛЫ ПО ТРУПАМ ПЕХОТЫ ═════
+  ВЕРДИКТ C1 лучники стреляют по живым: ПРОШЛО  — выстрелов 120
+  ВЕРДИКТ C2 после гибели всех целей новых выстрелов нет (за 3 с ≤ 2): ПРОШЛО  — выстрелов после гибели 0
+  ВЕРДИКТ C3 через полсекунды ни у одного стрелка нет мёртвой цели: ПРОШЛО  — с мёртвой целью 0 (пик 0)
+[ЗОНД banner_pass] t=735.8 отряд 72 (archer, игрок, ранг 0): пал знаменосец — знамя без носителя, живых 0
+
+═════ D. СТРЕЛЫ ПО ТУШЕ ТРОЛЛЯ ═════
+  ВЕРДИКТ D1 лучники стреляют по троллю: ПРОШЛО  — выстрелов 72
+  ВЕРДИКТ D2 после гибели тролля новых выстрелов нет (за 3 с ≤ 2): ПРОШЛО  — выстрелов после гибели 0
+  ВЕРДИКТ D3 мёртвый тролль не остаётся целью ни у кого: ПРОШЛО  — с мёртвой целью 0
+  ВЕРДИКТ D4 скан целей в точке туши мёртвого не находит: ПРОШЛО  — нашёл: <null>
+[ЗОНД banner_pass] t=744.4 отряд 74 (archer, игрок, ранг 0): пал знаменосец — знамя без носителя, живых 0
+
+═════ ИТОГ qa_archer_fix: прошло 17, провалов: 2 ═════
+  НЕ ПРОШЛО: B4 никто не ушёл дальше метра от своего места после исследования
+  НЕ ПРОШЛО: B5 через 3 с после исследования никто не идёт

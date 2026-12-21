@@ -2,6 +2,7 @@
 class_name ResourceNode
 
 const _BBUtil := preload("res://scripts/BillboardUtil.gd")
+const _OptRN := preload("res://scripts/perf_config.gd")
 
 @export var resource_type: int = Constants.RESOURCE_WOOD
 @export var remaining: float   = 200.0
@@ -361,6 +362,31 @@ func claim_slot(who: Node3D, renew: bool = false) -> Vector3:
 	var base: int = 0
 	var r: float = slot_radius()
 	var pick: int = -1
+	# Место, закрытое лесом/водой/фундаментом, рабочему не раздаётся (ТЗ
+	# 07.12.2026 вечер, п. 3, ручка gather_slot_passable): он шёл к нему вечно
+	# и «стоял без дела» у кромки чащи. Свободных проходимых нет — делим
+	# занятое проходимое (ближайшее); проходимых нет вовсе — как прежде
+	var chk: bool = _OptRN.gather_slot_passable
+	if chk:
+		var free_ok := false
+		var share: int = -1
+		var share_d: float = INF
+		var tot: int = slot_total()
+		for si in range(tot):
+			if not slot_passable(si):
+				continue
+			if not taken.has(si):
+				free_ok = true
+				break
+			var sd: float = who.global_position.distance_squared_to(slot_position(si))
+			if sd < share_d:
+				share_d = sd
+				share = si
+		if not free_ok:
+			if share >= 0:
+				_slot_owner[id] = share
+				return slot_position(share)
+			chk = false
 	for ring in range(SLOT_RINGS):
 		var n: int = _ring_count(r)
 		var best: int = -1
@@ -368,6 +394,8 @@ func claim_slot(who: Node3D, renew: bool = false) -> Vector3:
 		for i in range(n):
 			var idx: int = base + i
 			if taken.has(idx):
+				continue
+			if chk and not slot_passable(idx):
 				continue
 			var d: float = who.global_position.distance_squared_to(slot_position(idx))
 			if d < best_d:
@@ -387,6 +415,31 @@ func claim_slot(who: Node3D, renew: bool = false) -> Vector3:
 		pick = avoid if avoid >= 0 else slot_total() + (id % SLOT_MAX)
 	_slot_owner[id] = pick
 	return slot_position(pick)
+
+## В пределах внешнего кольца мест (одиночный ресурс; у кучи — своя зона)
+func in_ring_reach(p: Vector3) -> bool:
+	if remaining <= 0.0 or _mine != null:
+		return false
+	var dx: float = p.x - global_position.x
+	var dz: float = p.z - global_position.z
+	var r: float = work_reach() + RING_STEP * float(SLOT_RINGS - 1)
+	return dx * dx + dz * dz < r * r
+
+## Проходимо ли место idx (кэш на SLOT_PASS_KEEP_MS: лес вокруг вырубается)
+const SLOT_PASS_KEEP_MS := 8000
+var _slot_pass: Dictionary = {}
+var _slot_pass_ms: int = -1000000
+func slot_passable(idx: int) -> bool:
+	var now: int = Unit.game_ms()
+	if now - _slot_pass_ms > SLOT_PASS_KEEP_MS:
+		_slot_pass.clear()
+		_slot_pass_ms = now
+	var v: Variant = _slot_pass.get(idx)
+	if v == null:
+		var p: Vector3 = slot_position(idx)
+		v = GameManager.is_passable(p.x, p.z)
+		_slot_pass[idx] = v
+	return bool(v)
 
 func release_slot(who: Node3D) -> void:
 	if _mine != null:
@@ -561,6 +614,7 @@ func _plant_tree_now() -> void:
 	_veg_slot = GameManager.veg.plant(_veg_tex, _veg_base, TREE_HEIGHT * tree_scale, root)
 	if _veg_slot != null:
 		_veg_slot.is_tree = true
+		GameManager.veg.mark_tree(_veg_slot)
 
 ## Снять дерево с общей отрисовки (срубили, выгрузили карту). Идемпотентно
 ## ── ПОДСВЕТКА ПРИ НАВЕДЕНИИ ─────────────────────────────────────────────────
@@ -1202,6 +1256,10 @@ func _process(delta: float) -> void:
 	if done:
 		# Возврат ТОЧНО в исходную точку — ствол не «уползает» от рубки
 		ox = 0.0
+		oz = 0.0
+	# Дрожь рубки — только вбок: сдвиг по Z менял глубину ствола, и соседи
+	# по ряду менялись местами на каждом кадре («мерцают при рубке», ТЗ 17.12)
+	if _veg_slot != null and _OptRN.tree_sort_fix:
 		oz = 0.0
 	if _veg_slot != null:
 		GameManager.veg.move(_veg_slot,

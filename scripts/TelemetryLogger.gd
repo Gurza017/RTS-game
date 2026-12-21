@@ -138,6 +138,34 @@ func _fw_prof_peaks() -> String:
 			out.append("%s %.1f" % [String(k), float(_Opt._prof_max[k]) * 0.001])
 	return (" | ветки-пики: " + ", ".join(out)) if out.size() > 0 else ""
 static var fw_stat: Array = [0, 0, 0, 0]
+## Зонд defer_probe: мкс отложенных вызовов по подсистеме, после которой они встали в очередь
+static var dp_acc: Dictionary = {}
+static var dp_last: int = 0
+static var dp_frames: int = 0
+func _dp_post(bucket: String) -> void:
+	_dp_mark.call_deferred(bucket)
+static var dp_heavy: Dictionary = {}
+static var dp_heavy_n: int = 0
+static var dp_heavy_us: int = 0
+var _dp_cur: Dictionary = {}
+var _dp_t0: int = 0
+func _dp_mark(bucket: String) -> void:
+	var now: int = Time.get_ticks_usec()
+	if dp_last > 0:
+		var d: int = now - dp_last
+		dp_acc[bucket] = int(dp_acc.get(bucket, 0)) + d
+		# Только заметные отрезки: сама метка стоит ~1-2 мкс и у частых подсистем копится
+		if d > 50:
+			_dp_cur[bucket] = int(_dp_cur.get(bucket, 0)) + d
+	dp_last = now
+	if bucket == "кадр:конец":
+		var tot: int = now - _dp_t0
+		if tot > 4000:
+			dp_heavy_n += 1
+			dp_heavy_us += tot
+			for k in _dp_cur:
+				dp_heavy[k] = int(dp_heavy.get(k, 0)) + int(_dp_cur[k])
+		_dp_cur.clear()
 func _fw_mark() -> void:
 	_t_mark = Time.get_ticks_usec()
 ## Партия .exe 01.12.2026: «кадр» 1834 мс на t=2050 — пауза. Узел сторожа на
@@ -174,6 +202,12 @@ func _edge_phys() -> void:
 var _t_phys1: int = 0
 func _edge_phys_end() -> void:
 	_t_phys1 = Time.get_ticks_usec()
+	if _Opt.defer_probe:
+		if not _Opt.dp_hook.is_valid():
+			_Opt.dp_hook = _dp_post
+		dp_last = _t_phys1
+		_dp_cur.clear()
+		_dp_mark.call_deferred("физ:конец")
 
 func _edge_proc(is_last: bool) -> void:
 	var now: int = Time.get_ticks_usec()
@@ -185,6 +219,11 @@ func _edge_proc(is_last: bool) -> void:
 		# (вход новых узлов в дерево, _ready, расстановка), исполнится до него
 		if _Opt.frame_watch:
 			_fw_mark.call_deferred()
+		if _Opt.defer_probe:
+			dp_last = now
+			_dp_t0 = now
+			dp_frames += 1
+			_dp_mark.call_deferred("кадр:конец")
 		return
 	_t_proc0 = now
 	if _t_proc1 > 0:
@@ -347,7 +386,7 @@ func _fw_check(now: int) -> void:
 	_Opt._fw.clear(); _Opt.fw_unit_us = 0; _Opt._prof_max.clear(); _Opt.fw_art.clear()
 
 ## Этапы, вложенные в другие этапы _process (в сумму «учтено» дважды не идут)
-const _FW_NESTED := {"go_production": 1, "go_prune": 1, "go_waves": 1, "go_guards": 1, "ld_sorties": 1,
+const _FW_NESTED := {"gg_scan": 1, "gg_wake": 1, "gg_idle": 1, "gg_order": 1, "go_production": 1, "go_prune": 1, "go_waves": 1, "go_guards": 1, "ld_sorties": 1,
 	"ai_command_squads_defensive": 1, "ai_apply": 1, "ai_fit": 1, "ai_drain": 1, "ai_tac_tick": 1, "ai_tactical": 1,
 	"ai_tick_reinforcement": 1, "ai_command_retaliation": 1, "ai_t_kite": 1, "cm_route": 1, "cm_land": 1, "br_nav": 1,
 	"cm_p2": 1, "cm_p3": 1, "cm_p4": 1, "cm_t1": 1, "cm_tail": 1, "autosave_capture": 1, "fog_core": 1, "fog_wake": 1}
@@ -441,6 +480,10 @@ func _process(delta: float) -> void:
 		return
 	var now_us: int = Time.get_ticks_usec()
 	_frame_ms_acc += float(now_us - _last_wall_us) * 0.001
+	if _Opt.fps_probe:
+		if _fp_n < _fp.size():
+			_fp[_fp_n] = float(now_us - _last_wall_us) * 0.001
+			_fp_n += 1
 	_last_wall_us = now_us
 	_frames += 1
 	_acc += delta
@@ -454,6 +497,68 @@ func _process(delta: float) -> void:
 		_sample()
 		if _deep:
 			_Opt.sys_add("telemetry", Time.get_ticks_usec() - _ts)
+
+## ── ЗОНД FPS (ручка fps_probe) ──────────────────────────────────────────────
+## Длительности кадров окна — в заранее выделенный массив (без аллокаций в
+## кадре); раз в fps_probe_sec — перцентили и одна строка в лог партии
+const FP_CAP := 16384
+var _fp := PackedFloat32Array()
+var _fp_n: int = 0
+var _fp_since: float = 0.0
+var _fp_phys: float = 0.0
+var _fp_vis: float = 0.0
+var _fp_rows: int = 0
+var _fp_cmd: int = 0
+var _fp_heavy: int = 0
+var fp_last: Dictionary = {}      # стендам и зондам
+var fp_lines: int = 0
+
+func _fp_line(row: Dictionary) -> void:
+	if _fp.size() != FP_CAP:
+		_fp.resize(FP_CAP)
+		_fp_n = 0
+		_fp_cmd = _Opt.cmd_total
+		_fp_heavy = heavy_frames
+		return
+	_fp_since += _acc
+	_fp_phys += maxf(float(row.get("phys_ms", 0.0)), 0.0)
+	_fp_vis += maxf(float(row.get("vis_ms", 0.0)), 0.0)
+	_fp_rows += 1
+	if _fp_since < _Opt.fps_probe_sec or _fp_n < 8:
+		return
+	var a: PackedFloat32Array = _fp.slice(0, _fp_n)
+	a.sort()
+	var total: float = 0.0
+	for v in a:
+		total += v
+	var p50: float = a[_fp_n / 2]
+	var p99: float = a[mini(int(float(_fp_n) * 0.99), _fp_n - 1)]
+	var worst: float = a[_fp_n - 1]
+	# «1 % худших»: средний FPS по самой медленной сотой доле кадров
+	var k: int = maxi(_fp_n / 100, 1)
+	var slow: float = 0.0
+	for i in range(_fp_n - k, _fp_n):
+		slow += a[i]
+	var fps_avg: float = 1000.0 * float(_fp_n) / maxf(total, 0.001)
+	var fps_low: float = 1000.0 * float(k) / maxf(slow, 0.001)
+	fp_last = {"t": row.get("t", 0.0), "fps": snappedf(fps_avg, 0.1), "low1": snappedf(fps_low, 0.1), "p50": snappedf(p50, 0.1),
+		"p99": snappedf(p99, 0.1), "worst": snappedf(worst, 0.1), "phys": snappedf(_fp_phys / float(_fp_rows), 0.01),
+		"vis": snappedf(_fp_vis / float(_fp_rows), 0.01), "units": row.get("units", 0), "moving": row.get("moving", 0),
+		"attacking": row.get("attacking", 0), "arrows": row.get("arrows_flying", 0),
+		"orders": _Opt.cmd_total - _fp_cmd, "heavy": heavy_frames - _fp_heavy}
+	fp_lines += 1
+	print("[FPS] t=%.0f за %.0f с: FPS %.0f (1%% худших %.0f), кадр p50 %.1f / p99 %.1f / худший %.0f мс; физтик %.2f мс, логика кадра %.2f мс; живых %d (идут %d, бьются %d), стрел %d, тел %d; приказов %d, тяжёлых кадров %d" % [
+		float(fp_last["t"]), _fp_since, fps_avg, fps_low, p50, p99, worst, float(fp_last["phys"]), float(fp_last["vis"]),
+		int(fp_last["units"]), int(fp_last["moving"]), int(fp_last["attacking"]), int(fp_last["arrows"]), int(row.get("corpses", 0)),
+		int(fp_last["orders"]), int(fp_last["heavy"])])
+	GameManager.tm_event("fps_probe", fp_last)
+	_fp_n = 0
+	_fp_since = 0.0
+	_fp_phys = 0.0
+	_fp_vis = 0.0
+	_fp_rows = 0
+	_fp_cmd = _Opt.cmd_total
+	_fp_heavy = heavy_frames
 
 func _clock() -> float:
 	if main != null and is_instance_valid(main):
@@ -539,6 +644,8 @@ func _sample() -> void:
 		_Opt.tick_reset()
 	if _Opt.vis_meter:
 		_Opt.vis_reset()
+	if _Opt.fps_probe:
+		_fp_line(row)
 	last_sample = row
 	samples.append(row)
 	_prev = cur
@@ -561,6 +668,13 @@ func _ai_state() -> Dictionary:
 		if gai.has_method("assault_gate"):
 			ai["goblin_gate"] = gai.call("assault_gate")
 		ai["goblin_clock"] = snappedf(float(gai.get("clock")), 1.0)
+		# Развитие орды (ТЗ 03.12.2026, ручка goblin_forge_ages): кузница, ранги волн, золото
+		if _Opt.goblin_forge_ages:
+			var gf = gai.get("_gforge")
+			if gf != null and gf.has_method("summary"):
+				ai["horde_forge"] = gf.call("summary")
+			ai["horde_wave_ranked"] = int(gai.get("wave_ranked"))
+			ai["horde_gold"] = snappedf(ResourceManager.get_amount(Constants.FACTION_GOBLIN, Constants.RESOURCE_GOLD), 1.0)
 	var eai = main.get("enemy_ai")
 	if eai != null and is_instance_valid(eai):
 		ai["red_retaliation"] = bool(eai.call("retaliation_active")) if eai.has_method("retaliation_active") else false

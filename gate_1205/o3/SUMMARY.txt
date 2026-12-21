@@ -1,0 +1,11 @@
+﻿ШЛЮЗ: стендов 9, минут 11
+qa_squad/Test                                КРАСНЫЙ        провалов    3  ошибок   0     69 с
+qa_tz1202/Test                               КРАСНЫЙ        провалов    1  ошибок   0    285 с
+qa_ai_store/Test                             ok             провалов    0  ошибок   0     22 с
+qa_attack_move/Test                          ok             провалов    0  ошибок   0    105 с
+qa_horde_prog/Test                           ok             провалов    0  ошибок   0     20 с
+qa_orders/Test                               ok             провалов    0  ошибок   0     22 с
+qa_select/Test                               ok             провалов    0  ошибок   0     32 с
+qa_tower_def/Test                            ok             провалов    0  ошибок   0     43 с
+qa_truce_mine/Test                           ok             провалов    0  ошибок   0     37 с
+НЕ ЗЕЛЁНЫХ: 2

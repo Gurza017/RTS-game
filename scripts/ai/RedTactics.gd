@@ -36,7 +36,8 @@ const _AICfg := preload("res://scripts/ai_start_army_limit.gd")
 const _Opt := preload("res://scripts/perf_config.gd")
 const _UCfg := preload("res://scripts/unit_stats_config.gd")
 
-const F := Constants.FACTION_ENEMY
+## Сторона ИИ (EnemyAI.set_side); красный по умолчанию
+var F: int = 1
 
 var ai = null                      # EnemyAI
 
@@ -542,7 +543,7 @@ func _held_points() -> Array:
 	return out
 
 func _tower_near(p: Vector3, r: float) -> Building:
-	for grp in ["enemy_buildings", "construction_sites"]:
+	for grp in [Constants.building_group(F), "construction_sites"]:
 		for b in ai.main.get_tree().get_nodes_in_group(grp):
 			if not is_instance_valid(b) or (b as Building).faction != F or (b as Building).is_dead():
 				continue

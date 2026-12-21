@@ -228,6 +228,7 @@ func _process_sysm(delta: float) -> void:
 	delta = _gclk.step()   # игровое время вместо delta отрисовки (GameClockStep)
 	if main == null:
 		return
+	_drain_dormant()
 	_drain_orders()
 	_t += delta
 	if _t < (THINK_SEC * CALM_K if _OptGA.horde_calm else THINK_SEC):
@@ -452,7 +453,17 @@ func _check_first_contact() -> void:
 func _peace_sec() -> float:
 	if not GameManager.truce_enabled() or GameManager.goblin_war_declared:
 		return 0.0
+	# ── МИРНАЯ ФАЗА НЕ КОРОЧЕ ПЕРЕМИРИЯ (ТЗ 16.12.2026, п. 3) ────────────────
+	# На «Сложной» множитель сложности сжимал мир орды до 586 с при перемирии
+	# 900 с: первая волна выходила на рудник игрока под таймером перемирия,
+	# и бой у брода шёл «под миром». Пока перемирие включено и война не
+	# объявлена, орда не выходит раньше его конца
+	if _OptGA.truce_peace_floor:
+		return maxf(_Diff.goblin_peace_sec(), _GobCfgGA_truce())
 	return _Diff.goblin_peace_sec()
+
+func _GobCfgGA_truce() -> float:
+	return float(preload("res://scripts/goblin/goblin_config.gd").TRUCE_SEC)
 
 ## Живые бойцы отряда (состав читается напрямую: squad_members — не читатель)
 func _alive(sid: int) -> Array:
@@ -673,7 +684,29 @@ func _new_plan() -> void:
 			and GameManager.pig_boss_may_spawn():
 		tpl = "boss"
 		comp = (_Spawn.WAVE_TEMPLATES["boss"] as Array).duplicate()
+	elif tpl != "scout":
+		comp = _waves_scale(comp)
 	_plan = {"tpl": tpl, "comp": comp, "have": [], "t0": clock}
+
+## ── ОБЪЁМ ВОЛНЫ ПО СЛОЖНОСТИ ВОЛН (ТЗ 09.12.2026, п. 10) ────────────────────
+## Число отрядов плана × множитель; дробь копится между планами (0.7 от двух
+## отрядов — не всегда один: каждый третий план выходит полным), не меньше 1
+var _waves_carry: float = 0.0
+var waves_scaled: int = 0
+func _waves_scale(comp: Array) -> Array:
+	var k: float = _Diff.wave_size_mult(clock)
+	if is_equal_approx(k, 1.0) or comp.is_empty():
+		return comp
+	var exact: float = float(comp.size()) * k + _waves_carry
+	var want: int = maxi(1, int(floor(exact)))
+	_waves_carry = clampf(exact - float(want), -1.0, 1.0)
+	var out: Array = []
+	var k0: int = comp.size()
+	for i in range(want):
+		out.append(comp[i % k0])
+	if out.size() != comp.size():
+		waves_scaled += 1
+	return out
 
 ## Какого рода не хватает плану (первый неукомплектованный)
 func _plan_missing() -> String:
@@ -687,6 +720,20 @@ func _plan_missing() -> String:
 		if int(need.get(String(t3), 0)) > 0:
 			return String(t3)
 	return ""
+
+## ── РАНГ ВОЛН ПО ЧАСАМ (ТЗ 03.12.2026, ручки horde_wave_vet / horde_gold_use) ──
+## Ранг отряда — ступень WAVE_VET_STEPS по часам вожака; buy — новобранцы могут
+## докупить +1 ранг золотом (GoblinForgeAI.buy_rank, n — голов в отряде). Ранг
+## только растёт (GameManager.raise_squad_rank), потолок WAVE_VET_MAX
+var wave_ranked: int = 0
+func wave_rank(sid: int, n: int, buy: bool) -> void:
+	if not _OptGA.horde_wave_vet or sid <= 0 or not GameManager.squads.has(sid):
+		return
+	var lvl: int = _GobCfg.wave_vet_floor(clock) + _Diff.wave_vet_bonus(clock)
+	if buy:
+		lvl = _gforge.buy_rank(self, lvl, n)
+	if lvl > 0 and GameManager.raise_squad_rank(sid, lvl):
+		wave_ranked += 1
 
 func _in_ready(sid: int) -> bool:
 	for rp in _ready_q:
@@ -717,6 +764,8 @@ func _production_tick() -> void:
 		if (_plan["have"] as Array).has(sid) or _type(int(sid)) != want or _in_ready(int(sid)):
 			continue
 		(_plan["have"] as Array).append(sid)
+		# Вернувшийся держит свой ранг, но не ниже ранга волн по часам (horde_wave_vet)
+		wave_rank(int(sid), 0, false)
 		return
 	if clock - _last_spawn < _Spawn.SQUAD_SPAWN_GAP_SEC:
 		return
@@ -740,6 +789,9 @@ func _production_tick() -> void:
 		ResourceManager.get_amount(Constants.FACTION_GOBLIN, Constants.RESOURCE_FOOD) - price)
 	food_spent += price
 	squads_bought += 1
+	# Ранг волны по часам (+1 за золото); свита босса уже ветераны
+	if want != "pig_boss":
+		wave_rank(sid, n, true)
 	_last_spawn = clock
 	field_units += n
 	muster[slot] = sid
@@ -780,7 +832,7 @@ func _maybe_launch() -> void:
 	var since: float = clock - _last_launch_clock if _last_launch_clock >= 0.0 else 1.0e9
 	# После 30-й минуты паузы × LATE_GAP_MULT (ТЗ 23.10.2026, второе письмо)
 	# После часа — ещё короче (spawn_config.late_gap_k, ТЗ 27.10.2026)
-	var gap_k: float = _Spawn.late_gap_k(clock)
+	var gap_k: float = _Spawn.late_gap_k(clock) * _Diff.wave_gap_mult(clock)
 	if since < _Spawn.WAVE_GAP_MIN_SEC * gap_k:
 		return
 	var overdue: bool = since >= _Spawn.WAVE_GAP_MAX_SEC * gap_k and _last_launch_clock >= 0.0
@@ -930,9 +982,28 @@ func _launch(tpl: String, sids: Array) -> void:
 
 ## Сценарий волны: {name, pos, node}. Разведка — к базе игрока (ловить
 ## рабочих и одиночек); прочие — взвешенный жребий по обстановке
+## ── СВОЯ КАРТА: ЦЕЛЬ ВОЛНЫ — ТОЛЬКО ДОСТИЖИМАЯ (ТЗ 08.12.2026, ручка
+## horde_map_adapt) ── есть ли дорога от лагеря к точке по клеткам карты (вода,
+## скалы, обрывы — CustomWorld.reachable). На карте-генераторе — всегда да
+const _CMapGA := preload("res://scripts/map/CustomMap.gd")
+const _CWorldGA := preload("res://scripts/map/CustomWorld.gd")
+var map_unreachable_skips: int = 0     ## стендам: сколько целей отброшено
+
+func _map_ok(p: Vector3) -> bool:
+	if not _CMapGA.on or not _OptGA.horde_map_adapt:
+		return true
+	if p.is_finite() and _CWorldGA.reachable(main, p):
+		return true
+	map_unreachable_skips += 1
+	return false
+
 func _pick_scenario(tpl: String, sids: Array) -> Dictionary:
 	var player_base: Node3D = _base_of(Constants.FACTION_PLAYER)
 	var red_base: Node3D = _base_of(Constants.FACTION_ENEMY)
+	if player_base != null and not _map_ok(player_base.global_position):
+		player_base = null
+	if red_base != null and not _map_ok(red_base.global_position):
+		red_base = null
 	if tpl == "scout":
 		var tgt: Node3D = player_base if player_base != null else red_base
 		if tgt == null:
@@ -946,14 +1017,20 @@ func _pick_scenario(tpl: String, sids: Array) -> Dictionary:
 	if main != null and main.has_method("ford_point"):
 		var fp: Vector3 = main.call("ford_point")
 		var foes: int = _foes_count(fp, 35.0)
-		if foes >= _Spawn.FORD_TAKEN_FOES:
+		if not _map_ok(fp):
+			pass
+		elif foes >= _Spawn.FORD_TAKEN_FOES:
 			cand.append({"name": "ford_assault", "pos": fp, "node": null, "w": 4.0})
 		else:
 			cand.append({"name": "ford_patrol", "pos": fp, "node": null, "w": 1.0})
 	var pm: Node3D = _mine_of(Constants.FACTION_PLAYER)
+	if pm != null and not _map_ok(pm.global_position):
+		pm = null
 	if pm != null:
 		cand.append({"name": "player_mine", "pos": pm.global_position, "node": pm, "w": 2.5})
 	var rm: Node3D = _mine_of(Constants.FACTION_ENEMY)
+	if rm != null and not _map_ok(rm.global_position):
+		rm = null
 	if rm != null:
 		cand.append({"name": "red_mine", "pos": rm.global_position, "node": rm, "w": 1.5})
 	if player_base != null:
@@ -990,11 +1067,13 @@ func _boss_scenario(sids: Array) -> Dictionary:
 	var opts: Array = []
 	if main != null and main.has_method("ford_point"):
 		var fp: Vector3 = main.call("ford_point")
-		if fp.is_finite():
+		if fp.is_finite() and _map_ok(fp):
 			opts.append({"name": "ford_assault", "pos": fp, "node": null, "foes": _foes_count(fp, 35.0)})
 	var mine: Node3D = _mine_of(Constants.FACTION_PLAYER)
 	if mine == null:
 		mine = _mine_of(Constants.FACTION_ENEMY)
+	if mine != null and not _map_ok(mine.global_position):
+		mine = null
 	if mine != null:
 		var mp: Vector3 = mine.global_position
 		opts.append({"name": "player_mine" if (mine as Building).faction == Constants.FACTION_PLAYER else "red_mine",
@@ -1512,6 +1591,7 @@ func _home_retreat(sid: int) -> bool:
 # ═════════════════════════════════════════════════════════════════════════════
 # ОХРАНА РУДНИКОВ — СПИТ, ПОКА НЕ ТРОНУЛИ
 # ═════════════════════════════════════════════════════════════════════════════
+var guard_orders_deferred: int = 0     # стендам
 func _guards_tick(dt: float) -> void:
 	# Дошедшие домой (площадка сбора) засыпают здесь же, в одном такте
 	for sid in _homing.keys():
@@ -1522,7 +1602,10 @@ func _guards_tick(dt: float) -> void:
 				or clock - float(h["t"]) > 60.0:
 			_homing.erase(sid)
 			if not _camp_awake:
-				_sleep_squad(int(sid))
+				_guard_sleep(int(sid))
+	var _gm: bool = _SysM.sys_meter
+	var _g_orders: int = 0
+	var _gt: int = Time.get_ticks_usec() if _gm else 0
 	# По руднику — одна проверка на такт, а не по отряду
 	var by_mine: Dictionary = {}
 	for sid in guards:
@@ -1576,6 +1659,7 @@ func _guards_tick(dt: float) -> void:
 						threat = true
 		if foe == null and striker != null:
 			foe = striker
+		if _gm: _gt = _sm_lap("gg_scan", _gt)
 		# Нарушение перемирия по охране рудника — ответ разрешён всей охране
 		if provoked:
 			for sid_p in (by_mine[m2] as Array):
@@ -1589,9 +1673,18 @@ func _guards_tick(dt: float) -> void:
 				g2["calm"] = 0.0
 				if st != "fight":
 					guard_wakes += 1
-					_wake_squad(sid2)
+					_guard_wake(sid2)
 					g2["st"] = "fight"
-				if _squad_idle(sid2):
+				if _gm: _gt = _sm_lap("gg_wake", _gt)
+				var _idle: bool = _squad_idle(sid2)
+				if _gm: _gt = _sm_lap("gg_idle", _gt)
+				# Приказов охране за такт — не больше horde_guard_orders_tick: раскладка
+				# фронта (скан радиуса и пары бойцов) стоит 1-2 мс на отряд
+				if _idle and _OptGA.horde_guard_orders_tick > 0 and _g_orders >= _OptGA.horde_guard_orders_tick:
+					guard_orders_deferred += 1
+					continue
+				if _idle:
+					_g_orders += 1
 					var probe: Vector3 = foe.global_position if foe != null else mp
 					var pairs: Dictionary = GameManager.front_pairs([sid2], probe, _Spawn.GUARD_WAKE_R + 15.0, Constants.FACTION_GOBLIN)
 					if pairs.has(sid2):
@@ -1601,6 +1694,7 @@ func _guards_tick(dt: float) -> void:
 						_order_attack_squad(sid2, (foe as Unit).squad_id)
 					elif foe != null:
 						_order_attack_node(sid2, foe)
+					if _gm: _gt = _sm_lap("gg_order", _gt)
 				continue
 			if st == "fight":
 				g2["calm"] = float(g2["calm"]) + dt
@@ -1613,7 +1707,7 @@ func _guards_tick(dt: float) -> void:
 				if c2.x == INF or Vector2(c2.x - post.x, c2.z - post.z).length() < _Spawn.GUARD_HOME_R \
 						or clock - float(g2["t"]) > _Spawn.GUARD_HOME_TIMEOUT_SEC:
 					g2["st"] = "sleep"
-					_sleep_squad(sid2)
+					_guard_sleep(sid2)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # ТРЕВОГА ЛАГЕРЯ
@@ -1653,11 +1747,11 @@ func _camp_tick(dt: float) -> void:
 func _nearest_foe(from: Vector3, radius: float, skip_player: bool = false) -> Node3D:
 	var best: Node3D = null
 	var bd := radius * radius
-	for f in [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY]:
+	for f in Constants.human_sides():
 		if skip_player and f == Constants.FACTION_PLAYER:
 			continue
 		var seen = GameManager.army.nearest_of_side(from.x, from.z, f, radius)
-		if seen == null:
+		if seen == null or not is_instance_valid(seen):
 			continue
 		var nd := seen as Node3D
 		# Сквозь глухой лес орда не видит (ТЗ 03.11.2026, письмо 4, п. 5)
@@ -1677,7 +1771,7 @@ func _foes_count(p: Vector3, r: float) -> int:
 		var u := e as Unit
 		if u == null or u.is_dead() or u.garrisoned:
 			continue
-		if u.faction == Constants.FACTION_PLAYER or u.faction == Constants.FACTION_ENEMY:
+		if Constants.is_human_side(u.faction):
 			n += 1
 	return n
 
@@ -1801,7 +1895,7 @@ func _hq_escort_sid() -> int:
 
 func _hq_buildings(around: Vector3) -> Array:
 	var out: Array = []
-	for f in [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY]:
+	for f in Constants.human_sides():
 		for b in get_tree().get_nodes_in_group(Constants.building_group(f)):
 			if b == null or not is_instance_valid(b) or not (b is Building) or (b as Building).is_dead():
 				continue
@@ -1854,20 +1948,19 @@ func _hq_replan(w: Dictionary, hq: Dictionary, foes: Array) -> void:
 		hq_groups_made += _HQ.spread_groups(p["tasks"], mine, foes, {"my_c": my_c})
 	# Поэтапный ввод (ТЗ 11.11.2026): порции, резерв, конница отдельно
 	var st: Dictionary = {}
-	if _OptGA.hq_staged:
-		if not hq.has("commit"):
-			hq["commit"] = {}
-		var engaged: Dictionary = {}
-		for e2 in mine:
-			if GameManager.squad_in_combat(int(e2["sid"])):
-				engaged[int(e2["sid"])] = true
-		for f2 in foes:
-			if GameManager.squad_in_combat(int(f2["sid"])):
-				engaged[int(f2["sid"])] = true
-		st = _HQ.stage(p["tasks"], mine, foes, {"dir": dir, "my_c": my_c,
-			"offensive": [_FordHold.T_WING]}, hq["commit"], engaged, clock)
-		hq["reserve_n"] = int(st.get("reserve", 0)) + int(st.get("cav_wait", 0))
-		hq_doses += int(st.get("new", 0))
+	if not hq.has("commit"):
+		hq["commit"] = {}
+	var engaged: Dictionary = {}
+	for e2 in mine:
+		if GameManager.squad_in_combat(int(e2["sid"])):
+			engaged[int(e2["sid"])] = true
+	for f2 in foes:
+		if GameManager.squad_in_combat(int(f2["sid"])):
+			engaged[int(f2["sid"])] = true
+	st = _HQ.stage(p["tasks"], mine, foes, {"dir": dir, "my_c": my_c,
+		"offensive": [_FordHold.T_WING]}, hq["commit"], engaged, clock)
+	hq["reserve_n"] = int(st.get("reserve", 0)) + int(st.get("cav_wait", 0))
+	hq_doses += int(st.get("new", 0))
 	# ── ПРЕЖНЯЯ ЗАДАЧА — ПРЕЖНИЙ ПРИКАЗ (ТЗ 19.11.2026, horde_order_damp) ────
 	# Перерасчёт в бою идёт каждые HQ_REPLAN_MIN_SEC (сила сторон всё время
 	# меняется) и обнулял журнал выданного: всем заслонам и щупам заново
@@ -2104,7 +2197,7 @@ func _hq_tick(w: Dictionary) -> void:
 	if around.x == INF:
 		around = w["pos"]
 	if clock - float(hq["snap_t"]) >= (HQ_SNAP_SEC * CALM_K if _OptGA.horde_calm else HQ_SNAP_SEC):
-		hq["foes"] = _HQ.snapshot_foes(around, HQ_SCAN_R, [Constants.FACTION_PLAYER, Constants.FACTION_ENEMY])
+		hq["foes"] = _HQ.snapshot_foes(around, HQ_SCAN_R, Constants.human_sides())
 		hq["snap_t"] = clock
 	var foes: Array = hq["foes"]
 	var tasks: Dictionary = hq["tasks"]
@@ -2131,7 +2224,7 @@ func _hq_tick(w: Dictionary) -> void:
 			free = true
 			break
 	# Порция вступила в бой, а резерв ещё есть — пересмотр (следующая порция)
-	if not free and _OptGA.hq_staged and int(hq.get("reserve_n", 0)) > 0 and hq.has("commit"):
+	if not free and int(hq.get("reserve_n", 0)) > 0 and hq.has("commit"):
 		var waiting := false
 		for k in (hq["commit"] as Dictionary):
 			if _HQ.alive_of(int(k)) > 0 and not GameManager.squad_in_combat(int(k)) \
@@ -2395,16 +2488,30 @@ func _set_horde_formation(sid: int, goal: Vector3, n: int, course: Vector3) -> A
 	# land_target выносил на сушу, а смыкание тянуло их обратно на места в
 	# стволах — «cliff»-вызволения пачками (партия 03.11: 133 у одной кромки).
 	# Диск радиуса R — прямоугольник 2R×2R от фронта (goal + course·R)
-	if _OptGA.ai_fit_forest:
-		var rr: float = _GobCfg.horde_radius_for(n, hty) * hk
-		var crs: Vector3 = course if course.length_squared() > 1e-6 else Vector3.FORWARD
-		var front: Vector3 = goal + crs.normalized() * rr
-		goal = GameManager.squad_fit_open(front, crs, rr, rr * 2.0) - crs.normalized() * rr
+	var rr: float = _GobCfg.horde_radius_for(n, hty) * hk
+	var crs: Vector3 = course if course.length_squared() > 1e-6 else Vector3.FORWARD
+	var front: Vector3 = goal + crs.normalized() * rr
+	goal = GameManager.squad_fit_open(front, crs, rr, rr * 2.0) - crs.normalized() * rr
+	var dry_k: int = n
 	for k in range(n):
 		var ho: Vector2 = _GobCfg.horde_offset_for(k, n, sid, hty) * hk
 		var sp := Vector3(goal.x + ho.x, 0.0, goal.z + ho.y)
-		if _OptGA.ai_fit_forest:
-			sp = GameManager.slot_open(sp)
+		# Место в воде/лесу — следующее сухое место той же спирали, а не
+		# ближайшая точка кромки: там сходились десятки мест, и толпа давила
+		# сама себя в воду (ТЗ 17.12.2026, ручка shore_no_push)
+		if _SysM.shore_no_push and GameManager.world_bounds_enabled \
+				and not GameManager.is_passable(sp.x, sp.z):
+			var tries: int = 0
+			while tries < n * 3:
+				var ho2: Vector2 = _GobCfg.horde_offset_for(dry_k, n, sid, hty) * hk
+				dry_k += 1
+				tries += 1
+				var c := Vector3(goal.x + ho2.x, 0.0, goal.z + ho2.y)
+				if absf(c.x) < GameManager.map_lim_x and absf(c.z) < GameManager.map_lim_z \
+						and GameManager.is_passable(c.x, c.z):
+					sp = c
+					break
+		sp = GameManager.slot_open(sp)
 		slots.append(sp)
 	GameManager.squad_set_formation(sid, slots, course, false)
 	return slots
@@ -2499,6 +2606,10 @@ func _drain_orders() -> void:
 		return
 	if _OptGA.cmd_meter: _OptGA.cmd_src = "horde_ai"
 	var budget: int = ORDER_BUDGET
+	# ── БЮДЖЕТ ВРЕМЕНИ (ТЗ 08.12.2026 ночь, ручка horde_order_ms) ── 40 приказов на
+	# кадр — это до десятка A* по 2-4 мс (каждый отряд волны заказывает свою дорогу):
+	# кадр 45-65 мс на выходе волны. Сверх бюджета — следующим кадром
+	_issue_deadline = (Time.get_ticks_usec() + int(_OptGA.horde_order_ms * 1000.0)) if _OptGA.horde_order_ms > 0.0 else 0
 	while budget > 0 and not _oq.is_empty():
 		var o: Dictionary = _oq[0]
 		var used: int = _issue(o, budget)
@@ -2507,6 +2618,84 @@ func _drain_orders() -> void:
 		budget -= maxi(used, 1)
 		if bool(o.get("_done", false)):
 			_oq.pop_front()
+		if _issue_deadline > 0 and Time.get_ticks_usec() >= _issue_deadline:
+			order_ms_cuts += 1
+			break
+
+var _issue_deadline: int = 0
+var order_ms_cuts: int = 0            # стендам: кадров, где раздачу оборвал бюджет времени
+func _issue_over(used: int) -> bool:
+	return used > 0 and _issue_deadline > 0 and Time.get_ticks_usec() >= _issue_deadline
+
+# ── СОН И ПОБУДКА ОХРАНЫ — ПОРЦИЯМИ (ТЗ 08.12.2026 ночь, ручка horde_dormant_slice) ──
+# Такт охраны рудников будил/усыплял отряды целиком: 18 отрядов по 50 — 900 вызовов
+# set_dormant одним кадром (27-40 мс после загрузки, 3-7 мс на тревоге). Очередь
+# {sid, on, men, i} разбирается по horde_dormant_ms на кадр; новый заказ отряду
+# заменяет недоданный старый
+var _dq: Array = []
+var dormant_sliced: int = 0           # стендам: бойцов, прошедших через очередь
+
+func _guard_sleep(sid: int) -> void:
+	if not _OptGA.horde_dormant_slice:
+		_sleep_squad(sid)
+		return
+	if _OptGA.boss_sortie and _is_boss_sid(sid):
+		return
+	_dq_put(sid, true)
+
+func _guard_wake(sid: int) -> void:
+	if not _OptGA.horde_dormant_slice:
+		_wake_squad(sid)
+		return
+	_dq_put(sid, false)
+
+func _dq_put(sid: int, on: bool) -> void:
+	for i in range(_dq.size() - 1, -1, -1):
+		if int((_dq[i] as Dictionary)["sid"]) == sid:
+			_dq.remove_at(i)
+	_dq.append({"sid": sid, "on": on, "men": _alive(sid), "i": 0})
+
+func _drain_dormant() -> void:
+	if _dq.is_empty():
+		return
+	var deadline: int = Time.get_ticks_usec() + int(maxf(_OptGA.horde_dormant_ms, 0.2) * 1000.0)
+	while not _dq.is_empty():
+		var e: Dictionary = _dq[0]
+		var men: Array = e["men"]
+		var i: int = int(e["i"])
+		var on: bool = bool(e["on"])
+		var sid: int = int(e["sid"])
+		while i < men.size():
+			var m = men[i]
+			i += 1
+			if not is_instance_valid(m) or (m as Unit).is_dead():
+				continue
+			if on:
+				_sleep_unit(m as Unit, sid)
+			elif (m as Unit).dormant:
+				(m as Unit).set_dormant(false)
+			dormant_sliced += 1
+			if (i & 7) == 0 and Time.get_ticks_usec() >= deadline:
+				break
+		e["i"] = i
+		if i < men.size():
+			return
+		_dq.pop_front()
+		if Time.get_ticks_usec() >= deadline:
+			return
+
+func _sleep_unit(u: Unit, sid: int) -> void:
+	# Входящий из-за кромки (ТЗ 31.10.2026) засыпает, когда дойдёт
+	if u.horde_entering:
+		var sq: Variant = GameManager.squads.get(sid)
+		if sq != null:
+			(sq as Dictionary)["entry_sleep"] = true
+		return
+	if u.retreating:
+		u.end_retreat(true)
+	u.set_attack_target(null)
+	if not u.dormant:
+		u.set_dormant(true)
 
 func _issue(o: Dictionary, budget: int) -> int:
 	var sid: int = int(o["sid"])
@@ -2515,7 +2704,7 @@ func _issue(o: Dictionary, budget: int) -> int:
 	if k == "pairs":
 		var pairs: Array = o["pairs"]
 		var i: int = int(o["i"])
-		while i + 1 < pairs.size() and used < budget:
+		while i + 1 < pairs.size() and used < budget and not _issue_over(used):
 			var u_raw = pairs[i]
 			var t_raw = pairs[i + 1]
 			i += 2
@@ -2559,7 +2748,7 @@ func _issue(o: Dictionary, budget: int) -> int:
 		o["_done"] = true
 		return 0
 	var j: int = int(o["i"])
-	while j < men.size() and used < budget:
+	while j < men.size() and used < budget and not _issue_over(used):
 		var m = men[j]
 		j += 1
 		if not is_instance_valid(m) or (m as Unit).is_dead():

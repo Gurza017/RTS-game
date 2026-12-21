@@ -12,6 +12,12 @@ const _Roof := preload("res://scripts/RoofGarrison.gd")
 ## лучников. Хозяин задаёт раскладку через _roof_setup(); null — крыши нет
 var _roof = null
 
+func evo_art_key() -> String:
+	return "castle" if building_id == "castle" else ("barracks" if building_id == "barracks" else "")
+
+func evo_art_level() -> int:
+	return clampi(def_level + 1, 1, 3)
+
 func _roof_setup():
 	# Крепость: 30 на настиле в центре, по 15 на башнях по краям
 	var r = _Roof.new()
@@ -21,6 +27,10 @@ func _roof_setup():
 
 ## Сколько стрелковых отрядов помещается на крышу
 func roof_squads_max() -> int:
+	if _OptB.roof_upgrade:
+		var ds: int = _TTechC.def_roof_squads(self)
+		if ds >= 0:
+			return ds
 	return int(_UCfg.ROOF_SQUADS.get(building_id, 0))
 
 ## Отряд этого рода войск садится НА КРЫШУ (а не в лазарет)
@@ -45,9 +55,338 @@ func roof_manual_target():
 
 ## Выпустить всех с крыши (ПКМ пустым выделением / кнопка). false — пусто
 func release_roof() -> bool:
-	if _roof == null:
+	if _roof == null or roof_owned():
 		return false
+	if _OptB.net_garrison and GameManager.net_cmd("unroof", {"b": self}):
+		return true
 	return bool(_roof.release_all())
+
+## ── УЛУЧШЕНИЕ ОБОРОНЫ: СВОИ ЛУЧНИКИ НА КРЫШЕ (ТЗ 07.12.2026 вечер, ручка
+## roof_upgrade) ── ручной посадки/высадки стрелков на крышу нет. Крепость и
+## бараки покупают ступени (TowerTech.DEF_LEVELS): отряд(ы) лучников встают на
+## крышу сами, постройка растёт и крепнет, на старших ступенях — урон и
+## дальность. Башня держит своих лучников с рождения (Tower). Отряд крыши —
+## «свой»: не выпускается, павшие возвращаются (потолок — roof_cap отряда),
+## выбитый целиком — новая смена через ROOF_RESPAWN_SEC
+const _TTechC := preload("res://scripts/defense/TowerTech.gd")
+signal defended(level: int)
+var def_level: int = 0
+var _def_left: float = 0.0
+var _def_total: float = 0.0
+var _roof_seat_internal: bool = false
+var _roof_respawn_t: float = 0.0
+var _ai_upg_t: float = 0.0
+var roof_respawns: int = 0             # стендам
+
+func roof_owned() -> bool:
+	return _TTechC.roof_owned(self)
+
+## Сколько своих отрядов положено крыше сейчас (башня с баллистой — ноль)
+func roof_want() -> int:
+	return roof_squads_max()
+
+## Первое заполнение крыши (не смена): у крепости и бараков лучников ставит
+## def_apply, у башни — Tower._roof_first
+var _roof_ever: bool = false
+func _roof_first() -> void:
+	pass
+
+func def_levels() -> Array:
+	return _TTechC.def_levels(building_id)
+
+func def_max() -> int:
+	return def_levels().size()
+
+func def_next() -> Dictionary:
+	var lv: Array = def_levels()
+	if def_level >= lv.size():
+		return {}
+	return lv[def_level]
+
+func def_cost() -> Dictionary:
+	var n: Dictionary = def_next()
+	var c := {}
+	if n.is_empty():
+		return c
+	if float(n.get("cost_wood", 0.0)) > 0.0:
+		c[Constants.RESOURCE_WOOD] = int(n["cost_wood"])
+	if float(n.get("cost_stone", 0.0)) > 0.0:
+		c[Constants.RESOURCE_STONE] = int(n["cost_stone"])
+	if float(n.get("cost_gold", 0.0)) > 0.0:
+		c[Constants.RESOURCE_GOLD] = int(n["cost_gold"])
+	return c
+
+func def_busy() -> bool:
+	return _def_left > 0.0
+
+func def_progress() -> float:
+	if _def_total <= 0.0:
+		return 0.0
+	return clampf(1.0 - _def_left / _def_total, 0.0, 1.0)
+
+func def_start() -> bool:
+	if GameManager.net_cmd("bld_up", {"b": self, "m": "def_start"}):
+		return true
+	# Общая очередь здания (ТЗ 17.12.2026, bld_queue_unified): ступень встаёт
+	# за наймом и прочими улучшениями, часы пойдут, когда дойдёт очередь
+	if bq_on():
+		return bq_add("def")
+	if def_busy() or is_dead() or is_in_group("construction_sites"):
+		return false
+	var n: Dictionary = def_next()
+	if n.is_empty():
+		return false
+	var c: Dictionary = def_cost()
+	if not ResourceManager.can_afford(faction, c):
+		return false
+	ResourceManager.spend(faction, c)
+	_def_total = maxf(float(n.get("time", 0.0)), 0.01)
+	_def_left = _def_total
+	set_process(true)
+	return true
+
+func def_cancel() -> bool:
+	if GameManager.net_cmd("bld_up", {"b": self, "m": "def_cancel"}):
+		return true
+	if bq_on():
+		var qi: int = bq_find("def")
+		if qi >= 0:
+			return cancel_order_at(qi)
+	if not def_busy():
+		return false
+	var c: Dictionary = def_cost()
+	for k in c:
+		ResourceManager.add_resource(faction, int(k), float(c[k]))
+	_def_left = 0.0
+	_def_total = 0.0
+	return true
+
+## Общая очередь здания (Building.bq_*): ступень обороны как вид улучшения
+func _bq_can(kind: String, key: String) -> bool:
+	if kind == "def":
+		return not def_busy() and not def_next().is_empty()
+	return super._bq_can(kind, key)
+
+func _bq_cost(kind: String, key: String) -> Dictionary:
+	return def_cost() if kind == "def" else super._bq_cost(kind, key)
+
+func _bq_time(kind: String, key: String) -> float:
+	return float(def_next().get("time", 0.0)) if kind == "def" else super._bq_time(kind, key)
+
+func _bq_start_native(order: Dictionary) -> int:
+	if String(order["upg"]) != "def":
+		return super._bq_start_native(order)
+	if def_busy():
+		return 2
+	var n: Dictionary = def_next()
+	if n.is_empty():
+		return 0
+	_def_total = maxf(float(n.get("time", 0.0)), 0.01)
+	_def_left = _def_total
+	set_process(true)
+	return 1
+
+func _bq_native_busy(order: Dictionary) -> bool:
+	return def_busy() if String(order["upg"]) == "def" else super._bq_native_busy(order)
+
+func _bq_native_progress(order: Dictionary) -> float:
+	return def_progress() if String(order["upg"]) == "def" else super._bq_native_progress(order)
+
+func _bq_cancel_native(order: Dictionary) -> void:
+	if String(order["upg"]) == "def":
+		def_cancel()
+	else:
+		super._bq_cancel_native(order)
+
+## Поднять ступень обороны до level: запас, рост рисунка, лучники на крышу.
+## spawn = false — загрузка сейва (отряды крыши приедут из файла)
+func def_apply(level: int, spawn: bool = true) -> void:
+	var lv: Array = def_levels()
+	level = clampi(level, 0, lv.size())
+	var base_hp: float = _UCfg.building_stat(building_id, "max_hp", max_health) * hp_mult()
+	var grow: float = 0.0
+	while def_level < level:
+		var d: Dictionary = lv[def_level]
+		var add: float = base_hp * float(d.get("hp_add", 0.0))
+		max_health += add
+		current_health += add
+		def_level += 1
+	for i in range(def_level):
+		grow += float((lv[i] as Dictionary).get("grow", 0.0))
+	var g: float = 1.0 + grow
+	if not is_equal_approx(scale.x, g):
+		scale = Vector3(g, g, g)
+	_update_hp_bar()
+	_roof_ever = true
+	if spawn:
+		_roof_fill(false)
+	else:
+		_roof_respawn_t = 0.0
+	set_process(true)
+	evo_refresh()
+	_roof_top_sync(spawn)
+	defended.emit(def_level)
+
+## ── ВЕРХНЯЯ СТУПЕНЬ: НАСТИЛ ЗАНЯТ ЦЕЛИКОМ (ТЗ 19.12.2026, roof_fill_top) ──────
+## У крепости и бараков на последней ступени обороны стрелков столько, сколько
+## вмещает настил её рисунка (RoofGarrison.deck_capacity): отряд крыши растёт
+func roof_fill_top() -> bool:
+	return _OptB.roof_fill_top and roof_owned() and (building_id == "castle" or building_id == "barracks") \
+		and def_max() > 0 and def_level >= def_max()
+
+## Стрелков в одном своём отряде крыши на текущей ступени
+func roof_squad_men() -> int:
+	var one: int = _TTechC.roof_men(building_id)
+	if _roof != null and roof_fill_top():
+		var c: int = int(_roof.deck_capacity())
+		if c > 0:
+			return maxi(one, int(ceil(float(c) / float(maxi(roof_want(), 1)))))
+	return one
+
+## После смены рисунка: потолок крыши и отрядов — под полный настил; spawn —
+## прибавка встаёт сразу (павшие по-прежнему возвращаются своим темпом)
+func _roof_top_sync(spawn: bool) -> void:
+	if _roof == null or not roof_fill_top():
+		return
+	var per: int = roof_squad_men()
+	_roof.cap = maxi(int(_roof.cap), per * maxi(roof_want(), 1))
+	for g in garrison:
+		var rec: Dictionary = g
+		if not bool(rec.get("roof", false)):
+			continue
+		var sid: int = int(rec["sid"])
+		var sq: Variant = GameManager.squads.get(sid)
+		if sq == null:
+			continue
+		var was: int = int((sq as Dictionary).get("roof_cap", per))
+		(sq as Dictionary)["roof_cap"] = per
+		(sq as Dictionary)["full"] = per
+		if spawn:
+			for _i in range(maxi(per - was, 0)):
+				_revive_one(sid, String(rec["type"]))
+	# Раскладка сменилась вместе с потолком: уже стоящие спрайты — на новые места
+	_roof.relayout()
+	_roof_acc = ROOF_TICK_FORCE
+
+## Сколько своих стрелков сейчас на крыше
+func roof_men_now() -> int:
+	var n := 0
+	for g in garrison:
+		if bool((g as Dictionary).get("roof", false)):
+			n += (GameManager.squads.get(int((g as Dictionary)["sid"]), {}).get("members", []) as Array).size()
+	return n
+
+## Сколько своих отрядов сейчас на крыше (записи garrison с признаком roof)
+func roof_owned_count() -> int:
+	var n := 0
+	for g in garrison:
+		if bool((g as Dictionary).get("roof", false)):
+			n += 1
+	return n
+
+## Добрать своих лучников на крышу до roof_squads_max(). relief — смена после
+## гибели отряда: встаёт ROOF_RESPAWN_MEN человек, остальные вернутся сами
+func _roof_fill(relief: bool) -> int:
+	if not roof_owned() or _roof == null or is_dead():
+		return 0
+	var mn: Node = GameManager.main
+	if mn == null or not is_instance_valid(mn) or not mn.has_method("_spawn_squad_block"):
+		return 0
+	var made := 0
+	var cap_n: int = roof_squad_men()
+	var guard := 0
+	while roof_owned_count() < roof_want() and guard < 4:
+		guard += 1
+		var gate: Vector3 = _gate_position()
+		var front: Vector3 = gate - global_position
+		front.y = 0.0
+		front = front.normalized() if front.length_squared() > 1e-4 else Vector3.BACK
+		var side := Vector3(-front.z, 0.0, front.x)
+		var n_men: int = mini(_TTechC.ROOF_RESPAWN_MEN, cap_n) if relief else cap_n
+		var sid: int = int(mn.call("_spawn_squad_block", "archer", faction, gate + front * 1.2, front, side,
+			n_men, 5, squad_spacing))
+		if sid <= 0:
+			break
+		var sq: Variant = GameManager.squads.get(sid)
+		if sq != null:
+			(sq as Dictionary)["roof_cap"] = cap_n
+			(sq as Dictionary)["full"] = cap_n
+		if not roof_seat(sid):
+			# Не сели (нет места, крыша занята) — отряд не остаётся у ворот
+			for m in GameManager.squad_members(sid).duplicate():
+				if m != null and is_instance_valid(m):
+					(m as Node).queue_free()
+			break
+		made += 1
+	return made
+
+## Свои стрелки сходят с крыши обычным отрядом (башне ставят баллисту)
+func _roof_evict() -> void:
+	for i in range(garrison.size() - 1, -1, -1):
+		var rec: Dictionary = garrison[i]
+		if not bool(rec.get("roof", false)):
+			continue
+		var sid: int = int(rec["sid"])
+		garrison.remove_at(i)
+		var sq: Variant = GameManager.squads.get(sid)
+		if sq != null:
+			(sq as Dictionary).erase("roof_cap")
+		_release_members(sid)
+
+## Посадить отряд на крышу внутренним путём (без приказа игрока)
+func roof_seat(sid: int) -> bool:
+	_roof_seat_internal = true
+	var ok: bool = garrison_now(sid, 1)
+	_roof_seat_internal = false
+	return ok
+
+## Нужен ли такт ради обороны: идут работы, не хватает отряда на крыше, ИИ копит
+func _def_tick_needed() -> bool:
+	if not _OptB.roof_upgrade:
+		return false
+	if _def_left > 0.0:
+		return true
+	if roof_owned() and _roof != null and roof_owned_count() < roof_want():
+		return true
+	return _OptB.roof_upgrade_ai and Constants.is_ai_side(faction) and _ai_can_upgrade()
+
+func _ai_can_upgrade() -> bool:
+	return def_level < def_max()
+
+## ИИ: купить следующую ступень, если ресурсов с запасом
+func _ai_try_upgrade() -> void:
+	if def_busy() or def_level >= def_max():
+		return
+	var c: Dictionary = def_cost()
+	var need := {}
+	for k in c:
+		need[k] = float(c[k]) * _TTechC.AI_UPG_RESERVE
+	if ResourceManager.can_afford(faction, need):
+		def_start()
+
+func _def_process(delta: float) -> void:
+	if _def_left > 0.0:
+		_def_left -= delta
+		if _def_left <= 0.0:
+			_def_left = 0.0
+			_def_total = 0.0
+			def_apply(def_level + 1)
+	if roof_owned() and _roof != null and not is_in_group("construction_sites"):
+		if roof_owned_count() < roof_want():
+			if not _roof_ever:
+				_roof_ever = true
+				_roof_first()
+			_roof_respawn_t += delta
+			if _roof_respawn_t >= _TTechC.ROOF_RESPAWN_SEC:
+				_roof_respawn_t = 0.0
+				roof_respawns += _roof_fill(true)
+		else:
+			_roof_respawn_t = 0.0
+	if _OptB.roof_upgrade_ai and Constants.is_ai_side(faction):
+		_ai_upg_t += delta
+		if _ai_upg_t >= _TTechC.AI_UPG_EVERY_SEC:
+			_ai_upg_t = 0.0
+			_ai_try_upgrade()
 
 const GLB_PATH    := "res://assets/models/castle.glb"
 const MODEL_SCALE := 1.0
@@ -299,6 +638,10 @@ func split_slots() -> bool:
 
 ## Мест «Лечения»
 func heal_limit() -> int:
+	if _OptB.roof_upgrade:
+		var hs: int = _TTechC.def_heal_slots(self)
+		if hs >= 0:
+			return hs
 	return _UCfg.GARRISON_SQUAD_LIMIT
 
 ## Отрядов в «Лечении»: внутри и идущих к воротам с признаком «не крыша»
@@ -456,6 +799,9 @@ func vision_radius() -> float:
 func request_garrison(squad_id: int, run: bool = true, manual: bool = false) -> bool:
 	if squad_id <= 0:
 		return false
+	# Сеть, этап 3: у клиента посадку решает хост (ручка net_garrison)
+	if _OptB.net_garrison and GameManager.net_cmd("garrison", {"b": self, "sid": squad_id, "run": run, "manual": manual}):
+		return true
 	if _slot_of(squad_id) >= 0 or _incoming.has(squad_id):
 		return true                        # уже идёт или уже внутри
 	var utype: String = GameManager.squad_type(squad_id)
@@ -463,7 +809,7 @@ func request_garrison(squad_id: int, run: bool = true, manual: bool = false) -> 
 	var split_roof := false
 	var split_full := false
 	if split:
-		split_roof = manual and roof_accepts(utype) and _roof.squads() < roof_squads_max()
+		split_roof = manual and roof_accepts(utype) and _roof.squads() < roof_squads_max() and not roof_owned()
 		split_full = not split_roof and (heal_count() >= heal_limit() or not _heal_head_ok(squad_id))
 	if (split and split_full) or (not split and garrison.size() + _incoming.size() >= garrison_limit()):
 		# Отряд у ворот переспрашивает раз в 2 с (очередь «в замок») — в
@@ -488,6 +834,8 @@ func request_garrison(squad_id: int, run: bool = true, manual: bool = false) -> 
 	var on_roof: bool = roof_accepts(utype) and _roof.squads() < roof_squads_max()
 	if split:
 		on_roof = split_roof
+	if roof_owned():
+		on_roof = false
 	var members := GameManager.squad_members(squad_id)
 	if members.is_empty():
 		_tm("garrison_refused", squad_id, {"type": utype, "why": "empty"})
@@ -567,10 +915,29 @@ func _gate_drain() -> void:
 ## roof (крепость 2 + 8): 1 — на крышу («Гарнизон»), 0 — в «Лечение», -1 —
 ## как раньше (лучник — на крышу, если там место). У прочих построек не читается
 func garrison_now(squad_id: int, roof: int = -1) -> bool:
+	# Свои стрелки крыши: внутренняя посадка (улучшение, смена, загрузка сейва)
+	var prev_in: bool = _roof_seat_internal
+	# У башни и бараков мгновенная посадка — всегда программная (старт ИИ, сейв,
+	# стенд): ручной путь игрока идёт через request_garrison и отказан там
+	if roof_owned() and (roof == 1 or not split_slots()):
+		_roof_seat_internal = true
+		if roof != 0:
+			_roof_ever = true
+	var ok_in: bool = _garrison_now_do(squad_id, roof)
+	_roof_seat_internal = prev_in
+	return ok_in
+
+func _garrison_now_do(squad_id: int, roof: int = -1) -> bool:
 	if squad_id <= 0 or _slot_of(squad_id) >= 0 or _incoming.has(squad_id):
 		return false
 	var utype: String = GameManager.squad_type(squad_id)
 	var on_roof: bool = roof_accepts(utype) and _roof.squads() < roof_squads_max()
+	# Свои стрелки крыши: на крышу — только внутренним путём (улучшение, смена,
+	# загрузка сейва с признаком крыши)
+	var own: bool = roof_owned()
+	var inner: bool = _roof_seat_internal or roof == 1
+	if own and not inner:
+		on_roof = false
 	if split_slots():
 		if roof == 0:
 			on_roof = false
@@ -588,6 +955,10 @@ func garrison_now(squad_id: int, roof: int = -1) -> bool:
 		absorb_unit(m as Unit)
 	garrison.append({"sid": squad_id, "type": utype, "revive": 0.0, "roof": on_roof})
 	_note_roof(squad_id, on_roof)
+	if own and on_roof:
+		var osq: Variant = GameManager.squads.get(squad_id)
+		if osq != null and not (osq as Dictionary).has("roof_cap"):
+			(osq as Dictionary)["roof_cap"] = maxi(roof_squad_men(), members.size())
 	set_process(true)
 	return true
 
@@ -731,8 +1102,12 @@ func _spill_absorbed(squad_id: int) -> void:
 
 ## Выпустить отряд наружу. Возвращает false, если такого отряда внутри нет
 func release_garrison(squad_id: int) -> bool:
+	if _OptB.net_garrison and GameManager.net_cmd("ungarrison", {"b": self, "sid": squad_id}):
+		return true
 	var idx := _slot_of(squad_id)
 	if idx < 0:
+		return false
+	if roof_owned() and bool((garrison[idx] as Dictionary).get("roof", false)):
 		return false
 	garrison.remove_at(idx)
 	_release_members(squad_id)
@@ -753,6 +1128,12 @@ func _release_members(squad_id: int) -> void:
 	var dest := gate + exit_dir * SQUAD_EXIT_DISTANCE
 	if has_rally:
 		dest = rally_point
+	# ── ВЫЛЕЧЕННЫЕ ВСТАЮТ РЯДОМ, А НЕ ДРУГ НА ДРУГА (ТЗ 16.12.2026, п. 7) ────
+	# Все отряды из лазарета получали ОДНУ точку (ворота + вынос или флажок):
+	# три-четыре отряда копейщиков складывались в плотную кучу. Точка
+	# проверяется на занятость тем же правилом, что точка сбора найма
+	if _OptB.release_free_spot:
+		dest = GameManager.free_squad_spot(squad_id, dest)
 	# Оси блока — оси фасада и без разворота к флажку (ТЗ 29.09.2026, блок 2):
 	# поворот давал «ромб», а плотная сетка 0.35 м рвалась разведением —
 	# «выпадает неаккуратной полосой». Интервал — тот же, что у найма
@@ -968,6 +1349,11 @@ func _revive_sec_of(members: Array, want: int) -> float:
 ## Сколько бойцов не хватает отряду до полного состава
 func garrison_missing(squad_id: int) -> int:
 	var t: String = GameManager.squad_type(squad_id)
+	var rsq: Variant = GameManager.squads.get(squad_id)
+	if rsq != null:
+		var rc: Variant = (rsq as Dictionary).get("roof_cap")
+		if rc != null:
+			return maxi(int(rc) - GameManager.squad_members(squad_id).size(), 0)
 	return maxi(_UCfg.squad_size(t) - GameManager.squad_members(squad_id).size(), 0)
 
 ## Повтор дожима одному и тому же вставшему бойцу в поле, мс игровых часов
@@ -1220,8 +1606,11 @@ func _process_garrison(delta: float) -> void:
 		var missing: int = garrison_missing(sid)
 		if missing > 0:
 			rec["revive"] = float(rec["revive"]) + delta
-			if float(rec["revive"]) >= _revive_sec_of(members,
-					maxi(_UCfg.squad_size(String(rec["type"])), members.size())):
+			var rv_sec: float = _revive_sec_of(members,
+					maxi(_UCfg.squad_size(String(rec["type"])), members.size()))
+			if bool(rec.get("roof", false)) and roof_owned():
+				rv_sec = _TTechC.roof_revive_sec(self)
+			if float(rec["revive"]) >= rv_sec:
 				rec["revive"] = 0.0
 				_revive_one(sid, String(rec["type"]))
 				missing = garrison_missing(sid)
@@ -1362,7 +1751,7 @@ func shelter_release(n: int = -1) -> int:
 	return out
 
 func _needs_tick() -> bool:
-	return faction == Constants.FACTION_PLAYER \
+	return _def_tick_needed() or faction == Constants.FACTION_PLAYER \
 		or not garrison.is_empty() or not _incoming.is_empty() or not _shelter_in.is_empty() \
 		or not _heal_wait.is_empty()
 
@@ -1384,6 +1773,8 @@ func _process(delta: float) -> void:
 		_process_garrison(delta)
 	if not _heal_wait.is_empty():
 		_heal_wait_tick(delta)
+	if _OptB.roof_upgrade:
+		_def_process(delta)
 	if _sy:
 		var _s2: int = Time.get_ticks_usec()
 		_OptB.sys_add("bld_garrison", _s2 - _s0)

@@ -53,6 +53,7 @@ func research(upgrade_id: String) -> bool:
 	if t <= 0.0:
 		GameManager.finish_research(faction, upgrade_id)
 		finished_count += 1
+		_note_done(upgrade_id)
 		return true
 	if research_id.is_empty():
 		_begin(upgrade_id, t)
@@ -146,4 +147,24 @@ func _process(delta: float) -> void:
 	research_time = 0.0
 	finished_count += 1
 	GameManager.finish_research(faction, done_id)
+	_note_done(done_id)
 	_start_next()
+
+## Прогресс кузницы орды — строкой в лог партии (ручка goblin_forge_ages; телеметрия
+## берёт то же из GoblinForgeAI.summary)
+const _OptGFL := preload("res://scripts/perf_config.gd")
+func _note_done(id: String) -> void:
+	if not _OptGFL.goblin_forge_ages or faction != Constants.FACTION_GOBLIN:
+		return
+	var n: Dictionary = _GF.get_node(id)
+	var done := 0
+	var total := 0
+	for x in _GF.all_nodes():
+		if bool((x as Dictionary).get("stub", false)):
+			continue
+		total += 1
+		if GameManager.is_researched(faction, String((x as Dictionary)["id"])):
+			done += 1
+	var clk: float = GameManager.goblin_forge_clock()
+	print("[ОРДА] кузница: изучено %s «%s» (%d/%d) на %02d:%02d" % [id, String(n.get("name", id)),
+		done, total, int(clk) / 60, int(clk) % 60])

@@ -68,6 +68,8 @@ class Bucket:
 	var capacity: int = 0
 	var buf: PackedFloat32Array = PackedFloat32Array()
 	var dirty: bool = false
+	## Бакет деревьев с глубиной по подошве (см. mark_tree)
+	var tree_depth: bool = false
 
 	func grow(step: int) -> void:
 		var new_cap: int = capacity + step
@@ -284,6 +286,30 @@ func plant(tex: Texture2D, base: Vector3, height: float, world_root: Node3D,
 
 ## Все посаженные слоты (кусты, декор, деревья) — для уборки под постройкой
 var _slots: Array = []
+
+## ── ДЕРЕВО СОРТИРУЕТСЯ ПО ПОДОШВЕ СТВОЛА (ТЗ 17.12.2026, tree_sort_fix) ──────
+## Глубина бакета бралась у СЕРЕДИНЫ квада: дерево ростом 10 м (своя карта,
+## масштаб до 2.0) было «ближе» пятиметрового на 1.8 м по оси взгляда, и
+## задняя берёза рисовалась поверх передней ёлки. Бакету дерева точка
+## опускается на грунт, а общий подъём TREE_DEPTH_LIFT (прежний запас дерева
+## масштаба 1.0: 2.5 м × sin 45°) один на все деревья — порядок от роста не
+## зависит. TREE_DEPTH_TIE разводит деревья одного ряда (равная глубина — рябь)
+const TREE_DEPTH_LIFT := 1.77
+const TREE_DEPTH_TIE := 0.03
+
+## Пометить слот деревом-ресурсом (зовёт ResourceNode сразу после plant)
+func mark_tree(s: Slot) -> void:
+	if s == null or s.bucket == null:
+		return
+	s.is_tree = true
+	if s.bucket.tree_depth or s.bucket.mat == null:
+		return
+	if not preload("res://scripts/perf_config.gd").tree_sort_fix:
+		return
+	s.bucket.tree_depth = true
+	s.bucket.mat.set_shader_parameter("base_drop", 0.5)
+	s.bucket.mat.set_shader_parameter("base_lift", TREE_DEPTH_LIFT)
+	s.bucket.mat.set_shader_parameter("base_tie", TREE_DEPTH_TIE)
 
 ## Убрать ДЕКОР (кусты, тыквы, листья — всё, что не дерево-ресурс) в
 ## прямоугольнике x0..x1 × z0..z1 (ТЗ 28.11.2026, п. 7): куст посреди

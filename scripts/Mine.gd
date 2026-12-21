@@ -142,7 +142,7 @@ func _process_body(delta: float) -> void:
 		_tick_t = 0.0
 	# Доход капает и орде (спринт 17): «условно золото капает гоблинам» —
 	# в банк третьей стороны, игроку он не показывается
-	if faction == Constants.FACTION_PLAYER or faction == Constants.FACTION_ENEMY \
+	if Constants.is_human_side(faction) \
 			or faction == Constants.FACTION_GOBLIN:
 		_income_acc += delta * income_per_sec()
 		if _income_acc >= 1.0:
@@ -170,7 +170,7 @@ func _tick_capture(dt: float) -> void:
 		# ── ОРДА ЗАХВАТЫВАЕТ НАРАВНЕ С ЛЮДЬМИ (спринт 17) ─────────────────
 		# Прежде гоблины только «защищали»: при них захват стоял. Теперь
 		# рудник — цель всех трёх сторон; тролли по-прежнему лишь мешают
-		if f == Constants.FACTION_PLAYER or f == Constants.FACTION_ENEMY \
+		if Constants.is_human_side(f) \
 				or (f == Constants.FACTION_GOBLIN and u.stat_id != "troll"):
 			present[f] = int(present.get(f, 0)) + 1
 		else:
@@ -193,7 +193,10 @@ func _tick_capture(dt: float) -> void:
 		_capture_t = 0.0
 		return
 	var f2: int = int(present.keys()[0])
-	if f2 == faction:
+	# Союзник не перехватывает рудник, в котором сидят рабочие хозяина (ТЗ
+	# 16.12.2026, п. 8): занять можно только пустой — хозяин вывел артель
+	if f2 == faction or (_Opt.ally_mine_respect and not workers.is_empty()
+			and Constants.allied(f2, faction)):
 		_capture_by = -1
 		_capture_t = 0.0
 		return
@@ -306,6 +309,10 @@ func _refresh_name() -> void:
 ## ── РАБОЧИЕ ВНУТРИ: УТИНЫЙ КОНТРАКТ СТРОЙКИ ────────────────────────────────
 ## Worker.command_build(рудник) ведёт рабочего к work_position и у стены зовёт
 ## add_builder — здесь это и есть вход внутрь
+## У рудника мест артели нет: рабочий идёт ко входу (свой контракт)
+func work_slot(w: Node3D) -> Vector3:
+	return work_position(w.global_position)
+
 func work_position(from: Vector3) -> Vector3:
 	var d: Vector3 = from - global_position
 	d.y = 0.0
@@ -328,6 +335,13 @@ func add_builder(w: Node) -> void:
 	if needs_repair():
 		super.add_builder(w)
 		return
+	# ── РАБОЧИЙ ЗАНИМАЕТ НИЧЕЙНЫЙ РУДНИК (ТЗ 09.12.2026, п. 3) ────────────────
+	# Символический захват: дошёл до двери ничейного рудника, чужих бойцов на
+	# площадке нет — рудник его стороны (флажок, картинка), и он входит первым
+	if is_neutral() and _Opt.mine_worker_claim and Constants.is_human_side(int(u.faction)) \
+			and not _claim_contested(int(u.faction)):
+		worker_claims += 1
+		_capture(int(u.faction))
 	if int(u.faction) != faction or not has_room():
 		# ── ЛИШНИЙ У ЦЕЛОГО РУДНИКА СВОБОДЕН (ТЗ 11.11.2026, пятое письмо) ──
 		# Жалоба: «рудник достроен на 100 %, а рабочие бесконечно стоят у
@@ -336,15 +350,28 @@ func add_builder(w: Node) -> void:
 		# у целого рудника всегда false (иначе рабочего гнало бы прочь от
 		# входа) — и они стояли в BUILDING вечно. Работы у стены больше нет:
 		# задача снимается тем же путём, что «достроено» (очередь Shift жива)
-		if _Opt.mine_full_release:
-			_repairers.erase(w)
-			mine_full_releases += 1
-			u.on_construction_finished()
+		_repairers.erase(w)
+		mine_full_releases += 1
+		u.on_construction_finished()
 		return
 	_absorb(u)
 
 ## Стендам: сколько рабочих отпущено от целого рудника без места
 static var mine_full_releases: int = 0
+## Стендам: сколько ничейных рудников занято рабочими
+static var worker_claims: int = 0
+
+## Чужой (не этой стороны) живой боец на площадке захвата — занять нельзя
+func _claim_contested(f: int) -> bool:
+	for n in GameManager.unit_grid.query_radius(global_position, CAPTURE_RADIUS):
+		if n == null or not is_instance_valid(n):
+			continue
+		var u := n as Unit
+		if u == null or u.is_dead() or u.garrisoned or u is Worker:
+			continue
+		if int(u.faction) != f:
+			return true
+	return false
 
 func remove_builder(w: Node) -> void:
 	_repairers.erase(w)
@@ -519,7 +546,7 @@ func _die() -> void:
 		_capture(Constants.FACTION_NEUTRAL)
 	_refresh_sprite()
 	_refresh_name()
-	if f == Constants.FACTION_ENEMY or f == Constants.FACTION_GOBLIN:
+	if Constants.is_ai_side(f) or f == Constants.FACTION_GOBLIN:
 		GameManager.mine_restore_pending += 1
 		get_tree().create_timer(MINE_RESTORE_SEC).timeout.connect(_restore_owner.bind(f))
 
@@ -534,13 +561,12 @@ func _restore_owner(f: int) -> void:
 		# Рудник прямо сейчас чинит ЧУЖАЯ артель (ТЗ 11.11.2026, пятое письмо):
 		# прежний хозяин не забирает его из-под молотков — он целым доставался
 		# врагу, а наши рабочие оставались стоять у чужой стены. Повтор позже
-		if _Opt.mine_full_release:
-			for w in _repairers:
-				if w != null and is_instance_valid(w) and int((w as Unit).faction) != f \
-						and not (w as Unit).is_dead():
-					GameManager.mine_restore_pending += 1
-					get_tree().create_timer(MINE_RESTORE_RETRY_SEC).timeout.connect(_restore_owner.bind(f))
-					return
+		for w in _repairers:
+			if w != null and is_instance_valid(w) and int((w as Unit).faction) != f \
+					and not (w as Unit).is_dead():
+				GameManager.mine_restore_pending += 1
+				get_tree().create_timer(MINE_RESTORE_RETRY_SEC).timeout.connect(_restore_owner.bind(f))
+				return
 		_finish_repair(f)
 		GameManager.mine_restores += 1
 		return

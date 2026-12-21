@@ -195,11 +195,85 @@ static var _no_monk: bool = true
 ## Подсказки новичку (ТЗ 14.11.2026, п. 10, scripts/ui/TutorialTips.gd): каждая
 ## — один раз за партию по своей ситуации. Включены
 static var _tutorial_tips: bool = true
+## Новый дизайн зданий по уровням (ТЗ 17.12.2026, блок 5): башни, бараки и
+## крепость рисуются набором assets/buildings_evo по ступени улучшения.
+## Выключено — прежние рисунки. Действует сразу
+static var _new_building_art: bool = true
+const _EVO_ROOT := "res://assets/buildings_evo/%s/%s_L%d.png"
+## Высота настила от низа рисунка, пикселей: вид → [ур. 1, ур. 2, ур. 3]
+const EVO_PLATFORM := {
+	"tower_archer": [168, 199, 239], "tower_ballista": [168, 206, 249],
+	"barracks": [146, 158, 176], "castle": [159, 174, 197],
+}
+
+static func evo_sprite(color: String, key: String, level: int) -> String:
+	return _EVO_ROOT % [normalize_color(color).to_lower(), key, clampi(level, 1, 3)]
+
+## Настил крыши на рисунке нового набора, px кадра (ТЗ 18.12.2026, посадка):
+## на ступень — [ширина кадра, высота кадра, зона, зона…], зона —
+## [центр x, центр y, полуось x, полуось y, 1 — овал / 0 — прямоугольник].
+## Первая зона — главная (там же стоит баллиста), у крепости ещё две полубашни.
+## Снято с рисунков обмером досок настила; рисунки всех цветов одного размера
+const EVO_DECK := {
+	"tower_archer": [[128, 256, [64, 99, 38, 22, 1]], [160, 256, [79, 70, 39, 25, 1]], [176, 304, [88, 80, 46, 28, 1]]],
+	"tower_ballista": [[128, 256, [64, 99, 38, 22, 1]], [160, 272, [80, 79, 46, 26, 1]], [192, 320, [97, 87, 53, 30, 1]]],
+	"barracks": [[192, 256, [96, 112, 70, 26, 0]], [288, 256, [143, 99, 79, 31, 0]], [320, 288, [160, 114, 88, 33, 0]]],
+	"castle": [
+		[320, 256, [160, 115, 63, 24, 0], [60, 93, 32, 23, 1], [260, 93, 32, 23, 1]],
+		[368, 288, [184, 133, 65, 25, 0], [76, 109, 32, 25, 1], [292, 109, 32, 25, 1]],
+		[416, 336, [208, 160, 80, 29, 0], [83, 134, 33, 28, 1], [333, 134, 33, 28, 1]],
+	],
+}
+
+## Настил ступени 1..3 рисунка key; пусто — рисунка в таблице нет
+static func evo_deck(key: String, level: int) -> Array:
+	var a: Variant = EVO_DECK.get(key)
+	if a == null:
+		return []
+	return (a as Array)[clampi(level, 1, 3) - 1]
+
+static func evo_platform_px(key: String, level: int) -> float:
+	var a: Variant = EVO_PLATFORM.get(key)
+	if a == null or level <= 1:
+		return 0.0   # ур. 1 — исходный рисунок, настил на прежней высоте
+	return float((a as Array)[clampi(level, 1, 3) - 1])
+
+## Новые иконки улучшений (ТЗ 17.12.2026): набор assets/ui/icons_new вместо
+## прежних значков кузницы и построек. Действует со следующего открытия панели
+static var _new_icons: bool = true
+
+static func new_icons() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _new_icons
+
+static func set_new_icons(on: bool) -> void:
+	_new_icons = on
+	save_view_settings()
+
+static func new_building_art() -> bool:
+	if not _view_loaded:
+		load_view_settings()
+	return _new_building_art
+
+static func set_new_building_art(on: bool) -> void:
+	_new_building_art = on
+	save_view_settings()
+	var ml := Engine.get_main_loop() as SceneTree
+	if ml != null:
+		for b in ml.get_nodes_in_group("all_buildings"):
+			if is_instance_valid(b) and b.has_method("evo_refresh"):
+				b.call("evo_refresh")
 
 static func load_view_settings() -> void:
 	_view_loaded = true
 	var cfg := ConfigFile.new()
 	if cfg.load(VIEW_CFG) != OK:
+		# Новые набор иконок и дизайн зданий утверждены (ТЗ 18.12.2026) и
+		# включены по умолчанию; стенды судят на прежних рисунках
+		if _qa_run():
+			_new_building_art = false
+			_new_icons = false
 		return
 	_show_fps = bool(cfg.get_value("view", "show_fps", _show_fps))
 	# edge_pan и float_markers2 из файла не читаются: пункты убраны из меню
@@ -214,6 +288,66 @@ static func load_view_settings() -> void:
 	_state_markers = bool(cfg.get_value("view", "state_markers", _state_markers))
 	_no_monk = bool(cfg.get_value("game", "no_monk", _no_monk))
 	_tutorial_tips = bool(cfg.get_value("view", "tutorial_tips", _tutorial_tips))
+	# Стенды рисунки игрока не читают: вердикты по высоте настила — на прежних
+	_new_building_art = bool(cfg.get_value("view", "new_building_art", true)) and not _qa_run()
+	_new_icons = bool(cfg.get_value("view", "new_icons", true)) and not _qa_run()
+	_perf_preset = clampi(int(cfg.get_value("view", "perf_preset", 0)), 0, PERF_LABELS.size() - 1)
+	# Стенды (сцены res://qa_*) пресет игрока не читают: замеры и вердикты — на умолчаниях
+	if _perf_preset != 0 and not _qa_run():
+		apply_perf_preset(_perf_preset)
+
+## ── ПРЕСЕТ ПРОИЗВОДИТЕЛЬНОСТИ (аудит 08.12.2026) ─────────────────────────────
+## 0 «Максимум масштаба» — умолчания perf_config. 1 «Высокий FPS (слабый ПК)»:
+## армия считается на 30 Гц вместо 60 (движок и картинка — прежние), дальним
+## бойцам поза и кадр обновляются реже, на поле не больше 1500 тел, пыли нет,
+## 3D-слой рисуется в 0.8 разрешения. Действует сразу, выбор — в файле настроек
+const PERF_LABELS := ["Максимум масштаба", "Высокий FPS (слабый ПК)"]
+const PERF_LOW := {"army_tick_div": 2, "anim_every_base": 5, "anim_every_max": 8,
+	"vis_shards_extra": 7, "lod_radius": 60.0, "corpse_cap": 1500, "water_ripple": 1}
+const PERF_LOW_RENDER_SCALE := 0.8
+const _PerfCfg := preload("res://scripts/perf_config.gd")
+static var _perf_preset: int = 0
+static var _perf_base: Dictionary = {}
+static var _perf_applied: int = 0
+
+static func _qa_run() -> bool:
+	for a in OS.get_cmdline_args():
+		if String(a).begins_with("res://qa_"):
+			return true
+	return false
+
+static func perf_preset() -> int:
+	if not _view_loaded:
+		load_view_settings()
+	return _perf_preset
+
+static func set_perf_preset(i: int) -> void:
+	_perf_preset = clampi(i, 0, PERF_LABELS.size() - 1)
+	apply_perf_preset(_perf_preset)
+	save_view_settings()
+
+## Пресет, действующий сейчас (у стендов — 0, что бы ни лежало в файле)
+static func perf_applied() -> int:
+	return _perf_applied
+
+static func apply_perf_preset(i: int) -> void:
+	# Статики perf_config пишутся через экземпляр — как ручки командной строки
+	var inst = _PerfCfg.new()
+	if i == 1:
+		if _perf_base.is_empty():
+			for k in PERF_LOW:
+				_perf_base[k] = inst.get(k)
+		for k in PERF_LOW:
+			inst.set(k, PERF_LOW[k])
+	elif not _perf_base.is_empty():
+		for k in _perf_base:
+			inst.set(k, _perf_base[k])
+		_perf_base.clear()
+	_perf_applied = i
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root != null and DisplayServer.get_name() != "headless":
+		tree.root.scaling_3d_scale = PERF_LOW_RENDER_SCALE if i == 1 else 1.0
+	print("[НАСТРОЙКИ] пресет производительности: %s" % PERF_LABELS[clampi(i, 0, PERF_LABELS.size() - 1)])
 
 static func save_view_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -229,6 +363,9 @@ static func save_view_settings() -> void:
 	cfg.set_value("view", "state_markers", _state_markers)
 	cfg.set_value("game", "no_monk", _no_monk)
 	cfg.set_value("view", "tutorial_tips", _tutorial_tips)
+	cfg.set_value("view", "new_building_art", _new_building_art)
+	cfg.set_value("view", "new_icons", _new_icons)
+	cfg.set_value("view", "perf_preset", _perf_preset)
 	cfg.save(VIEW_CFG)
 
 ## Читатели ЛЕНИВО подхватывают файл: партия может запуститься и без меню
@@ -301,7 +438,8 @@ static func set_float_markers(on: bool) -> void:
 static func dust_fx() -> bool:
 	if not _view_loaded:
 		load_view_settings()
-	return _dust_fx
+	# Пресет «Высокий FPS» пыль гасит сам, галочку игрока не трогает
+	return _dust_fx and _perf_applied != 1
 
 static func set_dust_fx(on: bool) -> void:
 	_dust_fx = on

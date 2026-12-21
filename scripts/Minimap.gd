@@ -79,6 +79,9 @@ const PAL := [
 	Color(0.30, 0.95, 0.45), Color(0.98, 0.20, 0.18), Color(1.00, 0.58, 0.12), Color(0.80, 0.80, 0.80),
 	Color(0.35, 0.65, 1.00), Color(0.80, 0.10, 0.10), Color(0.85, 0.42, 0.05), Color(0.70, 0.70, 0.70),
 	Color(0.62, 0.62, 0.62),
+	# 9..10 — бойцы сторон слотов 3–4, 11..12 — их постройки (ТЗ 05.12.2026)
+	Color(0.78, 0.40, 1.00), Color(1.00, 0.92, 0.25),
+	Color(0.60, 0.25, 0.85), Color(0.85, 0.75, 0.10),
 ]
 const PAL_NEUTRAL_BLD := 8
 
@@ -278,12 +281,12 @@ func _collect_buildings() -> void:
 			continue
 		var p: Vector3 = (b as Node3D).position
 		var f: int = int(b.get("faction"))
-		var ci: int = 4 + clampi(f, 0, 3)
+		var ci: int = 4 + clampi(f, 0, 3) if f <= 3 else 7 + f
 		if b.has_method("is_neutral") and b.is_neutral():
 			ci = PAL_NEUTRAL_BLD
 		elif f == Constants.FACTION_NEUTRAL:
 			ci = PAL_NEUTRAL_BLD
-		if fog_on and f != Constants.FACTION_PLAYER and not fog.is_seen(p.x, p.z):
+		if fog_on and not GameManager.fog_ours(f) and not fog.is_seen(p.x, p.z):
 			continue
 		var r: float = 3.0
 		if b.has_method("ring_radius"):

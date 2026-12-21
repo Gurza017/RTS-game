@@ -1,0 +1,1 @@
+qa_select qa_squad qa_orders qa_attack_move qa_ai_store qa_tower_def qa_horde_prog qa_truce_mine qa_tz1202

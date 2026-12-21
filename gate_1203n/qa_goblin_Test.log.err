@@ -1,0 +1,56 @@
+SCRIPT ERROR: Invalid access to property or key 'reserve_sids' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _goblins (res://qa_goblin/Test.gd:89)
+   GDScript backtrace (most recent call first):
+       [0] _goblins (res://qa_goblin/Test.gd:89)
+       [1] _a_third_side (res://qa_goblin/Test.gd:146)
+       [2] _run (res://qa_goblin/Test.gd:60)
+       [3] pframes (res://qa_goblin/Test.gd:34)
+SCRIPT ERROR: Invalid access to property or key 'mine_guard_sids' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _horde_squads (res://qa_goblin/Test.gd:105)
+   GDScript backtrace (most recent call first):
+       [0] _horde_squads (res://qa_goblin/Test.gd:105)
+       [1] _b_village (res://qa_goblin/Test.gd:170)
+       [2] _run (res://qa_goblin/Test.gd:61)
+       [3] pframes (res://qa_goblin/Test.gd:34)
+SCRIPT ERROR: Invalid access to property or key 'mine_guard_sids' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _horde_squads (res://qa_goblin/Test.gd:105)
+   GDScript backtrace (most recent call first):
+       [0] _horde_squads (res://qa_goblin/Test.gd:105)
+       [1] _c_veterancy (res://qa_goblin/Test.gd:210)
+       [2] _run (res://qa_goblin/Test.gd:62)
+       [3] pframes (res://qa_goblin/Test.gd:34)
+SCRIPT ERROR: Invalid assignment of property or key '_food_timer' with value of type 'float' on a base object of type 'StaticBody3D (GoblinChiefHut.gd)'.
+   at: _d_economy (res://qa_goblin/Test.gd:285)
+   GDScript backtrace (most recent call first):
+       [0] _d_economy (res://qa_goblin/Test.gd:285)
+       [1] _run (res://qa_goblin/Test.gd:63)
+       [2] pframes (res://qa_goblin/Test.gd:34)
+SCRIPT ERROR: Invalid assignment of property or key '_awake' with value of type 'bool' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _e_dormant (res://qa_goblin/Test.gd:307)
+   GDScript backtrace (most recent call first):
+       [0] _e_dormant (res://qa_goblin/Test.gd:307)
+       [1] _run (res://qa_goblin/Test.gd:64)
+       [2] pframes (res://qa_goblin/Test.gd:34)
+SCRIPT ERROR: Invalid access to property or key 'mine_guard_sids' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _horde_squads (res://qa_goblin/Test.gd:105)
+   GDScript backtrace (most recent call first):
+       [0] _horde_squads (res://qa_goblin/Test.gd:105)
+       [1] _h_retreat (res://qa_goblin/Test.gd:487)
+       [2] _run (res://qa_goblin/Test.gd:67)
+       [3] _g_hostility (res://qa_goblin/Test.gd:479)
+       [4] pframes (res://qa_goblin/Test.gd:34)
+SCRIPT ERROR: Invalid assignment of property or key '_awake' with value of type 'bool' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _i_waves (res://qa_goblin/Test.gd:535)
+   GDScript backtrace (most recent call first):
+       [0] _i_waves (res://qa_goblin/Test.gd:535)
+       [1] _run (res://qa_goblin/Test.gd:68)
+       [2] _g_hostility (res://qa_goblin/Test.gd:479)
+       [3] pframes (res://qa_goblin/Test.gd:34)
+SCRIPT ERROR: Invalid access to property or key 'mine_guard_sids' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _horde_squads (res://qa_goblin/Test.gd:105)
+   GDScript backtrace (most recent call first):
+       [0] _horde_squads (res://qa_goblin/Test.gd:105)
+       [1] _k_village_and_look (res://qa_goblin/Test.gd:776)
+       [2] _run (res://qa_goblin/Test.gd:70)
+       [3] _j_ui_sfx (res://qa_goblin/Test.gd:710)
+       [4] pframes (res://qa_goblin/Test.gd:34)

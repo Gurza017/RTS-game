@@ -1,0 +1,9 @@
+SCRIPT ERROR: Invalid access to property or key 'raids' on a base object of type 'Node (GoblinAI.gd)'.
+   at: _launch (res://qa_horde_spawn/Test.gd:64)
+   GDScript backtrace (most recent call first):
+       [0] _launch (res://qa_horde_spawn/Test.gd:64)
+SCRIPT ERROR: Invalid access to property or key 'sids' on a base object of type 'Dictionary'.
+   at: _run (res://qa_horde_spawn/Test.gd:89)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://qa_horde_spawn/Test.gd:89)
+       [1] _launch (res://qa_horde_spawn/Test.gd:64)

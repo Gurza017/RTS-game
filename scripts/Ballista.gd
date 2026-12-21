@@ -40,6 +40,7 @@ const _BBUtilB := preload("res://scripts/BillboardUtil.gd")
 const _RoofB := preload("res://scripts/RoofGarrison.gd")
 const _GSB := preload("res://scripts/game_settings.gd")
 const _UIAB := preload("res://scripts/UIAssets.gd")
+const _TTechB := preload("res://scripts/defense/TowerTech.gd")
 
 ## ── РИСУНОК ─────────────────────────────────────────────────────────────────
 const SPRITE_PX := 48
@@ -110,6 +111,37 @@ var _idle_t: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
 var _sprite: MeshInstance3D = null
+## ДВОЙНАЯ БАЛЛИСТА 3-Й СТУПЕНИ БАШНИ (ТЗ 18.12.2026, лист buildings_evo_final):
+## второй рисунок рядом с первым, тот же меш и материал — поворот и заряд у
+## обеих общие. Ручка perf_config.tower_twin_ballista
+var _sprite2: MeshInstance3D = null
+## ВТОРАЯ БАЛЛИСТА — САМА ПО СЕБЕ (ТЗ 19.12.2026, ручка twin_ballista_indep):
+## своя цель (не та, что у первой, и не ближе TWIN_MIN_SEP к ней), свой
+## разворот и свой рисунок. Стреляют ПО ОЧЕРЕДИ общим темпом перезарядки —
+## урон башни в секунду прежний, меняется только кто и куда смотрит
+var _mat2: ShaderMaterial = null
+var _frame_key2: int = -1
+var _aim2: float = PI - IDLE_BASE
+var _want2: float = PI - IDLE_BASE
+var _target2 = null                 # сырая ссылка (правило 5)
+var _retarget2_t: float = 0.0
+var _next_gun: int = 0
+var _fire_gun: int = 0
+var _last_gun: int = 0
+var gun2_shots: int = 0
+
+func indep() -> bool:
+	return _OptBW.twin_ballista_indep and _mat2 != null and _sprite2 != null and is_instance_valid(_sprite2)
+
+## Угол ложа второй баллисты (рад) и её цель — стендам
+func aim_angle2() -> float:
+	return _aim2
+
+func target2():
+	return _target2 if _target_ok(_target2) else null
+const TWIN_LEVEL := 3
+## Разнос двух баллист по горизонтали рисунка, доля SPRITE_M
+const TWIN_SPREAD := 0.30
 var _mat: ShaderMaterial = null
 var _frame_key: int = -1
 var _shown: bool = true
@@ -172,6 +204,27 @@ func tick(dt: float, reload_sec: float) -> void:
 	var diff: float = angle_difference(_aim_angle, _want_angle)
 	var rate: float = TURN_RATE if _target != null else TURN_RATE * 0.25
 	_aim_angle += diff * minf(rate * dt, 1.0)
+	var ind: bool = indep()
+	var t2n = null
+	var diff2: float = 0.0
+	if ind:
+		_retarget2_t -= dt
+		if _manual or _target == null:
+			_target2 = null
+		elif not _target_ok(_target2) or _target2 == _target:
+			_target2 = null
+			if _retarget2_t <= 0.0:
+				_retarget2_t = _UCfgB.TOWER_RETARGET_SEC
+				_target2 = _pick_second(_target as Node3D)
+		t2n = _target2 if _target2 != null else _target
+		if t2n != null:
+			var tp2: Vector3 = (t2n as Node3D).global_position
+			var hp2: Vector3 = host.global_position
+			_want2 = atan2(tp2.z - hp2.z, tp2.x - hp2.x)
+		else:
+			_want2 = PI - IDLE_BASE - sin(_idle_t * TAU / IDLE_PERIOD) * IDLE_SWEEP
+		diff2 = angle_difference(_aim2, _want2)
+		_aim2 += diff2 * minf(rate * dt, 1.0)
 	# ── ТУШИ И ТРОЛЛИ — ПЕРВЫМИ (ТЗ 11.11.2026) ─────────────────────────────
 	# Арбалет бил ближайшего, то есть чаще всего пехоту. Перед выстрелом
 	# (последняя секунда перезарядки и пока ждёт доворота) раз в
@@ -192,9 +245,34 @@ func tick(dt: float, reload_sec: float) -> void:
 					giant_picks += 1
 	if reload_left <= 0.0 and _target != null:
 		_aim_wait += dt
-		if absf(diff) <= AIM_TOL or _aim_wait >= AIM_WAIT_SEC:
+		# Две баллисты стреляют по очереди: очередная — та, чей черёд
+		var g: int = _next_gun if ind else 0
+		var gd: float = diff2 if g == 1 else diff
+		var gt = t2n if g == 1 and t2n != null else _target
+		if absf(gd) <= AIM_TOL or _aim_wait >= AIM_WAIT_SEC:
 			_aim_wait = 0.0
-			fire_at(_target as Node3D, reload_sec)
+			_fire_gun = g
+			fire_at(gt as Node3D, reload_sec)
+			if g == 1:
+				gun2_shots += 1
+			# «Двойной заряд» (вкладка «Башни», tower_3b): второй болт — во
+			# вторую цель, не ближе TWIN_MIN_SEP к первой; один скан на выстрел
+			if _TTechB.twin_shot(host):
+				var t2: Node3D = null
+				if ind:
+					# Второй болт — из другой баллисты по её цели
+					var og = _target if g == 1 else _target2
+					if og != gt and _target_ok(og):
+						t2 = og as Node3D
+				if t2 == null:
+					t2 = _pick_second(gt as Node3D)
+				if t2 != null:
+					_fire_gun = (1 - g) if ind else 0
+					fire_at(t2, reload_sec)
+					twin_shots += 1
+			_fire_gun = 0
+			if ind:
+				_next_gun = 1 - g
 	_update_frame()
 	_update_ring()
 
@@ -202,7 +280,7 @@ func _target_ok(t) -> bool:
 	if t == null or not is_instance_valid(t):
 		return false
 	var u := t as Unit
-	if u == null or u.is_dead() or u.garrisoned or int(u.faction) == int(host.faction):
+	if u == null or u.is_dead() or u.garrisoned or Constants.allied(int(host.faction), int(u.faction)):
 		return false
 	return _in_range(u.global_position)
 
@@ -223,9 +301,42 @@ func _pick_target() -> Node3D:
 		var u := cand as Unit
 		if u == null or u.is_dead() or u.garrisoned:
 			continue
+		if GameManager.truce_tower_refuses(u):
+			continue
 		var q: Vector3 = u.global_position
 		var d2: float = Vector2(q.x - p.x, q.z - p.z).length_squared()
 		if d2 < best_d2 and d2 <= _UCfgB.BALLISTA_RANGE * _UCfgB.BALLISTA_RANGE:
+			best_d2 = d2
+			best = u
+	return best
+
+## Вторая цель «Двойного заряда»: ближайший чужой в дальности, не ближе
+## TWIN_MIN_SEP к первой (иначе второй болт лёг бы в ту же линию)
+var twin_shots: int = 0
+func _pick_second(first: Node3D) -> Node3D:
+	if GameManager.unit_grid == null or first == null or not is_instance_valid(first):
+		return null
+	var p: Vector3 = host.global_position
+	var fp: Vector3 = first.global_position
+	var r: float = _UCfgB.BALLISTA_RANGE
+	var sep2: float = _TTechB.TWIN_MIN_SEP * _TTechB.TWIN_MIN_SEP
+	var best: Node3D = null
+	var best_d2: float = r * r
+	for raw in GameManager.unit_grid.query_radius(p, r):
+		if raw == null or not is_instance_valid(raw) or raw == first:
+			continue
+		var u := raw as Unit
+		if u == null or u.is_dead() or u.garrisoned:
+			continue
+		if Constants.allied(int(host.faction), int(u.faction)) or int(u.faction) == Constants.FACTION_NEUTRAL:
+			continue
+		if GameManager.truce_tower_refuses(u):
+			continue
+		var q: Vector3 = u.global_position
+		if Vector2(q.x - fp.x, q.z - fp.z).length_squared() < sep2:
+			continue
+		var d2: float = Vector2(q.x - p.x, q.z - p.z).length_squared()
+		if d2 <= best_d2:
 			best_d2 = d2
 			best = u
 	return best
@@ -247,7 +358,7 @@ func _pick_giant() -> Node3D:
 		var u := raw as Unit
 		if u == null or u.is_dead() or u.garrisoned or u.snipe_one_shot():
 			continue
-		if int(u.faction) == int(host.faction) or int(u.faction) == Constants.FACTION_NEUTRAL:
+		if Constants.allied(int(host.faction), int(u.faction)) or int(u.faction) == Constants.FACTION_NEUTRAL:
 			continue
 		var q: Vector3 = u.global_position
 		var d2: float = Vector2(q.x - p.x, q.z - p.z).length_squared()
@@ -326,12 +437,26 @@ func fire_at(target: Node3D, reload_sec: float, force: int = -1, instant: bool =
 	last_dir = dir
 	_reload_total = maxf(reload_sec, 0.05)
 	reload_left = _reload_total
-	_want_angle = atan2(dir.z, dir.x)
+	var gun2: bool = _fire_gun == 1 and indep()
+	if gun2:
+		_want2 = atan2(dir.z, dir.x)
+	else:
+		_want_angle = atan2(dir.z, dir.x)
+	_last_gun = 1 if gun2 else 0
 	var from: Vector3 = fire_point()
+	# Болт вылетает из своей баллисты, а не из середины площадки
+	if indep() and _sprite != null and is_instance_valid(_sprite):
+		from.x += (_sprite2.position.x - _sprite.position.x) * (0.5 if gun2 else -0.5)
 	# 01.12.2026: выстрел башни — два свиста вразнобой (ручка ballista_whoosh)
 	AudioManager.play_3d("ballista_whoosh" if _OptBW.ballista_whoosh else "ballista_shot", from)
+	# Сеть, этап 3: болт уходит клиентам картинкой (урон считает хост)
+	if GameManager.net_tap and _OptBW.net_tower_fx and GameManager.net != null and not instant:
+		GameManager.net.note_bolt(from, impact, dir, dur, int(host.get("faction")))
 	if instant:
-		_aim_angle = _want_angle
+		if gun2:
+			_aim2 = _want2
+		else:
+			_aim_angle = _want_angle
 		_land(impact, dir, dry)
 	else:
 		_spawn_bolt(from, impact, dir, dur, dry)
@@ -355,7 +480,7 @@ func line_victims(impact: Vector3, dir: Vector3) -> Array:
 		var u := raw as Unit
 		if u == null or u.is_dead() or u.garrisoned:
 			continue
-		if int(u.faction) == int(host.faction) or int(u.faction) == Constants.FACTION_NEUTRAL:
+		if Constants.allied(int(host.faction), int(u.faction)) or int(u.faction) == Constants.FACTION_NEUTRAL:
 			continue
 		var q: Vector3 = u.global_position
 		var rx: float = q.x - impact.x
@@ -368,7 +493,7 @@ func line_victims(impact: Vector3, dir: Vector3) -> Array:
 	# Линия в десять клеток снимала шеренгу за выстрел — вышки вытесняли
 	# лучников. Крупные в линии — все, обычных — не больше
 	# BALLISTA_INFANTRY_MAX, ближайшие к точке удара
-	var cap: int = _UCfgB.BALLISTA_INFANTRY_MAX
+	var cap: int = _TTechB.bolt_infantry_cap(host, _UCfgB.BALLISTA_INFANTRY_MAX)
 	if cap > 0:
 		var small: Array = []
 		var keep: Array = []
@@ -396,7 +521,7 @@ func _land(impact: Vector3, dir: Vector3, dry: bool) -> void:
 			var u := raw as Unit
 			if u.is_dead():
 				continue
-			var frac: float = 1.0 if u.snipe_one_shot() else _UCfgB.BALLISTA_GIANT_FRAC
+			var frac: float = 1.0 if u.snipe_one_shot() else _TTechB.bolt_giant_frac(host, _UCfgB.BALLISTA_GIANT_FRAC)
 			u.take_frac_damage(frac, atk)
 			if u.is_dead():
 				kills += 1
@@ -415,13 +540,13 @@ func _hit_building(impact: Vector3, atk: Node3D) -> void:
 	var tree: SceneTree = host.get_tree() if host.is_inside_tree() else null
 	if tree == null:
 		return
-	var dmg: float = _UCfgB.stat("archer", "attack_damage", 10.0) * _UCfgB.BALLISTA_BUILDING_MULT
+	var dmg: float = _UCfgB.stat("archer", "attack_damage", 10.0) * _UCfgB.BALLISTA_BUILDING_MULT 		* (1.0 + 0.25 * float(_TTechB.bolt_level(host)))
 	for g in Constants.enemy_building_groups(host.faction):
 		for n in tree.get_nodes_in_group(String(g)):
 			if not is_instance_valid(n):
 				continue
 			var b := n as Building
-			if b == null or b.is_dead() or int(b.faction) == int(host.faction) \
+			if b == null or b.is_dead() or Constants.allied(int(host.faction), int(b.faction)) \
 					or int(b.faction) == Constants.FACTION_NEUTRAL:
 				continue
 			if b.arrow_hits(impact):
@@ -527,6 +652,8 @@ func _set_shown(on: bool) -> void:
 	_shown = on
 	if _sprite != null and is_instance_valid(_sprite):
 		_sprite.visible = on
+	if _sprite2 != null and is_instance_valid(_sprite2):
+		_sprite2.visible = on
 	if _ring != null and is_instance_valid(_ring) and not on:
 		_ring.visible = false
 
@@ -552,15 +679,64 @@ func _ensure_sprite() -> void:
 	_build_ring()
 	_place_nodes()
 
+func twin() -> bool:
+	return _OptBW.tower_twin_ballista and host != null and int(host.get("fort_level")) >= TWIN_LEVEL
+
+## Второй рисунок (стендам)
+func sprite2() -> MeshInstance3D:
+	return _sprite2 if _sprite2 != null and is_instance_valid(_sprite2) else null
+
+func _sync_twin() -> void:
+	var want: bool = twin()
+	var have: bool = _sprite2 != null and is_instance_valid(_sprite2)
+	if want and not have and _sprite != null and is_instance_valid(_sprite):
+		_sprite2 = MeshInstance3D.new()
+		_sprite2.name = "Ballista2"
+		_sprite2.mesh = _sprite.mesh
+		if _OptBW.twin_ballista_indep:
+			# Свой квад и свой материал: вторая баллиста показывает СВОЙ кадр
+			var q2: QuadMesh = (_sprite.mesh as QuadMesh).duplicate() as QuadMesh
+			q2.material = (_sprite.mesh as QuadMesh).material.duplicate()
+			_mat2 = q2.material as ShaderMaterial
+			_sprite2.mesh = q2
+			_frame_key2 = -1
+		_sprite2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_sprite2.visible = _shown
+		host.add_child(_sprite2)
+	elif not want and have:
+		host.remove_child(_sprite2)
+		_sprite2.queue_free()
+		_sprite2 = null
+		_mat2 = null
+		_target2 = null
+
 ## Место на настиле: центр площадки (место 0 гарнизона крыши)
 func _place_nodes() -> void:
 	if _sprite == null or not is_instance_valid(_sprite):
 		return
+	_sync_twin()
 	var roof = host.get("_roof")
 	var feet: Vector3 = roof.slot_local(0) if roof != null else Vector3(0.0, 4.0, 0.1)
-	_sprite.position = Vector3(feet.x, feet.y - SPRITE_M * FOOT_PAD + SPRITE_M * 0.5, feet.z + 0.02)
+	# Новый рисунок: баллиста — в середине настила своей ступени
+	var on_deck: bool = roof != null and roof.has_method("has_deck") and roof.has_deck()
+	var pad: float = SPRITE_M * FOOT_PAD
+	if on_deck:
+		feet = roof.deck_mid_local()
+		# В середину настила встаёт ОСЬ ПОВОРОТА ложа (PIVOT кадра), а не низ
+		# опоры; квад баллисты шейдером не растянут (v_stretch = 1)
+		pad = SPRITE_M * (1.0 - PIVOT.y / 48.0)
+	_sprite.position = Vector3(feet.x, feet.y - pad + SPRITE_M * 0.5, feet.z + 0.02)
+	if _sprite2 != null and is_instance_valid(_sprite2):
+		var dx: float = SPRITE_M * TWIN_SPREAD
+		if on_deck:
+			dx = minf(dx, roof.deck_half_w() * 0.48)
+		_sprite2.position = _sprite.position + Vector3(dx, 0.0, 0.0)
+		_sprite.position.x -= dx
 	if _mat != null:
 		_mat.set_shader_parameter("depth_anchor", host.global_position
+			+ Vector3(float(host.get("_draw_cx")), 0.0, float(host.get("_draw_z"))))
+	if _mat2 != null:
+		_mat2.set_shader_parameter("depth_anchor", host.global_position
 			+ Vector3(float(host.get("_draw_cx")), 0.0, float(host.get("_draw_z"))))
 	if _ring != null and is_instance_valid(_ring):
 		if host.has_method("hp_bar_local_pos"):
@@ -610,13 +786,26 @@ func _update_frame() -> void:
 	var sa: float = _screen_angle(_aim_angle)
 	var k: int = int(round(fposmod(sa, TAU) / TAU * float(DIRS))) % DIRS
 	var loaded: bool = reload_left <= 0.0 or reload_left < _reload_total * 0.35
-	var key: int = k + (DIRS if loaded else 0)
-	if key == _frame_key:
-		return
-	_frame_key = key
-	_mat.set_shader_parameter("albedo_tex", _frame_tex(loaded, k))
+	var ind: bool = indep()
+	# У пары разряжена та, что стреляла последней; вторая стоит заряженной
+	var loaded1: bool = loaded or (ind and _last_gun != 0)
+	var key: int = k + (DIRS if loaded1 else 0)
+	if key != _frame_key:
+		_frame_key = key
+		_mat.set_shader_parameter("albedo_tex", _frame_tex(loaded1, k))
+	if _mat2 != null:
+		var sa2: float = _screen_angle(_aim2 if ind else _aim_angle)
+		var k2: int = int(round(fposmod(sa2, TAU) / TAU * float(DIRS))) % DIRS
+		var loaded2: bool = (loaded or _last_gun != 1) if ind else loaded
+		var key2: int = k2 + (DIRS if loaded2 else 0)
+		if key2 != _frame_key2:
+			_frame_key2 = key2
+			_mat2.set_shader_parameter("albedo_tex", _frame_tex(loaded2, k2))
 
 ## Номер кадра рисунка (стендам: поворот виден по нему)
+func frame_dir2() -> int:
+	return _frame_key2 % DIRS if _frame_key2 >= 0 else -1
+
 func frame_dir() -> int:
 	return _frame_key % DIRS if _frame_key >= 0 else -1
 
@@ -741,21 +930,26 @@ static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
 ## Баллиста под углом ang (экранный план: x вправо, z к камере). Ложе вдоль
 ## направления, лук поперёк у переднего конца, ворот сзади, болт в жёлобе
 static func _draw_ballista(ang: float, loaded: bool) -> Image:
-	var n := SPRITE_PX
+	var hd: bool = _OptBW.ballista_hd
+	var ss: float = 2.0 if hd else 1.0          # пикселей рисунка на единицу плана
+	var zoom: float = 1.12 if hd else 1.0        # крупнее вокруг оси поворота
+	var n := int(float(SPRITE_PX) * ss)
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var dx: float = cos(ang)
 	var dz: float = sin(ang)
+	var arm_t: float = 1.9 if hd else 1.5
+	var str_t: float = 0.75 if hd else 0.6
 	var tip_l := Vector2(4.0, -14.5)       # (вдоль, поперёк) концов плеч
 	var tip_r := Vector2(4.0, 14.5)
 	var nut := Vector2(-5.0, 0.0) if loaded else Vector2(4.6, 0.0)
 	for y in range(n):
 		for x in range(n):
-			var u: float = float(x) + 0.5 - PIVOT.x
-			var vy: float = float(y) + 0.5 - PIVOT.y
+			var u: float = (float(x) + 0.5) / ss - PIVOT.x
+			var vy: float = (float(y) + 0.5) / ss - PIVOT.y
 			var w: float = vy / SQUASH
-			var along: float = u * dx + w * dz
-			var across: float = -u * dz + w * dx
+			var along: float = (u * dx + w * dz) / zoom
+			var across: float = (-u * dz + w * dx) / zoom
 			var col := Color(0, 0, 0, 0)
 			# Опора: тумба под поворотным кругом (не вращается)
 			if vy >= 0.0 and vy <= 14.0 and absf(u) <= 4.0 - vy * 0.08:
@@ -774,11 +968,11 @@ static func _draw_ballista(ang: float, loaded: bool) -> Image:
 					col = C_IRON_D
 			# Плечи лука: дуга, выгнутая вперёд
 			var arm_c: float = 8.0 - 0.0186 * across * across
-			if absf(across) <= 15.0 and absf(along - arm_c) <= 1.5:
+			if absf(across) <= 15.0 and absf(along - arm_c) <= arm_t:
 				col = C_IRON if absf(across) > 11.5 else (C_WOOD_M if across < 0.0 else C_WOOD_D)
 			# Тетива: от концов плеч к замку (заряжена) или натянута прямо
 			var pp := Vector2(along, across)
-			if _seg_dist(pp, tip_l, nut) <= 0.6 or _seg_dist(pp, tip_r, nut) <= 0.6:
+			if _seg_dist(pp, tip_l, nut) <= str_t or _seg_dist(pp, tip_r, nut) <= str_t:
 				col = C_STRING
 			# Болт в жёлобе
 			if loaded and absf(across) <= 0.75 and along >= -5.0 and along <= 17.5:

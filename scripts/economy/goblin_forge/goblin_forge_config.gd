@@ -10,6 +10,15 @@ extends RefCounted
 const ID_PREFIX := "gforge_"
 ## Рядов (ступеней) в каждой ветке
 const ROWS := 3
+## Рядов при ручке perf_config.goblin_forge_ages (ряды IV–V — поздняя игра)
+const ROWS_AGES := 5
+## Срок открытия ряда по часам партии (Main._match_clock), с — только при goblin_forge_ages
+const ROW_OPEN_SEC := {3: 1500.0, 4: 2100.0, 5: 3300.0}
+const _OptGF := preload("res://scripts/perf_config.gd")
+
+## Рядов в древе сейчас (зависит от ручки)
+static func rows() -> int:
+	return ROWS_AGES if _OptGF.goblin_forge_ages else ROWS
 ## Порядок веток — он же порядок колонок в окне
 const BRANCH_ORDER := ["hide", "pikes", "howl", "poison", "doping"]
 ## Каталог иконок (PNG из tools/make_goblin_forge_icons.py)
@@ -24,13 +33,18 @@ const ROW_COST := {
 	1: {"cost_wood": 220.0, "cost_gold": 90.0},
 	2: {"cost_wood": 380.0, "cost_gold": 160.0},
 	3: {"cost_wood": 600.0, "cost_gold": 260.0},
+	# ряды IV–V (goblin_forge_ages): дерево лагеря — узкое место, платит в основном золото рудников
+	4: {"cost_wood": 300.0, "cost_gold": 900.0},
+	5: {"cost_wood": 400.0, "cost_gold": 1300.0},
 }
 ## Время исследования ряда, с
-const ROW_TIME := {1: 25.0, 2: 40.0, 3: 60.0}
+const ROW_TIME := {1: 25.0, 2: 40.0, 3: 60.0, 4: 80.0, 5: 100.0}
 ## Множитель ко всем ценам узла (дерево, золото, еда)
 const PRICE_MULT := 1.0
 ## Доля еды в цене узла от суммы дерева и золота
 const FOOD_SHARE := 0.35
+## Своя доля еды ряда (ряды IV–V дороги золотом — еда не должна съесть волны)
+const ROW_FOOD_SHARE := {4: 0.12, 5: 0.12}
 
 ## ── ВЕТКИ ──
 ## name/desc — подпись; icon — файл в ICON_DIR; applies_to — роды; rows — прибавки по рядам
@@ -44,6 +58,8 @@ const BRANCHES := {
 			{"bonus_armor": 1.0},
 			{"bonus_armor": 1.5},
 			{"bonus_armor": 2.0},
+			{"bonus_armor": 2.0},
+			{"bonus_armor": 2.5},
 		],
 	},
 	"pikes": {
@@ -54,6 +70,8 @@ const BRANCHES := {
 			{"bonus_attack": 1.5, "bonus_giant_melee": 0.15},
 			{"bonus_attack": 2.0, "bonus_giant_melee": 0.15},
 			{"bonus_attack": 2.5, "bonus_giant_melee": 0.20},
+			{"bonus_attack": 2.5, "bonus_giant_melee": 0.15},
+			{"bonus_attack": 3.0, "bonus_giant_melee": 0.15},
 		],
 	},
 	"howl": {
@@ -64,6 +82,8 @@ const BRANCHES := {
 			{"bonus_speed": 0.12, "bonus_cooldown_pct": 0.05},
 			{"bonus_speed": 0.16, "bonus_cooldown_pct": 0.06},
 			{"bonus_speed": 0.20, "bonus_cooldown_pct": 0.07},
+			{"bonus_speed": 0.06, "bonus_cooldown_pct": 0.03},
+			{"bonus_speed": 0.06, "bonus_cooldown_pct": 0.04},
 		],
 	},
 	# ЗАГОТОВКА: стрелков у орды нет (goblin_archer в STATS/ассетах отсутствует);
@@ -77,6 +97,8 @@ const BRANCHES := {
 			{"bonus_poison_dps": 2.0, "bonus_poison_sec": 4.0},
 			{"bonus_poison_dps": 3.0, "bonus_poison_sec": 4.0},
 			{"bonus_poison_dps": 4.0, "bonus_poison_sec": 5.0},
+			{"bonus_poison_dps": 5.0, "bonus_poison_sec": 5.0},
+			{"bonus_poison_dps": 6.0, "bonus_poison_sec": 6.0},
 		],
 	},
 	"doping": {
@@ -87,6 +109,8 @@ const BRANCHES := {
 			{"bonus_health": 15.0, "bonus_morale": 8.0},
 			{"bonus_health": 20.0, "bonus_morale": 10.0},
 			{"bonus_health": 25.0, "bonus_morale": 12.0},
+			{"bonus_health": 25.0, "bonus_morale": 6.0},
+			{"bonus_health": 30.0, "bonus_morale": 6.0},
 		],
 	},
 }
@@ -118,6 +142,7 @@ const SPOT_BUSY_R := 7.0
 ## ── СБОРКА ──
 static var _node_cache: Dictionary = {}
 static var _tree_cache: Array = []
+static var _cache_rows: int = -1
 
 static func node_id(branch: String, row: int) -> String:
 	return "%s%s_%d" % [ID_PREFIX, branch, row]
@@ -129,13 +154,19 @@ static func icon_path(file: String) -> String:
 	return ICON_DIR + file
 
 static func _build() -> void:
-	if not _tree_cache.is_empty():
+	# Ручку можно переключить из командной строки после первой сборки — кэш по числу рядов
+	var nrows: int = rows()
+	if not _tree_cache.is_empty() and _cache_rows == nrows:
 		return
+	_tree_cache.clear()
+	_node_cache.clear()
+	_cache_rows = nrows
+	var ages: bool = nrows > ROWS
 	for b in BRANCH_ORDER:
 		var branch: String = String(b)
 		var src: Dictionary = BRANCHES[branch]
-		var rows: Array = src.get("rows", [])
-		for i in range(mini(ROWS, rows.size())):
+		var rws: Array = src.get("rows", [])
+		for i in range(mini(nrows, rws.size())):
 			var row: int = i + 1
 			var node: Dictionary = {}
 			node["id"] = node_id(branch, row)
@@ -154,7 +185,8 @@ static func _build() -> void:
 			node["cost_wood"] = round(w)
 			node["cost_gold"] = round(g)
 			node["cost_stone"] = 0.0
-			node["cost_food"] = round((w + g) * FOOD_SHARE)
+			node["cost_food"] = round((w + g) * (float(ROW_FOOD_SHARE.get(row, FOOD_SHARE)) if ages else FOOD_SHARE))
+			node["open_sec"] = float(ROW_OPEN_SEC.get(row, 0.0)) if ages else 0.0
 			node["research_time"] = float(ROW_TIME.get(row, 30.0))
 			var reqs: Array = []
 			if row > 1:
@@ -162,8 +194,8 @@ static func _build() -> void:
 			node["prerequisites"] = reqs
 			node["link_ids"] = []
 			node["row_gate"] = []
-			for k in (rows[i] as Dictionary):
-				node[String(k)] = float((rows[i] as Dictionary)[k])
+			for k in (rws[i] as Dictionary):
+				node[String(k)] = float((rws[i] as Dictionary)[k])
 			_node_cache[String(node["id"])] = node
 			_tree_cache.append(node)
 
@@ -195,7 +227,16 @@ static func _roman(n: int) -> String:
 		1: return "I"
 		2: return "II"
 		3: return "III"
+		4: return "IV"
+		5: return "V"
 	return str(n)
+
+## Ряд узла открыт по часам партии (clock_sec — Main._match_clock; < 0 — часов нет, открыт)
+static func row_open(node: Dictionary, clock_sec: float) -> bool:
+	if clock_sec < 0.0:
+		return true
+	return clock_sec >= float(node.get("open_sec", 0.0))
+
 
 ## Текст цены для окна и стендов
 static func cost_text(node: Dictionary) -> String:

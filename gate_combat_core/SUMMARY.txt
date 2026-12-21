@@ -1,0 +1,17 @@
+﻿ШЛЮЗ: стендов 15, минут 23
+qa_box_front/Test                            КРАСНЫЙ        провалов    4  ошибок   0    162 с
+qa_mega_battle/Test                          КРАСНЫЙ        провалов    2  ошибок   0    210 с
+qa_morale/Test                               НЕТ СЦЕНЫ      провалов   -1  ошибок   0      0 с
+qa_push/Test                                 КРАСНЫЙ        провалов    1  ошибок   0     22 с
+qa_squad/Test                                КРАСНЫЙ        провалов    3  ошибок   0     64 с
+qa_bugpass/Test                              ok             провалов    0  ошибок   0     34 с
+qa_clash/Test                                ok             провалов    0  ошибок   0     29 с
+qa_combat_gate/Test                          ok             провалов    0  ошибок   0     59 с
+qa_combat_lock/Test                          ok             провалов    0  ошибок   0     47 с
+qa_disengage/Test                            ok             провалов    0  ошибок   0    231 с
+qa_forge_spear/Test                          ok             провалов    0  ошибок   0     17 с
+qa_horde_front/Test                          ok             провалов    0  ошибок   0    281 с
+qa_panic/Test                                ok             провалов    0  ошибок   0     25 с
+qa_target_lock/Test                          ok             провалов    0  ошибок   0    119 с
+qa_wall/Test                                 ok             провалов    0  ошибок   0     82 с
+НЕ ЗЕЛЁНЫХ: 5

@@ -1,0 +1,56 @@
+Godot Engine v4.7.1.stable.mono.official.a13da4feb - https://godotengine.org
+
+[SANDBOX] Песочница: кисть — иконка слева (игрок) или справа (противник), ПКМ по карте — поставить, ЛКМ — снять кисть / выбрать отряд
+[SANDBOX] Армия игрока: отрядов 20
+  ВЕРДИКТ A0 армия ×20 поставлена: ПРОШЛО  — отрядов 20
+  ВЕРДИКТ A7 клик [A] зажёг маркер (контур и мечи): ПРОШЛО  — вспышек 0 → 1
+  [A] выдан: отрядов в режиме 20, бойцов игрока 900, орды 0
+  t= 10 с: орды 0, в [A] 20, замер «замерших» макс 0.0 с | наши x=-88 { "warr:MOVING": 90, "spea:MOVING": 600, "arch:MOVING": 210 } | орда x=0 {  } | стрел за 10 с 0, отказов дальности 0, цель на длине оружия 0
+  t= 20 с: орды 0, в [A] 20, замер «замерших» макс 0.0 с | наши x=-69 { "warr:MOVING": 90, "spea:ATTACKING": 599, "arch:ATTACKING": 105, "arch:MOVING": 105 } | орда x=0 {  } | стрел за 10 с 104, отказов дальности 0, цель на длине оружия 413
+[ЗОНД tgt_spam] t=630.0 spearman (сторона 0, отряд 3, состояние ATTACKING): больше 10 выборов цели за 5 с, последняя — goblin_spearman, источник -; всего таких бойцов 1
+  t= 30 с: орды 0, в [A] 20, замер «замерших» макс 0.0 с | наши x=-64 { "warr:MOVING": 66, "spea:ATTACKING": 412, "spea:MOVING": 181, "spea:IDLE": 3, "arch:ATTACKING": 119, "arch:MOVING": 87, "arch:IDLE": 4, "warr:ATTACKING": 24 } | орда x=0 {  } | стрел за 10 с 418, отказов дальности 0, цель на длине оружия 283
+  t= 40 с: орды 0, в [A] 20, замер «замерших» макс 0.5 с | наши x=-51 { "warr:MOVING": 60, "spea:MOVING": 477, "spea:IDLE": 112, "spea:ATTACKING": 5, "warr:IDLE": 30, "arch:MOVING": 188, "arch:IDLE": 9, "arch:ATTACKING": 13 } | орда x=0 {  } | стрел за 10 с 109, отказов дальности 0, цель на длине оружия 3
+  t= 50 с: орды 0, в [A] 20, замер «замерших» макс 0.5 с | наши x=-24 { "warr:MOVING": 90, "spea:MOVING": 593, "spea:IDLE": 1, "arch:MOVING": 210 } | орда x=0 {  } | стрел за 10 с 0, отказов дальности 0, цель на длине оружия 0
+[ЗОНД order_stats] t=660.0 за минуту: приказов атаки 4476 (пик 1088/с), смен цели 2680 (пик 271/с), сбросов цели 1747 (пик 250/с); погашено order_damp=true: подтяг 2120, командир 1461, паника 81; отбились 0 сводок (0 бойцов), петель пути 0; бег на месте по причинам {  }; фокус=true: взят 73, отказов 711, самооборона 239, доборов 4, переподключений 0; лёгких переключений цели 2153
+[ЗОНД probe_summary] t=660.0 за минуту: перебор цели (>10 за 5 с) 3 бойцов, бег на месте 0 сводок (0 бойцов), разрывов 0, сбросов приказа 0, знамён 38, штандартов 0, отходов 0, вызволений 4 | A* 336 (ср. 111 мкс, худший 3123), маршрутов 336, отказов 0, промахов кэша 251/126
+  t= 60 с: орды 0, в [A] 20, замер «замерших» макс 0.5 с | наши x=-3 { "warr:MOVING": 60, "spea:IDLE": 401, "spea:MOVING": 193, "arch:MOVING": 206, "arch:IDLE": 4, "warr:IDLE": 30 } | орда x=0 {  } | стрел за 10 с 0, отказов дальности 0, цель на длине оружия 0
+  t= 70 с: орды 0, в [A] 20, замер «замерших» макс 0.5 с | наши x=-2 { "warr:IDLE": 60, "spea:IDLE": 583, "spea:MOVING": 11, "warr:MOVING": 30, "arch:IDLE": 208, "arch:MOVING": 2 } | орда x=0 {  } | стрел за 10 с 0, отказов дальности 0, цель на длине оружия 0
+  t= 80 с: орды 0, в [A] 20, замер «замерших» макс 0.5 с | наши x=-2 { "warr:IDLE": 60, "spea:IDLE": 594, "warr:MOVING": 30, "arch:IDLE": 210 } | орда x=0 {  } | стрел за 10 с 0, отказов дальности 0, цель на длине оружия 0
+  t= 90 с: орды 0, в [A] 20, замер «замерших» макс 0.5 с | наши x=-3 { "warr:IDLE": 68, "spea:IDLE": 594, "warr:MOVING": 22, "arch:IDLE": 210 } | орда x=0 {  } | стрел за 10 с 0, отказов дальности 0, цель на длине оружия 0
+    отряд 1 warrior центр (-0, -68) { "IDLE": 30 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-50.9 clear=104
+    отряд 2 spearman центр (-0, -60) { "IDLE": 60 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-48.9 clear=100
+    отряд 3 spearman центр (-0, -49) { "IDLE": 60 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-44.9 clear=92
+    отряд 4 spearman центр (-3, -39) { "IDLE": 60 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-44.9 clear=92
+    отряд 5 spearman центр (-7, -27) { "IDLE": 58 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-44.9 clear=92
+    отряд 6 spearman центр (-10, -17) { "IDLE": 59 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-44.4 clear=91
+    отряд 7 spearman центр (-0, -6) { "IDLE": 59 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-44.9 clear=92
+    отряд 8 spearman центр (-0, 5) { "IDLE": 58 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-44.4 clear=91
+    отряд 9 spearman центр (11, 15) { "IDLE": 60 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-46.9 clear=96
+    отряд 10 spearman центр (8, 26) { "IDLE": 60 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-47.4 clear=97
+    отряд 11 spearman центр (3, 38) { "IDLE": 60 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-47.4 clear=97
+    отряд 12 warrior центр (4, 45) { "MOVING": 22, "IDLE": 8 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-47.9 clear=98
+      залп=false до целей []
+    отряд 13 archer центр (-9, -29) { "IDLE": 30 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-52.9 clear=108
+      залп=false до целей []
+    отряд 14 archer центр (-9, -23) { "IDLE": 30 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-52.9 clear=108
+      залп=false до целей []
+    отряд 15 archer центр (-11, -17) { "IDLE": 30 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-52.4 clear=107
+      залп=false до целей []
+    отряд 16 archer центр (-11, -12) { "IDLE": 30 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-52.9 clear=108
+      залп=false до целей []
+    отряд 17 archer центр (-9, -6) { "IDLE": 30 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-52.4 clear=107
+      залп=false до целей []
+    отряд 18 archer центр (-9, 0) { "IDLE": 30 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-51.9 clear=106
+      залп=false до целей []
+    отряд 19 archer центр (-9, 6) { "IDLE": 30 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-46.9 clear=96
+    отряд 20 warrior центр (-18, -12) { "IDLE": 30 } ближ. орда 1000000000.0 м | fighting=false foe=false hold=(inf, inf, inf) wait=-45.4 clear=93
+  конец на t=91 с
+  ВЕРДИКТ A1 заслон выбит: ПРОШЛО  — орды живых 0
+  ВЕРДИКТ A2 нет «разорванного и замершего» дольше 6 с: ПРОШЛО  — дольше всех 0.5 с — отряд 10 (spearman)
+  ВЕРДИКТ A3 режим [A] снят со всех: ПРОШЛО  — в режиме 0
+  ВЕРДИКТ A4 все у своих точек (≤ 16 м): ПРОШЛО  — дальше всех отряд 12 (warrior) в 3.6 м
+  ВЕРДИКТ A5 лучники не отстали (≤ 16 м от точки): ПРОШЛО  — худший лучник 0.4 м
+  ВЕРДИКТ A6 копья впереди луков по ходу марша: ПРОШЛО  — копья 0.1, луки -10.0 (по оси марша)
+  подтянуто к бою: отрядов-событий 6, бойцов 139
+
+═════ ИТОГ qa_am_army: прошло 8, провалов: 0 ═════

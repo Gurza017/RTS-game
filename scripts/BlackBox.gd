@@ -50,15 +50,11 @@ static func _line(s: String) -> void:
 
 ## Метка события: «new_match», «load», «restart», «menu», «quit», «autosave_begin/end»…
 static func mark(tag: String) -> void:
-	if not _Opt.black_box:
-		return
 	_open()
 	_line("# " + tag)
 
 ## Пульс из GameManager._process: раз в BEAT_SEC — часы, бойцы, отряды, тела, память
 static func beat(delta: float) -> void:
-	if not _Opt.black_box:
-		return
 	_beat_t -= delta
 	if _beat_t > 0.0:
 		return

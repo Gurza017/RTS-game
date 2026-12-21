@@ -51,7 +51,36 @@ const _SheepPen := preload("res://scripts/SheepPen.gd")
 const _BBUtil2 := preload("res://scripts/BillboardUtil.gd")
 const _OptCS := preload("res://scripts/perf_config.gd")
 
+## ── СТРОЙКА УБИРАЕТ РУИНУ ПОД СОБОЙ (ТЗ 16.12.2026, п. 10) ────────────────
+## Скриншот: целый домик нарисован поверх сломанной постройки. Руина — не
+## здание (в проверке места её нет), и новый фундамент вставал прямо на неё:
+## два спрайта в одной точке. Площадка сносит руины, чей центр лежит в её
+## основании (+ RUIN_CLEAR_PAD); руины рудника и логова не трогаются — у них
+## своя отстройка
+const RUIN_CLEAR_PAD := 0.8
+static var ruins_cleared: int = 0
+func _clear_ruins_under() -> void:
+	if not _OptCS.site_clears_ruin or not is_inside_tree():
+		return
+	var p: Vector3 = global_position
+	var hx: float = build_size.x * 0.5 + RUIN_CLEAR_PAD
+	var hz: float = build_size.z * 0.5 + RUIN_CLEAR_PAD
+	for r in get_tree().get_nodes_in_group("ruins"):
+		if r == null or not is_instance_valid(r) or r.is_queued_for_deletion():
+			continue
+		var rid: String = String(r.get_meta("ruin_building_id", ""))
+		if rid == "mine" or rid == "troll_lair":
+			continue
+		var q: Vector3 = (r as Node3D).global_position
+		if absf(q.x - p.x) > hx or absf(q.z - p.z) > hz:
+			continue
+		if r.get_parent() != null:
+			r.get_parent().remove_child(r)
+		r.queue_free()
+		ruins_cleared += 1
+
 func _ready() -> void:
+	call_deferred("_clear_ruins_under")
 	display_name = "Стройка: " + target_name
 	# У недостроя мало здоровья — его легко снести, пока он не готов.
 	# Значение крутится в конфиге: BUILDINGS["construction_site"].max_hp
@@ -95,8 +124,10 @@ func _clear_veg_under() -> void:
 		veg_cleared += GameManager.veg.remove_decor_in(c.x - hx - 0.3, c.x + hx + 0.3,
 			c.z - hz - 0.3, c.z + front + 0.5)
 	for n in GameManager.nodes_in_group_cached("resource_nodes"):
+		if not is_instance_valid(n):
+			continue
 		var rn := n as ResourceNode
-		if rn == null or not is_instance_valid(rn) or rn.resource_type != Constants.RESOURCE_WOOD:
+		if rn == null or rn.resource_type != Constants.RESOURCE_WOOD:
 			continue
 		var p: Vector3 = rn.global_position
 		if absf(p.x - c.x) <= hx + 0.2 and p.z >= c.z - hz - 0.3 and p.z <= c.z + front:
@@ -229,6 +260,10 @@ func repair_done() -> bool:
 func add_builder(w: Node) -> void:
 	if not (w in _builders):
 		_builders.append(w)
+	# Дошёл хоть один — площадка достижима: метка отказа (Worker.
+	# abandon_unreachable_build, ТЗ 10.12.2026 п. 3) была ложной, снимаем
+	if has_meta("unreachable_giveups"):
+		remove_meta("unreachable_giveups")
 
 func remove_builder(w: Node) -> void:
 	_builders.erase(w)
@@ -415,6 +450,10 @@ func _complete() -> void:
 			made.set("stock_on_ready", true)
 		parent.add_child(made)
 		made.global_position = pos
+		# Вид башни из меню рабочего (tower_two_kinds): лучники или баллиста сразу
+		var tk: String = String(get_meta("tower_kind", ""))
+		if tk != "" and made.has_method("apply_tower_kind"):
+			made.call("apply_tower_kind", tk)
 		built.emit(made)
 		GameManager.note_building_done(f)
 	# Рабочих отпускаем: стройка кончилась, пусть возвращаются к делам.
@@ -436,7 +475,7 @@ func _complete() -> void:
 	# загона игрока сразу встают на него фермерами — до вместимости
 	# SHEEP_PEN_WORKERS; лишние (и у кого очередь стройки) отпускаются как прежде
 	var hired: Dictionary = {}
-	if _OptCS.pen_auto_hire and made != null and is_instance_valid(made) \
+	if made != null and is_instance_valid(made) \
 			and f == Constants.FACTION_PLAYER and made.has_method("pick_sheep_for") \
 			and made.has_method("workers_here"):
 		var n_here: int = int(made.call("workers_here"))

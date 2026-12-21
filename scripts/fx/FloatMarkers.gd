@@ -490,11 +490,3 @@ func squads_order(sids: Array, kind: int) -> void:
 	if shown > 0:
 		AudioManager.play_ui("marker_pop")
 
-static func _live_member(sid: int) -> Unit:
-	for m in (GameManager.squads[sid]["members"] as Array):
-		if m == null or not is_instance_valid(m):
-			continue
-		var u := m as Unit
-		if not u.is_dead():
-			return u
-	return null

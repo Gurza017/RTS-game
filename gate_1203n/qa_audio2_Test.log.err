@@ -1,0 +1,6 @@
+ERROR: ConfigFile parse error at user://audio_settings.cfg:1: Expected value, got ''=''.
+   at: _parse (core/io/config_file.cpp:293)
+   GDScript backtrace (most recent call first):
+       [0] _load_settings (res://scripts/AudioManager.gd:1369)
+       [1] _e_edges (res://qa_audio2/Test.gd:662)
+       [2] frames (res://qa_audio2/Test.gd:37)
