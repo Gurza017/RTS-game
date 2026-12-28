@@ -1735,6 +1735,8 @@ func _atk_wake(cd: float) -> void:
 func _rear_wake(elapsed: float = 0.0) -> void:
 	wake_physics()
 	var was_march: bool = _auto_pilot and state == State.MOVING
+	if was_march:
+		_march_full = _Opt.march_cad_straight_sec > 0.0 and _march_scanned and elapsed >= _march_cad_asked - 0.08
 	_rear_press = false
 	_auto_pilot = false
 	if elapsed <= 0.0:
@@ -2111,6 +2113,10 @@ func march_clock_due() -> float:
 
 ## Текущая аренда марша — тихая (часы рода стояли и доводятся на пробуждении)
 var _march_quiet: bool = false
+## Срок, заказанный у ядра, и «прошлая аренда дожила до срока» (march_cad_straight_sec)
+var _march_cad_asked: float = 0.0
+var _march_full: bool = false
+var _march_scanned: bool = false
 
 func _march_clock_advance(_elapsed: float) -> void:
 	pass
@@ -2147,6 +2153,10 @@ func _arm_march(dist: float) -> void:
 	var route: bool = _route_i < _route.size()
 	var stop: float
 	var cad: float = MARCH_CORE_MAX_CAD_LONG if _Opt.march_cad_long else MARCH_CORE_MAX_CAD
+	# Прошлая аренда истекла сама — чужих рядом не было: потолок длиннее
+	# (ТЗ 21.12.2026, ручка march_cad_straight_sec); угол, брод и свои таймеры режут срок ниже как раньше
+	if _march_full and _Opt.march_cad_straight_sec > cad:
+		cad = _Opt.march_cad_straight_sec
 	var gx: float = move_target.x
 	var gz: float = move_target.z
 	var core_stuck: bool = true
@@ -2280,7 +2290,14 @@ func _arm_march(dist: float) -> void:
 			elif not core_stuck: cw = "mv_c срок: застревание обхода"
 			else: cw = "mv_c срок: обход (nav_t)"
 		_Opt.prof_add(cw, 0)
+	# Длинный срок — только тому, кого ядро стережёт от чужих (scan_r > 0): у бегущего
+	# и скачущего скана нет, срок аренды — его единственная проверка (ручеёк всадников, qa_m20_01)
+	var cad_base: float = MARCH_CORE_MAX_CAD_LONG if _Opt.march_cad_long else MARCH_CORE_MAX_CAD
+	if scan_r <= 0.0 and cad > cad_base:
+		cad = cad_base
+	_march_scanned = scan_r > 0.0
 	_march_quiet = quiet
+	_march_cad_asked = cad
 	if quiet and _Opt.profile_physics: _Opt.prof_add("mv_C взвод тихий", 0)
 	GameManager.army.autopilot_arm_march(_soa, sp, gx, gz, stop, cad, scan_r, core_stuck, quiet)
 	if ford:
@@ -2288,6 +2305,7 @@ func _arm_march(dist: float) -> void:
 
 ## Снять аренду марша (смена приказа, скорости или режима хода)
 func _march_release() -> void:
+	_march_full = false
 	if _auto_pilot and state == State.MOVING:
 		if _Opt.profile_physics: _Opt.prof_add("mv_r снятие", 0)
 		_auto_pilot = false
@@ -2664,6 +2682,7 @@ func target_prio_mode() -> int:
 
 var _anim_time: float = 0.0
 var _aggro_timer: float = 0.0
+var _mi_cd_ms: int = 0              # до какого срока перехват заслона на марше не повторяется
 # Последнее направление движения/атаки (спрайты — билборды, вращать узел не нужно;
 # Spearman использует это для выбора направленного спрайта)
 var _facing: Vector3 = Vector3.FORWARD
@@ -5686,6 +5705,54 @@ const CAV_CHARGE_HIT_MS := 4000
 ## Прорыв останавливает упёртое копьё ближе этого к пути (щель между строями, Б5)
 const GAP_SPEAR_R := 1.6
 static var cav_gap_stops: int = 0
+## ── ЩЕЛЬ МЕЖДУ ДВУМЯ ОТРЯДАМИ КОПИЙ ДЕРЖИТ И НА ХОДУ (21.12.2026, ручка
+## cav_gap_engage) ── правило Б5 выше требует УПЁРТОГО копья (spear_braced:
+## стоит дольше spear_brace_sec), а отряды под [A]/ПКМ идут — упёртых нет, и
+## свиноконница ручьём шла в зазор между строями (стенд qa_m20_01_rider_seep,
+## случай adv: 14 прорывов, 0 стопов). Щель — это копейщики ДВУХ РАЗНЫХ
+## отрядов по обе стороны пути ближе GAP_SPEAR_R, стоят они или идут.
+## Возвращает ближайшего из них (с ним всадник и рубится) или null
+const GAP_SIDE_MIN := 0.25
+const GAP_CHECK_MS := 300
+static var cav_gap_engages: int = 0
+var _gap_chk_ms: int = 0
+func _gap_between_spears(np: Vector3, dirn: Vector3) -> Unit:
+	var sx: float = dirn.z
+	var sz: float = -dirn.x
+	var l_sid: int = 0
+	var r_sid: int = 0
+	var split: bool = false
+	var best: Unit = null
+	var best_d: float = INF
+	for n in GameManager.unit_grid.query_radius(np, GAP_SPEAR_R):
+		var g := n as Unit
+		if g == null or not is_instance_valid(g) or g.is_dead() or g.squad_id <= 0 or not g.repels_charge():
+			continue
+		if g.faction == faction or (Constants.alliances_on and Constants.allied(faction, g.faction)):
+			continue
+		if g._down_until_ms > 0 or g._panicked or g.retreating:
+			continue
+		var gp: Vector3 = g.position if g._local_xform else g.global_position
+		var ox: float = gp.x - np.x
+		var oz: float = gp.z - np.z
+		if ox * dirn.x + oz * dirn.z < -0.3:
+			continue
+		var lat: float = ox * sx + oz * sz
+		if absf(lat) < GAP_SIDE_MIN:
+			continue                      # прямо на пути — судят штатные правила тела
+		var d2: float = ox * ox + oz * oz
+		if d2 < best_d:
+			best_d = d2
+			best = g
+		if lat > 0.0:
+			if r_sid == 0: r_sid = g.squad_id
+			if l_sid != 0 and l_sid != g.squad_id: split = true
+		else:
+			if l_sid == 0: l_sid = g.squad_id
+			if r_sid != 0 and r_sid != g.squad_id: split = true
+	if l_sid != 0 and r_sid != 0 and (split or l_sid != r_sid):
+		return best
+	return null
 
 ## Отряд начал разгон только что — опоздавшие всадники того же захода тоже
 ## разгоняются, хотя откат уже взведён (cav_cd_on_start: откат с начала разгона)
@@ -6466,6 +6533,11 @@ func _pose_depends_on_target() -> bool:
 func _pose_depends_on_rank() -> bool:
 	return false
 
+## Меняет ли ленту переход ряда a → b (21.12.2026, ручка rank_wake_by_look).
+## База — как _pose_depends_on_rank; Spearman сравнивает пороги ряда
+func _rank_look_differs(_a: int, _b: int) -> bool:
+	return _pose_depends_on_rank()
+
 ## ── ЗАМОРОЗКА ПОТЕРЬ (стенды A/B) ───────────────────────────────────────────
 ## Урон считается и отмечается (вспышка, «били недавно», ответ на удар), но
 ## запас жизни не убывает: свалка стационарна, и стороны A/B сравниваются на
@@ -6769,6 +6841,9 @@ var _far_registered: bool = false
 ## произведение), а полный разбор идёт только на смену. Взгляд сравнивается
 ## с порогом POSE_TURN_COS2 — квадрат косинуса 20°, без sqrt
 const POSE_TURN_COS2 := 0.883
+## С ручкой look_wake_by_sprite решает сама картинка (_look_pic_differs), а угол —
+## только сторож от повторов: квадрат косинуса 5°
+const POSE_TURN_FINE_COS2 := 0.9924
 var _pose_look: Vector3 = Vector3.ZERO
 ## ── ТИХАЯ СТРОКА (BigStand-5, этап 5) ─────────────────────────────────────
 ## Картинку привязанной строки ведёт ядро (позиция, кадр ленты, вспышка,
@@ -6779,12 +6854,17 @@ var _pose_look: Vector3 = Vector3.ZERO
 ## тихая — в список GameManager (ArmyCore.VisRows) не попадает
 var _vis_quiet: bool = false
 
+var _dbg16: bool = false      # замер: картинку разбудил разворот взгляда
+const PM_FAC := ["pmF игрок", "pmF красный", "pmF орда", "pmF 3", "pmF 4", "pmF 5", "pmF 6", "pmF 7"]
 func _vis_wake(reason: int = 0) -> void:
 	if not _vis_quiet:
 		return
 	_vis_quiet = false
 	if _Opt.vis_meter and reason < _Opt.vis_why.size():
 		_Opt.vis_why[reason] += 1
+		_dbg16 = reason == 16
+		if faction >= 0 and faction < 3 and _Opt.vis_why_f.size() >= 3 * _Opt.vis_why.size():
+			_Opt.vis_why_f[faction * _Opt.vis_why.size() + reason] += 1
 	if _soa >= 0:
 		GameManager.army.vis_wake(_soa)
 
@@ -7249,10 +7329,11 @@ func tick_visual(delta: float, frame: int = -1, anim_every: int = ANIM_EVERY,
 		else:
 			var lk: Vector3 = _mv_dir if _mv_moving else _facing
 			var dd: float = lk.x * _pose_look.x + lk.z * _pose_look.z
-			if dd <= 0.0 or dd * dd < POSE_TURN_COS2 \
+			var lex: bool = _Opt.look_wake_by_sprite and _look_bound()
+			if dd <= 0.0 or dd * dd < (POSE_TURN_FINE_COS2 if lex else POSE_TURN_COS2) \
 					* (lk.x * lk.x + lk.z * lk.z) \
 					* (_pose_look.x * _pose_look.x + _pose_look.z * _pose_look.z):
-				look_changed = true
+				look_changed = not lex or _look_pic_differs(lk)
 	# Вне LOD поза не пересчитывается по РАСПИСАНИЮ, но рисуется (MultiMesh
 	# рисует всех): у позы, которую не ведёт ядро (копейщик с направленными
 	# листами), СОБЫТИЯ — смена ленты по факту, смена состояния, метка
@@ -7264,8 +7345,19 @@ func tick_visual(delta: float, frame: int = -1, anim_every: int = ANIM_EVERY,
 	if pose_now:
 		if _vprof: _vt = Time.get_ticks_usec()
 		_pose_dirty = false
+		var d16: bool = _dbg16
+		var d16_fl: bool = _flip_h_state
+		var d16_an: StringName = _anim_name
+		var d16_tx: Variant = get(&"_cur_tex_key") if d16 else null
 		_update_sprite_anim()
 		_update_sprite_flip()
+		if d16:
+			_dbg16 = false
+			if faction >= 0 and faction < 3 and _Opt.look16.size() >= 12:
+				var d16_b: int = (faction * 2 + (1 if _pose_depends_on_target() else 0)) * 2
+				_Opt.look16[d16_b] += 1
+				if d16_fl == _flip_h_state and d16_an == _anim_name and d16_tx == get(&"_cur_tex_key"):
+					_Opt.look16[d16_b + 1] += 1
 		_pose_state = state
 		_pose_rank = _live_rank
 		_pose_cam = cam_epoch
@@ -8025,6 +8117,19 @@ func _update_sprite_anim() -> void:
 # ракурс не трогают.
 const FLIP_DEADZONE := 0.259   # sin(15°)
 
+## Меняет ли новый взгляд картинку (ТЗ 21.12.2026, ручка look_wake_by_sprite).
+## База: от взгляда зависит только зеркало — то же правило мёртвой зоны, что ниже
+func _look_pic_differs(lk: Vector3) -> bool:
+	if not GameManager.camera_axes_valid():
+		return true
+	# Стоящему зеркало заморожено (доворот прибытия идёт своей меткой _flip_dirty)
+	if not _mv_moving and (state == State.IDLE or velocity.length_squared() < 0.01):
+		return false
+	var side: float = GameManager.camera_right().dot(lk)
+	if side * side <= FLIP_DEADZONE * FLIP_DEADZONE * lk.length_squared():
+		return false
+	return (side < 0.0) != _flip_h_state
+
 func _update_sprite_flip() -> void:
 	# Стоим — ракурс заморожен. ИСКЛЮЧЕНИЕ: _flip_dirty — разовый доворот
 	# в направление строя после прибытия на своё место в шеренге
@@ -8442,7 +8547,11 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 		var qdd: float = qlk.x * _pose_look.x + qlk.z * _pose_look.z
 		var qn2: float = (qlk.x * qlk.x + qlk.z * qlk.z) \
 			* (_pose_look.x * _pose_look.x + _pose_look.z * _pose_look.z)
-		if qn2 > 1e-8 and (qdd <= 0.0 or qdd * qdd < POSE_TURN_COS2 * qn2):
+		# Строке под ядром (ленту и зеркало на ходу ведёт ядро) решает сама картинка;
+		# копейщику с направленными листами — прежние 20° (ручка look_wake_by_sprite)
+		var qex: bool = _Opt.look_wake_by_sprite and _look_bound()
+		if qn2 > 1e-8 and (qdd <= 0.0 or qdd * qdd < (POSE_TURN_FINE_COS2 if qex else POSE_TURN_COS2) * qn2) \
+				and (not qex or _look_pic_differs(qlk)):
 			mark_pose_dirty(16)
 	if _pose_force or state != _sent_st 			or absf(gp.x - _sent_x) > POSE_EPS or absf(gp.z - _sent_z) > POSE_EPS 			or absf(velocity.x - _sent_vx) > POSE_EPS 			or absf(velocity.z - _sent_vz) > POSE_EPS:
 		_pose_force = false
@@ -8544,7 +8653,9 @@ func tick_physics(delta: float, prof: bool = false, bm: bool = true,
 	match state:
 		State.MOVING:
 			_process_move(delta)
-			if _prof: _Opt.prof_add("process_move", Time.get_ticks_usec() - _t0)
+			if _prof:
+				_Opt.prof_add("process_move", Time.get_ticks_usec() - _t0)
+				_Opt.prof_add(PM_FAC[faction & 7], Time.get_ticks_usec() - _t0)
 		State.ATTACKING:
 			# ── ПАКЕТ МОГ ЗАКРЫТЬ ЭТОТ КАДР ЗА МЕНЯ ─────────────────────────
 			# BatchCombat уже посчитал шаг подтягивания по колонкам и отметил
@@ -10235,7 +10346,12 @@ func _process_move(delta: float) -> void:
 		# полсекунды, и за это время боец успевал соскользнуть вдоль вражеской
 		# шеренги и уйти дальше по маршруту, так и не вступив в бой
 		_aggro_timer -= delta
-		if wall or (_aggro_timer <= 0.0 and game_ms() >= _leash_cd_ms):
+		# ── ПОВТОРНЫЙ ПЕРЕХВАТ — НЕ ЧАЩЕ march_intercept_cd_ms (21.12.2026) ──
+		# После клика армией 61 % потока приказов атаки шёл отсюда: упор телом
+		# (wall) обходит таймер, боец брал заслон, возобновлял марш и брал его
+		# снова каждый тик. Первый упор отвечает сразу, повтор — по сроку
+		if (wall or (_aggro_timer <= 0.0 and game_ms() >= _leash_cd_ms)) \
+				and (_Opt.march_intercept_cd_ms <= 0 or now_ms >= _mi_cd_ms):
 			_enemy_contact = false
 			_aggro_timer = AGGRO_INTERVAL_HOT
 			# Тот же ответ отряда, что и в авто-агро: в его габаритах плюс
@@ -10270,6 +10386,7 @@ func _process_move(delta: float) -> void:
 				# A1 ноль просочившихся → один. Числа и разбор — в
 				# docs/ENGINEERING_LOG.md, раздел про qa_melee F2
 				if blocker != null:
+					_mi_cd_ms = now_ms + _Opt.march_intercept_cd_ms
 					velocity = Vector3.ZERO
 					if sprinting:
 						_set_sprinting(false)
@@ -10408,6 +10525,8 @@ func _process_move(delta: float) -> void:
 							_atk_route_i += 1
 				else:
 					_nav_t = (NAV_RECHECK_FREE_LONG_SEC if _Opt.march_cad_long else NAV_RECHECK_FREE_SEC) + float(get_instance_id() % 7) * 0.05
+					if _march_full and _Opt.march_cad_straight_sec > _nav_t:
+						_nav_t = _Opt.march_cad_straight_sec - 0.1 + float(get_instance_id() % 7) * 0.05
 					if not _atk_route.is_empty():
 						_atk_route = PackedVector3Array()
 			while _atk_route_i < _atk_route.size():
@@ -10678,6 +10797,22 @@ func _process_attack(delta: float) -> void:
 	# В прорыве после удара всадника ведёт _tick_trample: автомат боя молчит
 	if _tr_left > 0.0:
 		return
+	# ── В ЩЕЛИ МЕЖДУ ОТРЯДАМИ КОПИЙ — БОЙ С БЛИЖНИМ (21.12.2026, cav_gap_engage) ──
+	# Всадник ИИ с целью за длиной оружия (лучники за линией) шёл по зазору
+	# между строями шагом: тела не мешают, упора нет. Замок игрока не трогаем
+	if _Opt.cav_gap_engage and dist > rng + 1.0 and now_ms >= _gap_chk_ms and not target_lock \
+			and faction != Constants.FACTION_PLAYER and not retreating and not _panicked \
+			and not _disengaging and _cav_break_ms <= now_ms and is_cavalry() and not immune_to_spears():
+		_gap_chk_ms = now_ms + GAP_CHECK_MS
+		var gap_a: Unit = _gap_between_spears(mp, dir / dist)
+		if gap_a != null and gap_a != attack_target:
+			cav_gap_engages += 1
+			velocity = Vector3.ZERO
+			is_charging = false
+			_charge_ready = false
+			command_attack(gap_a, false)
+			_melee_grip = true
+			return
 	# ── ПОВОДОК ОТРЯДА (ТЗ 22.10.2026): за агро дальше CHASE_LEASH не уходим ─
 	if _pa: _pa_tag = 2
 	if _leash_from.x != INF and _leash_check(mp):
@@ -13185,6 +13320,18 @@ func _tick_trample(delta: float) -> void:
 				cav_run_ends[2] += 1
 				_trample_end(false)
 				return
+	if _Opt.cav_gap_engage and not spear_proof and now_ms >= _gap_chk_ms:
+		_gap_chk_ms = now_ms + 60
+		var gap_u: Unit = _gap_between_spears(np, _tr_dir)
+		if gap_u != null:
+			cav_gap_stops += 1
+			cav_gap_engages += 1
+			cav_run_ends[2] += 1
+			_trample_end(true)
+			if not is_dead() and not target_lock and attack_target != gap_u:
+				command_attack(gap_u, false)
+				_melee_grip = true
+			return
 	for n in GameManager.unit_grid.query_radius(np, hit_r):
 		var v := n as Unit
 		if v == null or not is_instance_valid(v) or v.is_dead() or (v.faction == faction or (Constants.alliances_on and Constants.allied(faction, v.faction))):
@@ -15085,7 +15232,8 @@ func _update_live_rank() -> void:
 	var prev_rank: int = _live_rank
 	_live_rank = GameManager.unit_grid.allies_ahead(
 		self, dir, FILE_LOOK_AHEAD, FILE_HALF_WIDTH)
-	if _live_rank != prev_rank and _vis_quiet:
+	if _live_rank != prev_rank and _vis_quiet \
+			and (not _Opt.rank_wake_by_look or _rank_look_differs(prev_rank, _live_rank)):
 		mark_pose_dirty(8)
 	# Колонка ряда ядра — в ногу с полем: SquadRecalc отдаёт наружу только
 	# изменившиеся против колонки, и расхождение оставило бы поле устаревшим

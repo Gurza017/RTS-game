@@ -80,6 +80,7 @@ func _ready() -> void:
 	max_health   = _UCfg.building_stat("mine", "max_hp", 250.0)
 	build_size   = _UCfg.building_size("mine", Vector3(3.0, 2.0, 3.0))
 	_base_name   = String(_UCfg.building_cfg("mine").get("name", "Золотой рудник"))
+	_configure_kind()
 	display_name = _base_name
 	is_dropoff   = false
 	super._ready()
@@ -87,6 +88,18 @@ func _ready() -> void:
 	_refresh_sprite()
 	_refresh_name()
 	set_process(true)
+
+## Крючок наследника (цитадель крепости, scripts/fort/Citadel.gd): свой id,
+## рисунок и габарит — до сборки вида
+func _configure_kind() -> void:
+	pass
+
+## Радиус и срок захвата: у цитадели свои
+func capture_radius() -> float:
+	return CAPTURE_RADIUS
+
+func capture_sec() -> float:
+	return CAPTURE_SEC
 
 ## Картинка заменяет процедурный вид целиком: здесь только форма клика и маркер
 func _build_visual() -> void:
@@ -158,7 +171,7 @@ func _process_body(delta: float) -> void:
 func _tick_capture(dt: float) -> void:
 	var present: Dictionary = {}
 	var contested := false
-	for n in GameManager.unit_grid.query_radius(global_position, CAPTURE_RADIUS):
+	for n in GameManager.unit_grid.query_radius(global_position, capture_radius()):
 		if n == null or not is_instance_valid(n):
 			continue
 		var u := n as Unit
@@ -204,14 +217,14 @@ func _tick_capture(dt: float) -> void:
 		_capture_by = f2
 		_capture_t = 0.0
 	_capture_t += dt
-	if _capture_t >= CAPTURE_SEC:
+	if _capture_t >= capture_sec():
 		_capture(f2)
 
 ## Доля захвата (стенды и интерфейс): 0 — никто не захватывает
 func capture_progress() -> float:
 	if _capture_by < 0:
 		return 0.0
-	return clampf(_capture_t / CAPTURE_SEC, 0.0, 1.0)
+	return clampf(_capture_t / capture_sec(), 0.0, 1.0)
 
 func capturing_faction() -> int:
 	return _capture_by

@@ -18,6 +18,8 @@ func _cost(i: int) -> float:
 	return float(d.get("cost_wood", 0.0)) + float(d.get("cost_stone", 0.0))
 
 func _cases() -> void:
+	# РАЗВОРОТ 22.12.2026: на 3-й ступени по умолчанию один арбалет; стенд судит механизм двух
+	_Opt.tower_twin_ballista = true
 	print("\n═════ A. Цена ступеней ═════")
 	var n: int = _UCfg.TOWER_FORT_LEVELS.size()
 	verdict("A1 ступеней укрепления три (вместе с нулевой — четыре)", n == 3, "%d" % n)

@@ -20,6 +20,8 @@ uniform vec3 grass_tint : source_color = vec3(0.62, 1.0, 0.52);
 uniform vec3 sand_tint : source_color = vec3(1.0, 0.93, 0.78);
 uniform vec3 scorch_tint : source_color = vec3(1.0, 0.62, 0.36);
 uniform vec3 dark_tint : source_color = vec3(0.43, 0.80, 0.34);
+// Оттенок камня и стен обрыва: белый — рисунок как есть (настроение карты, CustomWorld)
+uniform vec3 rock_tint : source_color = vec3(1.0, 1.0, 1.0);
 uniform float tile_m = 1.25;
 uniform float wall_from = 0.36;
 uniform float wall_to = 0.44;
@@ -52,9 +54,9 @@ void fragment() {
 	col = mix(col, g * scorch_tint, COLOR.g);
 	col = mix(col, g * dark_tint, COLOR.b);
 	vec2 f2 = fract(wp.xz / (tile_m * 2.0));
-	col = mix(col, tile(elev_tex, stone_rect, f2), COLOR.a);
+	col = mix(col, tile(elev_tex, stone_rect, f2) * rock_tint, COLOR.a);
 	float slope = length(normalize(wn).xz);
-	col = mix(col, tile(elev_tex, wall_rect, f2), smoothstep(wall_from, wall_to, slope) * (1.0 - bank.x));
+	col = mix(col, tile(elev_tex, wall_rect, f2) * rock_tint, smoothstep(wall_from, wall_to, slope) * (1.0 - bank.x));
 	col = mix(col, tile(flat_tex, sand_rect, f) * wet_sand, bank.y * 0.85);
 	ALBEDO = col * spot;
 	ROUGHNESS = 0.9;

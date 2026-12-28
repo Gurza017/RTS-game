@@ -4329,7 +4329,7 @@ public partial class ArmyCore : RefCounted
                         // как и было у GDScript-ветки
                         if ((fl & (FRearPress | FAutopilot)) != 0)
                         {
-                            if ((fl & FAutopilot) != 0 && _gateMode[i] == GateMarch) MarchWhy[5]++;
+                            if ((fl & FAutopilot) != 0 && _gateMode[i] == GateMarch) { MarchWhy[5]++; MarchWhyF[(_fac[i] & 7) * 6 + 5]++; }
                             PressWake(i);
                         }
                         float bl = Mathf.Sqrt(bx * bx + bz * bz);
@@ -6565,6 +6565,9 @@ public partial class ArmyCore : RefCounted
     // Причины пробуждения ИМЕННО аренды марша (этап 3, 17.11.2026): 0 срок, 1 у точки,
     // 2 чужой рядом, 3 брод, 4 застрял, 5 упор в чужое тело (пакетный шаг)
     public int[] MarchWhy = new int[6];
+    // То же по сторонам (21.12.2026, замер): [сторона * 6 + причина]
+    public int[] MarchWhyF = new int[48];
+    public int[] MarchWhyFTake() { var r = (int[])MarchWhyF.Clone(); Array.Clear(MarchWhyF); return r; }
     public int[] MarchWhyTake() { var r = (int[])MarchWhy.Clone(); Array.Clear(MarchWhy); return r; }
     public int[] ApWhyTake() { var r = (int[])ApWhy.Clone(); Array.Clear(ApWhy); return r; }
 
@@ -6639,7 +6642,7 @@ public partial class ArmyCore : RefCounted
             // на прошедшее время (Unit._rear_wake(elapsed))
             _gateEl[i] += delta;
             _gateT[i] -= delta;
-            if (_gateT[i] <= 0.0f) { if (_gateMode[i] == GateMarch) MarchWhy[0]++; ApWhy[1]++; PressWake(i); continue; }
+            if (_gateT[i] <= 0.0f) { if (_gateMode[i] == GateMarch) { MarchWhy[0]++; MarchWhyF[(_fac[i] & 7) * 6 + 0]++; } ApWhy[1]++; PressWake(i); continue; }
             float x = _px[i], z = _pz[i];
             // ── ОЖИДАНИЕ НА МЕСТЕ ПО ТОЧКЕ (ТЗ 25.10.2026, п. 5) ─────────────
             // Вторая линия осады взводит «стоять» на собственной точке со
@@ -6662,7 +6665,7 @@ public partial class ArmyCore : RefCounted
             if (d2 <= stop * stop)
             {
                 // Дистанция удара/выстрела достигнута — решает полный автомат
-                if (_gateMode[i] == GateMarch) MarchWhy[1]++; 
+                if (_gateMode[i] == GateMarch) { MarchWhy[1]++; MarchWhyF[(_fac[i] & 7) * 6 + 1]++; } 
                 ApWhy[2]++;
                 PressWake(i);
                 _vx[i] = 0; _vz[i] = 0;
@@ -6699,7 +6702,7 @@ public partial class ArmyCore : RefCounted
                 // бы весь резерв у линии каждый такт
                 && (i >= _fbHeld.Length || _fbHeld[i] == 0)
                 && EnemyNear(x, z, _fac[i], _gateMode[i] == GateMarch ? _mScR[i] : scanR))
-            { if (_gateMode[i] == GateMarch) MarchWhy[2]++; ApWhy[3]++; PressWake(i); continue; }
+            { if (_gateMode[i] == GateMarch) { MarchWhy[2]++; MarchWhyF[(_fac[i] & 7) * 6 + 2]++; } ApWhy[3]++; PressWake(i); continue; }
             float d = Mathf.Sqrt(d2);
             // Детектор застревания марша — копия Unit._tick_stuck: за
             // STUCK_CHECK_SEC не стал ближе на STUCK_PROGRESS — будим, решает
@@ -6711,13 +6714,13 @@ public partial class ArmyCore : RefCounted
                 if (_mFd[i] != 0
                     && ((x - _mFdX[i]) * _mFdDx[i] + (z - _mFdZ[i]) * _mFdDz[i] >= _mFdS[i]
                         || (_mFdAw[i] > 0.0f && Mathf.Abs(x - _mFdAx[i]) < _mFdAw[i])))
-                { MarchWhy[3]++; MarchFordWakes++; ApWhy[2]++; PressWake(i); continue; }
+                { { MarchWhy[3]++; MarchWhyF[(_fac[i] & 7) * 6 + 3]++; } MarchFordWakes++; ApWhy[2]++; PressWake(i); continue; }
                 _mChk[i] += delta;
                 if (_mChk[i] >= _mStuckSec)
                 {
                     _mChk[i] = 0.0f;
                     if (d > _mRef[i] - _mStuckProg)
-                    { MarchWhy[4]++; _mStall[i] = 1; ApWhy[5]++; PressWake(i); _vx[i] = 0; _vz[i] = 0; continue; }
+                    { { MarchWhy[4]++; MarchWhyF[(_fac[i] & 7) * 6 + 4]++; } _mStall[i] = 1; ApWhy[5]++; PressWake(i); _vx[i] = 0; _vz[i] = 0; continue; }
                     _mRef[i] = d;
                 }
             }
@@ -9916,6 +9919,9 @@ public partial class ArmyCore : RefCounted
             if (kc == 1)
             {
                 if (!soft) return true;
+                // Поблажка концу — про клетку у кромки, а не про сам обрыв:
+                // иначе стена в 2-3 м между подножием и верхом «свободна»
+                if (NavCliffEnds && SlopeCliffAt(x, z)) return true;
                 continue;
             }
             bool bld = kc == 2;
@@ -9985,6 +9991,47 @@ public partial class ArmyCore : RefCounted
             }
         }
         return false;
+    }
+
+    // ── КОНЦЫ МАРШРУТА У ОБРЫВА (партия 22.12.2026, ручка nav_cliff_ends) ─────
+    // Место строя у кромки верхнего яруса крепости: клетка занята, ближайшая
+    // свободная — ПОД стеной, и маршрут уводил бойца вниз, к подножию. Конец
+    // привязывается только к клетке, до которой от точки нет склона
+    public static bool NavCliffEnds = true;
+    public void SetNavCliffEnds(bool on) { NavCliffEnds = on; NavRouteEpoch++; }
+
+    private bool SlopeBetween(float x0, float z0, float x1, float z1)
+    {
+        float dx = x1 - x0, dz = z1 - z0;
+        int n = Math.Max((int)Math.Ceiling(Math.Sqrt(dx * dx + dz * dz) / 0.5), 1);
+        for (int i = 0; i <= n; i++)
+        {
+            float t = (float)i / n;
+            if (SlopeCliffAt(x0 + dx * t, z0 + dz * t)) return true;
+        }
+        return false;
+    }
+
+    private int NavNearestFreeEnd(float x, float z, int c, int r, int maxR)
+    {
+        if (!NavCliffEnds || !NavCellBlocked(c, r) || SlopeCliffAt(x, z)) return NavNearestFree(c, r, maxR);
+        for (int rad = 1; rad <= maxR; rad++)
+        {
+            int best = -1; float bd = float.MaxValue;
+            for (int dr = -rad; dr <= rad; dr++)
+                for (int dc = -rad; dc <= rad; dc++)
+                {
+                    if (Math.Abs(dr) != rad && Math.Abs(dc) != rad) continue;
+                    int cc = c + dc, rr = r + dr;
+                    if (NavCellBlocked(cc, rr)) continue;
+                    float d = dc * dc + dr * dr;
+                    if (d >= bd) continue;
+                    if (SlopeBetween(x, z, _navOx + (cc + 0.5f) * _navCell, _navOz + (rr + 0.5f) * _navCell)) continue;
+                    bd = d; best = rr * _navCols + cc;
+                }
+            if (best >= 0) return best;
+        }
+        return NavNearestFree(c, r, maxR);
     }
 
     // Ближайшая проходимая ячейка кольцами (до maxR ячеек); -1 — не нашлась
@@ -10100,8 +10147,8 @@ public partial class ArmyCore : RefCounted
         int gc = (int)Math.Floor((x1 - _navOx) / _navCell), gr = (int)Math.Floor((z1 - _navOz) / _navCell);
         sc = Math.Clamp(sc, 0, _navCols - 1); sr = Math.Clamp(sr, 0, _navRows - 1);
         gc = Math.Clamp(gc, 0, _navCols - 1); gr = Math.Clamp(gr, 0, _navRows - 1);
-        int start = NavNearestFree(sc, sr, 8);
-        int goal = NavNearestFree(gc, gr, 8);
+        int start = NavNearestFreeEnd(x0, z0, sc, sr, 8);
+        int goal = NavNearestFreeEnd(x1, z1, gc, gr, 8);
         if (start < 0 || goal < 0) { NavLastFound = false; return System.Array.Empty<float>(); }
         if (start == goal) return System.Array.Empty<float>();
         // Разные компоненты — пути нет, и заливать сетку незачем

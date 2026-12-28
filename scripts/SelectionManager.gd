@@ -1814,10 +1814,16 @@ func _process_timed(_delta: float) -> void:
 	if not _fb_wait.is_empty():
 		_fb_flush()
 	if not _order_q.is_empty():
+		var _sd0: int = Time.get_ticks_usec() if _OptSys.sys_meter else 0
 		_ob_drain()
+		if _OptSys.sys_meter:
+			_OptSys.sys_add("sel:раздача", Time.get_ticks_usec() - _sd0)
+			_sd0 = Time.get_ticks_usec()
 		# Очередь клика дописала разметку отрядов — контуры маркера [A] за ней
 		if _am_flash_sids.size() > 0:
 			_am_flash_refresh()
+			if _OptSys.sys_meter:
+				_OptSys.sys_add("sel:маркер [A]", Time.get_ticks_usec() - _sd0)
 	elif _am_flash_sids.size() > 0:
 		_am_flash_refresh()
 		_am_flash_sids = []
@@ -6181,6 +6187,10 @@ func _ob_drain() -> void:
 			if is_instance_valid(x):
 				fm.append(x)
 		_flash_destination(fm, fw[1], fw[2])
+
+## Идёт ли раздача приказа (очередь не пуста) — HUD на это время не пересчитывает панель
+func orders_pending() -> bool:
+	return not _order_q.is_empty()
 
 ## Ждёт ли приказ отряда в очереди раздачи
 func order_pending(sid: int) -> bool:

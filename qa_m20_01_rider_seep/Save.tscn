@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://qa_m20_01_rider_seep/Save.gd" id="1"]
+
+[node name="Save" type="Node"]
+script = ExtResource("1")

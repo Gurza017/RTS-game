@@ -1736,16 +1736,30 @@ func _needs_tick() -> bool:
 	return false
 
 func _process(delta: float) -> void:
-	_drain_pending_spawns(delta)
-	_tick_repair(delta)
+	# Под-часы bld_base (21.12.2026): рывки 23-67 мс у крепости — кто именно
+	if _OptSpawn.sys_meter:
+		var _b0: int = Time.get_ticks_usec()
+		_drain_pending_spawns(delta)
+		var _b1: int = Time.get_ticks_usec()
+		_tick_repair(delta)
+		_OptSpawn.sys_add("bld:рождение бойцов", _b1 - _b0)
+		_OptSpawn.sys_add("bld:ремонт", Time.get_ticks_usec() - _b1)
+	else:
+		_drain_pending_spawns(delta)
+		_tick_repair(delta)
 	if production_queue.is_empty():
 		# СТАТИЧНОЕ ЗДАНИЕ НЕ ТИКАЕТ. Десятки построек, каждая из которых
 		# каждый кадр проверяет пустую очередь, — бесплатный, но лишний
 		# обход дерева. Просыпаемся в queue_unit() и в add_builder() (ремонт)
 		if _pending_spawns.is_empty() and not _needs_tick() and _repairers.is_empty():
 			set_process(false)
-	if not production_queue.is_empty() and _bq_head_tick():
-		return
+	if not production_queue.is_empty():
+		var _b2: int = Time.get_ticks_usec() if _OptSpawn.sys_meter else 0
+		var _bq_done: bool = _bq_head_tick()
+		if _OptSpawn.sys_meter:
+			_OptSpawn.sys_add("bld:улучшение в очереди", Time.get_ticks_usec() - _b2)
+		if _bq_done:
+			return
 	if not production_queue.is_empty():
 		_production_timer += delta
 		var current = production_queue[0]
@@ -1813,9 +1827,12 @@ func _process(delta: float) -> void:
 			var r_spot: Vector3 = r_pos
 			if r_has:
 				var want_r: float = sqrt(float(maxi(sz, 1))) * 0.5 * GameManager.SQUAD_SPOT_SPACING + 0.4
+				# Одна опись мест на поиск и на все клетки блока (spot_memo)
+				GameManager.spot_memo_begin()
 				r_spot = GameManager.free_squad_spot(sid, r_pos, {}, want_r)
 				if _OptSpawn.rally_block:
 					r_spot = _rally_block_spot(sid, r_pos, want_r, r_spot)
+				GameManager.spot_memo_end()
 			for i in range(sz):
 				_pending_spawns.append({
 					"name": unit_name, "idx": i, "cols": cols, "spacing": sp,

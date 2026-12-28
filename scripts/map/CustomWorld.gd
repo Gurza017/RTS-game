@@ -278,6 +278,13 @@ static func build_terrain(main) -> void:
 	mat.set_shader_parameter("wall_rect", _rect(main.TILE_ELEV_WALL, int(main.ELEV_COLS), int(main.ELEV_ROWS), px))
 	mat.set_shader_parameter("grass_tint", main.GRASS_TINT)
 	mat.set_shader_parameter("sand_tint", main.SAND_TINT)
+	# Настроение карты (ТЗ 22.12.2026): "gloom" — тусклая сырая земля Main 3
+	if String(_CMap.data.get("mood", "")) == "gloom":
+		mat.set_shader_parameter("grass_tint", Color(0.40, 0.50, 0.42))
+		mat.set_shader_parameter("dark_tint", Color(0.27, 0.36, 0.33))
+		mat.set_shader_parameter("scorch_tint", Color(0.52, 0.36, 0.32))
+		mat.set_shader_parameter("sand_tint", Color(0.66, 0.62, 0.56))
+		mat.set_shader_parameter("rock_tint", Color(0.72, 0.70, 0.70))
 	var mi := MeshInstance3D.new()
 	mi.name = "Playfield"
 	mi.mesh = mesh
@@ -521,6 +528,11 @@ static func build_world(main) -> void:
 				elif k == 18:
 					h = float(main.DECO_CROW_H)
 				GameManager.veg.plant(dtex, Vector3(x, _veg_y(main, x, z), z), h * clampf(float(d.get("s", 1.0)), 0.4, 2.5), world)
+	var props: Array = _CMap.objects_of(_CMap.data, "prop")
+	if _Opt.fort_props and not props.is_empty():
+		var fp = load("res://scripts/fort/FortProps.gd").new()
+		world.add_child(fp)
+		fp.build(main, props)
 	print("[КАРТА] деревьев %d, клеток воды %d" % [planted, deep.count(1)])
 
 ## Основание декора: по рельефу, если автор поднимал землю; иначе y = 0, как
@@ -588,6 +600,18 @@ static func spawn_objects(main) -> void:
 				main._spawn_mine_guard(m, _Spawn.TERRITORY_MINE_GUARD)
 		elif bool(o.get("guard", false)) and horde:
 			main.territory_guard_squads += int(main._spawn_mine_guard(m, _Spawn.TERRITORY_MINE_GUARD))
+	# ── ЦИТАДЕЛИ (ТЗ 22.12.2026) ─────────────────────────────────────────────
+	if _Opt.citadel_on:
+		for oc in _CMap.objects_of(_CMap.data, "citadel"):
+			var cpos := Vector3(float(oc["x"]), 0.0, float(oc["z"]))
+			cpos.y = main.get_terrain_height(cpos.x, cpos.z)
+			var ct = load("res://scripts/fort/Citadel.gd").new()
+			ct.faction = Constants.FACTION_NEUTRAL
+			world.add_child(ct)
+			ct.global_position = cpos
+			mines.append(ct)
+			if bool(oc.get("guard", true)) and horde:
+				_citadel_guard(main, ct)
 	# ── логова троллей ───────────────────────────────────────────────────────
 	if _Opt.goblin_village:
 		var lair_script = load("res://scripts/goblin/TrollLair.gd")
@@ -644,6 +668,27 @@ static func spawn_objects(main) -> void:
 				main.grant_squad_veterancy(gs, vet, 0, [])
 		else:
 			main._spawn_start_squads(f2, [{"unit": uid, "count": cnt, "vet": vet, "picks": 0}], at, [])
+
+## Охрана цитадели — на её же ярусе, перед фасадом и с боков: общее кольцо
+## рудника (Main._spawn_mine_guard) легло бы под гору
+static func _citadel_guard(main, ct) -> void:
+	var c: Vector3 = ct.global_position
+	var made := 0
+	for i in range(_Spawn.CITADEL_GUARD.size()):
+		var row: Dictionary = _Spawn.CITADEL_GUARD[i]
+		var off: Vector2 = row["at"]
+		var at: Vector3 = _land(main, c.x + off.x, c.z + off.y)
+		var sid: int = main.spawn_goblin_squad(String(row["unit"]), int(row["count"]), at, false, 0, false)
+		if sid <= 0:
+			continue
+		made += 1
+		if int(row.get("vet", 0)) > 0:
+			main.grant_squad_veterancy(sid, int(row["vet"]), 0, [])
+		if main.goblin_ai != null:
+			main.goblin_ai.register_mine_guard(sid, ct, at)
+	if made > 0:
+		ct.set_owner_faction(Constants.FACTION_GOBLIN)
+	print("[КРЕПОСТЬ] цитадель: охраны отрядов %d" % made)
 
 static func start_flood(main) -> void:
 	var has_zone := false

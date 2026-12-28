@@ -679,6 +679,31 @@ func _ensure_sprite() -> void:
 	_build_ring()
 	_place_nodes()
 
+## ── ОДИН АРБАЛЕТ 3-Й СТУПЕНИ (ТЗ 22.12.2026, ручка tower_l3_crossbow) ───────
+## Рисунок набора Stronhold, 16 направлений × (разряжен, заряжен), кадр 128 px,
+## ось поворота там же, где у рисунка кодом (PIVOT). Урон и темп — прежние
+const CROSSBOW_SHEET := "res://assets/environment/stronghold/crossbow_dirs.png"
+static var _xb_cache: Array = []
+## Рисунок набора занимает в кадре меньше, чем нарисованный кодом, — квад крупнее
+const CROSSBOW_K := 1.7
+
+func crossbow() -> bool:
+	return _OptBW.tower_l3_crossbow and not twin() and host != null \
+		and int(host.get("fort_level")) >= TWIN_LEVEL and ResourceLoader.exists(CROSSBOW_SHEET)
+
+static func _crossbow_tex(loaded: bool, k: int) -> Texture2D:
+	if _xb_cache.is_empty():
+		var img: Image = (load(CROSSBOW_SHEET) as Texture2D).get_image()
+		if img.is_compressed():
+			img.decompress()
+		var n: int = img.get_height() / 2
+		for li in range(2):
+			var row: Array = []
+			for i in range(DIRS):
+				row.append(ImageTexture.create_from_image(img.get_region(Rect2i(i * n, li * n, n, n))))
+			_xb_cache.append(row)
+	return (_xb_cache[1 if loaded else 0] as Array)[k]
+
 func twin() -> bool:
 	return _OptBW.tower_twin_ballista and host != null and int(host.get("fort_level")) >= TWIN_LEVEL
 
@@ -719,13 +744,17 @@ func _place_nodes() -> void:
 	var feet: Vector3 = roof.slot_local(0) if roof != null else Vector3(0.0, 4.0, 0.1)
 	# Новый рисунок: баллиста — в середине настила своей ступени
 	var on_deck: bool = roof != null and roof.has_method("has_deck") and roof.has_deck()
-	var pad: float = SPRITE_M * FOOT_PAD
+	var sm: float = SPRITE_M * (CROSSBOW_K if crossbow() else 1.0)
+	var qm := _sprite.mesh as QuadMesh
+	if qm != null and not is_equal_approx(qm.size.x, sm):
+		qm.size = Vector2(sm, sm)
+	var pad: float = sm * FOOT_PAD
 	if on_deck:
 		feet = roof.deck_mid_local()
 		# В середину настила встаёт ОСЬ ПОВОРОТА ложа (PIVOT кадра), а не низ
 		# опоры; квад баллисты шейдером не растянут (v_stretch = 1)
-		pad = SPRITE_M * (1.0 - PIVOT.y / 48.0)
-	_sprite.position = Vector3(feet.x, feet.y - pad + SPRITE_M * 0.5, feet.z + 0.02)
+		pad = sm * (1.0 - PIVOT.y / 48.0)
+	_sprite.position = Vector3(feet.x, feet.y - pad + sm * 0.5, feet.z + 0.02)
 	if _sprite2 != null and is_instance_valid(_sprite2):
 		var dx: float = SPRITE_M * TWIN_SPREAD
 		if on_deck:
@@ -789,10 +818,11 @@ func _update_frame() -> void:
 	var ind: bool = indep()
 	# У пары разряжена та, что стреляла последней; вторая стоит заряженной
 	var loaded1: bool = loaded or (ind and _last_gun != 0)
-	var key: int = k + (DIRS if loaded1 else 0)
+	var xb: bool = crossbow()
+	var key: int = k + (DIRS if loaded1 else 0) + (DIRS * 2 if xb else 0)
 	if key != _frame_key:
 		_frame_key = key
-		_mat.set_shader_parameter("albedo_tex", _frame_tex(loaded1, k))
+		_mat.set_shader_parameter("albedo_tex", _crossbow_tex(loaded1, k) if xb else _frame_tex(loaded1, k))
 	if _mat2 != null:
 		var sa2: float = _screen_angle(_aim2 if ind else _aim_angle)
 		var k2: int = int(round(fposmod(sa2, TAU) / TAU * float(DIRS))) % DIRS
@@ -911,6 +941,8 @@ const C_LINE := Color(0.11, 0.07, 0.05)
 ## art_prewarm): в миг первого выстрела это был кадр 104-112 мс (партии 22.11)
 static func prewarm() -> void:
 	_frame_tex(true, 0)
+	if _OptBW.tower_l3_crossbow and ResourceLoader.exists(CROSSBOW_SHEET):
+		_crossbow_tex(true, 0)
 	_bolt_texture()
 
 static func _frame_tex(loaded: bool, k: int) -> ImageTexture:

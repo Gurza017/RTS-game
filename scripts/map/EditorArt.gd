@@ -10,6 +10,7 @@ extends RefCounted
 ## Всё кэшируется по ключу: картинка режется один раз за сессию редактора.
 
 const _BB := preload("res://scripts/BillboardUtil.gd")
+const _FortA := preload("res://scripts/fort/FortArt.gd")
 
 const TREE := "res://assets/environment/resources/Tree%d.png"
 const BUSH := "res://assets/environment/terrain/Bushe%d.png"
@@ -108,6 +109,10 @@ static func object_tex(o: Dictionary) -> Texture2D:
 			return frame(BUSH % clampi(int(o.get("k", 1)), 1, 4))
 		"deco":
 			return frame(DECO % clampi(int(o.get("k", 1)), 1, 18))
+		"prop":
+			return _FortA.tex(String(o.get("id", "")))
+		"citadel":
+			return frame(_FortA.DIR + "citadel.png")
 		"mine":
 			return frame(MINE_GOB if int(o.get("own", -1)) >= 0 else MINE)
 		"bld":
@@ -339,6 +344,12 @@ static func brush_icon(b: Dictionary) -> Texture2D:
 						_fit(img, frame(GOLD % 2), 6)
 					else:
 						_fit(img, frame(ROCK % 1), 8)
+				"prop":
+					img = _card(Color(0.26, 0.30, 0.28))
+					_fit(img, _FortA.tex(String((b.get("pids", ["stones"]) as Array)[0])), 5)
+				"citadel":
+					img = _card(Color(0.26, 0.30, 0.28))
+					_fit(img, _FortA.tex("citadel"), 3)
 				"mine":
 					_fit(img, frame(MINE), 4)
 				"start":

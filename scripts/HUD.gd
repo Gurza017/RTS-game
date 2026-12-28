@@ -3701,6 +3701,12 @@ func _refresh_panel() -> void:
 			portrait.color = Color(0.26, 0.24, 0.18)
 			info_label.text = _house_info_text(u as Building)
 
+		elif u is Mine and String((u as Mine).building_id) == "citadel":
+			# ЦИТАДЕЛЬ (ТЗ 22.12.2026): чья и сколько печатей; рабочих внутри нет
+			portrait.color = Color(0.24, 0.24, 0.28)
+			info_label.text = String((u as Mine).display_name)
+			_detail_gain = true
+
 		elif u is Mine and u.faction == Constants.FACTION_PLAYER:
 			# РУДНИК (ТЗ 12.10.2026): доход и мини-панель рабочих «5/5» —
 			# клик по иконке выводит рабочих (то же, что ПКМ пустым выделением)
@@ -8370,7 +8376,7 @@ func _player_worker_crew(units: Array) -> Array:
 ## Порядок кнопок меню постройки (ТЗ 25.11.2026): крепость, склад, дом, рынок,
 ## вышка, барак, стрелковая, конюшня, баллисты (осадная), кузница, овцеферма
 const BUILD_MENU_ORDER := ["castle", "storehouse", "house", "market", "tower", "barracks",
-	"archery", "stable", "siege_workshop", "smithy", "sheep_pen"]
+	"archery", "stable", "siege_workshop", "smithy", "sheep_pen", "stakes", "hedgehog"]
 
 # crew — вся артель, которую надо отправить на фундамент (пусто = один worker)
 func _build_worker_menu(worker: Worker, crew: Array = [], size: float = 0.0,
@@ -12837,6 +12843,9 @@ func _process(_delta: float) -> void:
 	_process_timed(_delta)
 	_OptSys.sys_add("hud", Time.get_ticks_usec() - _sys_t0)
 
+## Кадров, в которых панель ждала конца раздачи приказа (стенд)
+static var hud_defer_skips: int = 0
+
 func _process_timed(_delta: float) -> void:
 	_tab_btn_tick()
 	# ── ЖИВЫЕ ЦИФРЫ — НЕ ЧАЩЕ COUNTS_MIN_MS (аудит 6000, ТЗ 09.11.2026) ────
@@ -12844,13 +12853,22 @@ func _process_timed(_delta: float) -> void:
 	# (2300 бойцов, ~25 гибелей/с) пересчёт шёл КАЖДЫЙ кадр: обход выделения
 	# дважды, squad_members у каждого из 70 отрядов — hud 1.1 мс/кадр в бою.
 	# Цифры на панели достаточно освежать четыре раза в секунду
-	if _counts_dirty and Time.get_ticks_msec() - _counts_ms >= COUNTS_MIN_MS:
+	# ── ПОКА ИДЁТ РАЗДАЧА ПРИКАЗА — ПАНЕЛЬ ЖДЁТ (21.12.2026, hud_defer_while_orders) ──
+	# Признак «грязно» остаётся взведён: цифры и кнопки режима освежаются одним
+	# разом в первом кадре после опустевшей очереди
+	var ord_busy: bool = false
+	if _OptSys.hud_defer_while_orders and GameManager.main != null and is_instance_valid(GameManager.main):
+		var smq = GameManager.main.selection_manager
+		ord_busy = smq != null and is_instance_valid(smq) and smq.orders_pending()
+	if ord_busy:
+		hud_defer_skips += 1
+	if not ord_busy and _counts_dirty and Time.get_ticks_msec() - _counts_ms >= COUNTS_MIN_MS:
 		_counts_ms = Time.get_ticks_msec()
 		_refresh_live_counts()
 	_check_portrait_hover()
 	_stat_aura_tick()
 	_tick_build_caps()
-	if _OptSys.am_button_live:
+	if _OptSys.am_button_live and not ord_busy:
 		_tick_squad_cmd_live()
 	if _side_mode != "":
 		_tick_side_door()
@@ -14914,6 +14932,8 @@ const BUILDING_INFO := {
 	"house":     ["Хозяйство", "Еда, места рабочим и армии"],
 	"sheep_pen": ["Хозяйство", "Овцы для мяса, фермеры разделывают туши"],
 	"market":    ["Торговля", "Обмен дерева, камня, золота и еды по курсу"],
+	"stakes": ["Укрепление", "Колья: свои проходят, чужих ранят; коннице сбивают разгон"],
+	"hedgehog": ["Укрепление", "Ежи: сильно замедляют чужих, коннице сбивают разгон"],
 	"storehouse": ["Хозяйство", "Точка сдачи ресурсов: рабочие несут груз к ближайшему складу"],
 }
 
@@ -14948,7 +14968,10 @@ func _building_card(build_id: String) -> Dictionary:
 	if build_id in _UCfg.PROGRESSIVE_BUILDINGS:
 		special = "каждое следующее дороже (построено %d, сейчас ×%.0f)" % [have_now, mult_now]
 	elif build_id == "tower":
-		special = "с %d-й башни цена ×%.0f за каждую%s" % [_UCfg.TOWER_FREE_COUNT + 1,
+		if _OptSys.tower_soft_price:
+			special = "каждая следующая немного дороже, большая сеть башен — заметно%s" % (
+				(" (сейчас ×%.2f)" % mult_now) if mult_now > 1.0 else "")
+		else: special = "с %d-й башни цена ×%.0f за каждую%s" % [_UCfg.TOWER_FREE_COUNT + 1,
 			_UCfg.TOWER_COST_GROWTH,
 			(" (сейчас ×%.0f)" % mult_now) if mult_now > 1.0 else ""]
 	elif _UCfg.is_house(build_id):

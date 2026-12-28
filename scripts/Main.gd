@@ -522,6 +522,16 @@ func _ready() -> void:
 						_cm = _CMap.load_file(String(a0).substr(4))
 		elif meta.get("custom_map") is Dictionary:
 			_cm = meta.get("custom_map")
+	# ── КАРТА-СНИМОК ГЕНЕРАТОРА (ТЗ 22.12.2026, map_gen_seed) ─────────────────
+	# Main хранит и клетки (редактор, превью, основа Main 2), и зерно: партия на
+	# ней строится прежним генератором — та же карта бит в бит, с прежними
+	# рекой, рудниками и поведением ИИ. Правка в редакторе зерно снимает
+	var _gen_seed: int = int(_cm.get("gen_seed", 0)) if _Opt.map_gen_seed and pending.is_empty() else 0
+	if _gen_seed != 0:
+		world_seed = _gen_seed
+		_k_map = float(_cm.get("gen_scale", 1.0))
+		print("[КАРТА] «%s»: генератор, зерно %d, масштаб %.2f" % [String(_cm.get("name", "")), _gen_seed, _k_map])
+		_cm = {}
 	if _CMap.activate(_cm):
 		set_map_half(float(_CMap.data["half_x"]), float(_CMap.data["half_z"]))
 		_cmap_anchors()
@@ -759,6 +769,10 @@ func start_game() -> void:
 	GameManager.pig_boss_fallen_at = -1.0
 	GameManager.build_unlock = {}
 	GameManager.reset_squads()
+	GameManager.fort_seals = {}
+	var _fsv: Variant = (GameManager.pending_load.get("meta", {}) as Dictionary).get("fort_seals") if not GameManager.pending_load.is_empty() else null
+	if _fsv is Dictionary:
+		GameManager.fort_seals = (_fsv as Dictionary).duplicate()
 	_victory_timer       = 0.0
 	_castle_placed       = false
 	# ЛИМИТ НАСЕЛЕНИЯ — ПРАВИЛО ПАРТИИ (см. GameManager.pop_limit_enabled):

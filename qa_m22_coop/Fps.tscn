@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://qa_m22_coop/Fps.gd" id="1"]
+
+[node name="Fps" type="Node"]
+script = ExtResource("1")

@@ -15,7 +15,7 @@ const _SpawnC := preload("res://scripts/spawn_config.gd")
 func _configure() -> void:
 	super._configure()
 	building_id  = "goblin_chief_hut"
-	max_health   = _SpawnC.CHIEF_HUT_HP
+	max_health   = _SpawnC.CHIEF_HUT_HP * (_SpawnC.COOP_CHIEF_HP_MULT if _SpawnC.coop() else 1.0)
 	build_size   = build_size * _SpawnC.CHIEF_HUT_SIZE_MULT
 	display_name = "Главная хата орды"
 	spawn_offset = Vector3(0.0, 0.0, HUT_GATE * _SpawnC.CHIEF_HUT_SIZE_MULT)

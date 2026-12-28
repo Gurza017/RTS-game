@@ -26,6 +26,7 @@ const _CMap := preload("res://scripts/map/CustomMap.gd")
 const _Opt := preload("res://scripts/perf_config.gd")
 const _Art := preload("res://scripts/map/EditorArt.gd")
 const _Gen := preload("res://scripts/map/MapQuickGen.gd")
+const _Fort := preload("res://scripts/fort/FortArt.gd")
 const _SprShader := preload("res://shaders/editor_sprite.gdshader")
 const TILESET := "res://assets/environment/terrain/Tileset/"
 
@@ -44,7 +45,7 @@ const OWNERS := [["Игрок (слот 1)", 0], ["Красный (слот 2)",
 const OWNER_COL := {0: Color(0.35, 0.6, 1.0), 1: Color(1.0, 0.35, 0.3), 2: Color(1.0, 0.85, 0.3),
 	3: Color(0.8, 0.5, 1.0), 9: Color(0.45, 0.9, 0.4)}
 
-const CATS := ["Земля", "Вода", "Рельеф", "Поймы", "Лес", "Декор", "Ресурсы", "Стороны", "Постройки", "Отряды", "Орда", "Ластик"]
+const CATS := ["Земля", "Вода", "Рельеф", "Поймы", "Лес", "Декор", "Ресурсы", "Стороны", "Постройки", "Отряды", "Орда", "Ластик", "Старая крепость"]
 
 ## Кисти: id, категория, подпись, op и её поля; p — какие параметры показывать
 const BRUSHES := [
@@ -111,6 +112,41 @@ const BRUSHES := [
 	{"id": "h_entry", "cat": 10, "name": "Точка входа волн", "op": "obj", "t": "entry"},
 	{"id": "h_lair", "cat": 10, "name": "Логово троллей", "op": "obj", "t": "lair"},
 	{"id": "x_erase", "cat": 11, "name": "Стереть объекты", "op": "erase"},
+	# ── старая крепость (ТЗ 22.12.2026, scripts/fort/FortArt.gd); pids — варианты кисти ──
+	{"id": "f_citadel", "cat": 12, "name": "Цитадель (точка захвата)", "op": "obj", "t": "citadel", "p": ["mine"]},
+	{"id": "f_wall", "cat": 12, "name": "Стена", "op": "obj", "t": "prop", "pids": ["wall_clean"], "p": ["scale"]},
+	{"id": "f_wallm", "cat": 12, "name": "Стена во мху", "op": "obj", "t": "prop", "pids": ["wall_moss", "wall_low"], "p": ["scale"]},
+	{"id": "f_wallv", "cat": 12, "name": "Стена в плюще", "op": "obj", "t": "prop", "pids": ["wall_vines"], "p": ["scale"]},
+	{"id": "f_bast", "cat": 12, "name": "Стена с бастионами", "op": "obj", "t": "prop", "pids": ["wall_bastion"], "p": ["scale"]},
+	{"id": "f_keep", "cat": 12, "name": "Стена с башнями", "op": "obj", "t": "prop", "pids": ["keep_wall"], "p": ["scale"]},
+	{"id": "f_arc", "cat": 12, "name": "Аркада", "op": "obj", "t": "prop", "pids": ["arcade_ruin"], "p": ["scale"]},
+	{"id": "f_ruin", "cat": 12, "name": "Руины (разные)", "op": "obj", "t": "prop", "pids": ["ruin_window", "ruin_breach", "ruin_edge", "ruin_vines", "broken_a", "broken_c", "broken_f", "broken_h"], "p": ["scale"]},
+	{"id": "f_frag", "cat": 12, "name": "Обломки стены", "op": "obj", "t": "prop", "pids": ["ruin_left", "ruin_right", "broken_b", "broken_d", "broken_e", "broken_g", "rubble_d"], "p": ["scale"]},
+	{"id": "f_gap", "cat": 12, "name": "Пролом (проходим)", "op": "obj", "t": "prop", "pids": ["ruin_gap", "ruin_split"], "p": ["scale"]},
+	{"id": "f_tower", "cat": 12, "name": "Круглая башня", "op": "obj", "t": "prop", "pids": ["tower_round"], "p": ["scale"]},
+	{"id": "f_watch", "cat": 12, "name": "Дозорная вышка", "op": "obj", "t": "prop", "pids": ["watchtower"], "p": ["scale"]},
+	{"id": "f_gate", "cat": 12, "name": "Старые ворота (проходимы)", "op": "obj", "t": "prop", "pids": ["gate_old"], "p": ["scale"]},
+	{"id": "f_gatec", "cat": 12, "name": "Ворота закрытые", "op": "obj", "t": "prop", "pids": ["gate_closed"], "p": ["scale"]},
+	{"id": "f_stairs", "cat": 12, "name": "Ступени вверх", "op": "obj", "t": "prop", "pids": ["stairs"], "p": ["scale"]},
+	{"id": "f_stairsr", "cat": 12, "name": "Ступени: подъём вправо", "op": "obj", "t": "prop", "pids": ["stairs"], "p": ["scale"], "r": 1},
+	{"id": "f_stairsl", "cat": 12, "name": "Ступени: подъём влево", "op": "obj", "t": "prop", "pids": ["stairs"], "p": ["scale"], "r": 3},
+	{"id": "f_pave", "cat": 12, "name": "Плиты двора", "op": "obj", "t": "prop", "pids": ["paving"], "p": ["scale"]},
+	{"id": "f_pit", "cat": 12, "name": "Яма с кольями (вид)", "op": "obj", "t": "prop", "pids": ["spike_pit"], "p": ["scale"]},
+	{"id": "f_rock", "cat": 12, "name": "Валуны", "op": "obj", "t": "prop", "pids": ["rock_a", "rock_b", "rock_c", "rock_d"], "p": ["scale"]},
+	{"id": "f_crag", "cat": 12, "name": "Утёс", "op": "obj", "t": "prop", "pids": ["rock_big"], "p": ["scale"]},
+	{"id": "f_rubble", "cat": 12, "name": "Завалы, камни", "op": "obj", "t": "prop", "pids": ["rubble_a", "rubble_b", "rubble_c", "stones"], "p": ["scale"]},
+	{"id": "f_stakes", "cat": 12, "name": "Колья", "op": "obj", "t": "prop", "pids": ["stakes_a", "stakes_b", "stakes_c"], "p": ["scale"]},
+	{"id": "f_hedge", "cat": 12, "name": "Ежи", "op": "obj", "t": "prop", "pids": ["hedgehog_a", "hedgehog_b", "hedgehog_c"], "p": ["scale"]},
+	{"id": "f_fence", "cat": 12, "name": "Рогатка, щит", "op": "obj", "t": "prop", "pids": ["spike_fence", "mantlet"], "p": ["scale"]},
+	{"id": "f_pal", "cat": 12, "name": "Частокол", "op": "obj", "t": "prop", "pids": ["palisade"], "p": ["scale"]},
+	{"id": "f_palb", "cat": 12, "name": "Частокол сломан", "op": "obj", "t": "prop", "pids": ["palisade_broken"], "p": ["scale"]},
+	{"id": "f_flag", "cat": 12, "name": "Флаги", "op": "obj", "t": "prop", "pids": ["flag_yellow", "flag_green", "flag_torn"], "p": ["scale"]},
+	{"id": "f_ban", "cat": 12, "name": "Штандарт", "op": "obj", "t": "prop", "pids": ["banner_duo"], "p": ["scale"]},
+	{"id": "f_fire", "cat": 12, "name": "Факелы, жаровни", "op": "obj", "t": "prop", "pids": ["torch", "fire_a", "fire_b", "fire_stone"], "p": ["scale"]},
+	{"id": "f_camp", "cat": 12, "name": "Костёр", "op": "obj", "t": "prop", "pids": ["campfire"], "p": ["scale"]},
+	{"id": "f_bar", "cat": 12, "name": "Бочки, ящики", "op": "obj", "t": "prop", "pids": ["barrels", "crate", "fire_barrel"], "p": ["scale"]},
+	{"id": "f_garg", "cat": 12, "name": "Горгульи", "op": "obj", "t": "prop", "pids": ["gargoyle_a", "gargoyle_b", "gargoyle_c"], "p": ["scale"]},
+	{"id": "f_dead", "cat": 12, "name": "Мёртвое дерево", "op": "obj", "t": "prop", "pids": ["dead_tree"], "p": ["scale"]},
 ]
 
 # ── состояние ────────────────────────────────────────────────────────────────
@@ -324,6 +360,10 @@ func new_map(idx: int) -> void:
 	_set_map(nm, "Новая карта")
 
 func _set_map(nm: Dictionary, nm_name: String) -> void:
+	# Карта-снимок генератора (Main): открытая в редакторе живёт клетками, иначе
+	# правки в партию не попали бы — её собрал бы генератор из зерна
+	nm.erase("gen_seed")
+	nm.erase("gen_scale")
 	m = nm
 	_CMap.zones_of(m)
 	map_name = nm_name
@@ -475,7 +515,20 @@ func _paint_cells(pos: Vector3, op: String) -> void:
 	var cols: int = int(m["cols"])
 	var rows: int = int(m["rows"])
 	var src: PackedByteArray = elev.duplicate() if op == "elev_smooth" else PackedByteArray()
+	paint_skipped = 0
+	var guard: Dictionary = _solid_cells() if _Opt.editor_rules and (op == "block" or op == "water") and int(brush["v"]) != 0 else {}
 	for i in cells:
+		if _Opt.editor_rules:
+			# Река не течёт по вершине; вода и скала не ложатся под постройку, старт, жилу
+			if op == "water" and int(brush["v"]) != 0 and (not _CMap.water_cell_ok(m, i) or guard.has(i)):
+				paint_skipped += 1
+				continue
+			if op == "block" and guard.has(i):
+				paint_skipped += 1
+				continue
+			if op == "elev_add" and int(brush["v"]) > 0 and water[i] != 0 and float(int(elev[i]) + 1 - 128) * _CMap.ELEV_Q > _CMap.WATER_ELEV_MAX:
+				paint_skipped += 1
+				continue
 		match op:
 			"ground":
 				ground[i] = int(brush["v"])
@@ -517,6 +570,46 @@ func _paint_cells(pos: Vector3, op: String) -> void:
 	for i2 in cells:
 		_px(i2)
 	_img_dirty = true
+	# Краска и пойма рельеф не меняют — спрайты пересобирать незачем
+	_relief_dirty = _relief_dirty or not (op in ["ground", "zone", "water"])
+	if _Opt.editor_rules and op in ["water", "block"] and int(brush["v"]) != 0:
+		_drop_nature_in(cells)
+	if paint_skipped > 0 and _toast_lbl != null:
+		_toast("Пропущено клеток: %d — %s" % [paint_skipped, "вода не ложится на вершину и под постройки" if op == "water" else ("скала не ложится под постройки" if op == "block" else "русло выше не поднять")])
+
+## Клетки под постройками, стартами, лагерями, жилами и рудниками
+func _solid_cells() -> Dictionary:
+	var out: Dictionary = {}
+	for o in m["objects"]:
+		if not _CMap.SOLID.has(String(o["t"])):
+			continue
+		var r: float = minf(_CMap.foot_rect(o).size.x * 0.5, 7.0)
+		var x: float = -r
+		while x <= r:
+			var z: float = -r
+			while z <= r:
+				var ci: int = _cell(float(o["x"]) + x, float(o["z"]) + z)
+				if ci >= 0:
+					out[ci] = true
+				z += _CMap.CELL * 0.5
+			x += _CMap.CELL * 0.5
+	return out
+
+## Лес и кусты в клетках, ставших водой или скалой, снимаются тем же мазком
+var _relief_dirty: bool = true
+func _drop_nature_in(cells: PackedInt32Array) -> void:
+	var hit: Dictionary = {}
+	for i in cells:
+		hit[i] = true
+	var objs: Array = m["objects"]
+	var out: Array = []
+	for o in objs:
+		if _CMap.NATURE.has(String(o["t"])) and hit.has(_cell(float(o["x"]), float(o["z"]))) and _CMap.rule_why(m, o) != "":
+			continue
+		out.append(o)
+	if out.size() != objs.size():
+		m["objects"] = out
+		_obj_dirty = true
 
 func _snap(pos: Vector3) -> Vector3:
 	if snap_on:
@@ -547,6 +640,14 @@ func _make_object(pos: Vector3) -> Dictionary:
 			o["s"] = p_scale
 		"ore":
 			o["res"] = String(brush["res"])
+		"prop":
+			var ids: Array = brush["pids"]
+			o["id"] = String(ids[_rng.randi() % ids.size()])
+			o["s"] = p_scale
+			if int(brush.get("r", 0)) != 0:
+				o["r"] = int(brush["r"])
+		"citadel":
+			o["guard"] = p_guard
 		"mine":
 			o["own"] = p_mine_own
 			o["guard"] = p_guard
@@ -576,6 +677,10 @@ func _deny(o: Dictionary, pool: Variant = null) -> String:
 	if _Opt.editor_no_cliff_objects and (t in ["tree", "bush", "deco", "ore", "mine"]) \
 			and _CMap.steep_at(m, float(o["x"]), float(o["z"])):
 		return "отвесная стена скалы"
+	if _Opt.editor_rules:
+		var rw: String = _CMap.rule_why(m, o)
+		if rw != "":
+			return rw
 	if _Opt.editor_footprint_check:
 		var fs: int = _CMap.foot_state(m, o, null, pool)
 		if fs == 1:
@@ -874,6 +979,12 @@ func validate() -> Dictionary:
 		warns.append("На карте нет ни золота, ни камня.")
 	if int(cnt.get("tree", 0)) == 0:
 		warns.append("На карте нет деревьев — дерево добывать негде.")
+	if _Opt.editor_rules:
+		var rr: Dictionary = _CMap.rule_report(m)
+		for k in rr["why"]:
+			warns.append("%s: %d шт. — кнопка «Починить» снимет природу, остальное передвиньте." % [k, int(rr["why"][k])])
+		if int(rr["peak"]) > 0:
+			warns.append("Вода на возвышенности (выше %.1f м): %d клеток — река на вершине." % [_CMap.WATER_ELEV_MAX, int(rr["peak"])])
 	return {"ok": errors.is_empty(), "errors": errors, "warnings": warns, "info": info}
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -1000,6 +1111,12 @@ func _parts_of(o: Dictionary) -> Array:
 				out.append([_Art.frame(_Art.ROCK % 1), -0.8, -0.3, 1.2, Color.WHITE])
 				out.append([_Art.frame(_Art.ROCK % 2), 0.9, 0.0, 0.95, Color.WHITE])
 				out.append([_Art.frame(_Art.ROCK % 3), -0.1, 0.9, 0.85, Color.WHITE])
+		"prop":
+			var fid: String = String(o.get("id", ""))
+			out.append([_Art.object_tex(o), 0.0, _Fort.size_of(fid, s).y * 0.5 if _Fort.is_flat(fid) else 0.0, _Fort.size_of(fid, s).y, Color.WHITE])
+		"citadel":
+			out.append([_Art.object_tex(o), 0.0, 0.0, -9.0, Color.WHITE])
+			out.append([_Art.flag(Color(0.9, 0.9, 0.9)), 5.4, 1.0, 3.0, Color.WHITE])
 		"mine":
 			out.append([_Art.object_tex(o), 0.0, 0.0, -6.0, Color.WHITE])
 			if bool(o.get("guard", false)):
@@ -1154,6 +1271,11 @@ func _ghost_object(at: Vector3) -> Dictionary:
 			o["s"] = p_scale
 		"ore":
 			o["res"] = String(brush.get("res", "gold"))
+		"prop":
+			o["id"] = String((brush.get("pids", ["stones"]) as Array)[0])
+			o["s"] = p_scale
+		"citadel":
+			o["guard"] = p_guard
 		"mine":
 			o["own"] = p_mine_own
 			o["guard"] = p_guard
@@ -1288,6 +1410,11 @@ func _build_gen_popup() -> void:
 # ═════════════════════════════════════════════════════════════════════════════
 # КАДР И ВВОД
 # ═════════════════════════════════════════════════════════════════════════════
+const OBJ_REBUILD_SEC := 0.2
+var _obj_wait: float = 0.0
+## Стендам: сколько раз пересобраны спрайты
+var rebuilds: int = 0
+
 func _process(delta: float) -> void:
 	var mv := Vector3.ZERO
 	var typing: bool = get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is SpinBox
@@ -1308,9 +1435,16 @@ func _process(delta: float) -> void:
 	if _img_dirty:
 		_img_dirty = false
 		_tex.update(_img)
-		_obj_dirty = true      # объекты стоят на рельефе — поднять/опустить с ним
-	if _obj_dirty:
+		if _relief_dirty or not _Opt.editor_lazy_rebuild:
+			_obj_dirty = true      # объекты стоят на рельефе — поднять/опустить с ним
+		_relief_dirty = false
+	# Пока кнопка зажата — не чаще OBJ_REBUILD_SEC: на 4500 объектах полная
+	# пересборка на каждый мазок и была рывком кисти
+	_obj_wait -= delta
+	if _obj_dirty and (not _Opt.editor_lazy_rebuild or not _lmb or _obj_wait <= 0.0):
 		_obj_dirty = false
+		_obj_wait = OBJ_REBUILD_SEC
+		rebuilds += 1
 		_rebuild_objects()
 		_ghost_dirty = true
 	if _ghost_dirty:
@@ -1527,6 +1661,8 @@ func _build_ui() -> void:
 	flow.add_child(_flood_chk)
 	_sep(flow)
 	flow.add_child(_btn("✔ Проверить", func(): _show_report(validate()), "Старты, дороги орды, поймы и шлюзы"))
+	if _Opt.editor_rules:
+		flow.add_child(_btn("🧹 Починить", func(): fix_rules(), "Снять деревья и мелочь в воде и на скалах, убрать воду с вершин (Ctrl+Z — вернуть)"))
 	var play := _btn("▶ Игра", func(): _run_test(false), "Партия на этой карте; выход в меню вернёт в редактор")
 	play.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6))
 	flow.add_child(play)
@@ -1736,6 +1872,8 @@ func _sync_hint() -> void:
 		match t:
 			"tree", "bush", "deco": txt = "Кисть шире 1 — россыпь по площади, 1 — по одному."
 			"ore": txt = "Россыпь для добычи рабочими."
+			"prop": txt = "Предмет крепости. Стены и башни непроходимы, проломы и колья — проходимы."
+			"citadel": txt = "Точка захвата: отряд держит её 10 с — над ней штандарт стороны. Нужна ровная площадка 12 м. Охрана — в строке «Рудник»."
 			"mine": txt = "Рудник: ничей, под охраной орды или самой орды."
 			"start": txt = "Где встанет база слота. Один на слот — новый заменит прежний."
 			"bld": txt = "Готовая постройка стороны «Чьё»."
@@ -1863,6 +2001,16 @@ func _on_open() -> void:
 		return
 	if not open_map(_open_opt.get_item_text(_open_opt.selected)):
 		_say("Файл карты не читается.")
+
+## Кнопка «Починить»: снять природу в воде и на скалах, убрать воду с вершин
+func fix_rules() -> int:
+	push_undo()
+	var n: int = _CMap.rule_fix(m)
+	if n > 0:
+		dirty = true
+		_refresh_all()
+	_toast("Починено: %d" % n if n > 0 else "Нарушений нет")
+	return n
 
 func _on_save() -> void:
 	var nm: String = _name_edit.text.strip_edges()

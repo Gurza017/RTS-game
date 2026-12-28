@@ -71,7 +71,7 @@ func _gold_tick(gai: Node, dt: float) -> void:
 	if spare <= 0.0:
 		return
 	var food: float = ResourceManager.get_amount(f, Constants.RESOURCE_FOOD)
-	var room: float = _SpawnGF.FOOD_BANK_MAX - food
+	var room: float = _SpawnGF.food_bank_max() - food
 	if room <= 1.0:
 		return
 	var add: float = minf(_GobCfg.GOLD_FOOD_MAX_PER_MIN / 60.0 * dt, room)

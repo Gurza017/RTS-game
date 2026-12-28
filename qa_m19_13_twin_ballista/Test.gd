@@ -26,6 +26,8 @@ func _hurt(us: Array) -> int:
 	return n
 
 func _cases() -> void:
+	# РАЗВОРОТ 22.12.2026: на 3-й ступени по умолчанию один арбалет; стенд судит механизм двух
+	_Opt.tower_twin_ballista = true
 	var on: bool = _Opt.twin_ballista_indep
 	print("twin_ballista_indep = ", on)
 	GameManager.truce_override = 0

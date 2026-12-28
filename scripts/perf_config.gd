@@ -347,6 +347,34 @@ static var horde_map_adapt: bool = true
 ## Встроенные карты игры (res://maps/*.ttsmap, таблица CustomMap.BUILTIN) в
 ## списках карт. Выкл — в списках только карты игрока из user://maps
 static var builtin_maps: bool = true
+## ── ТЗ 22.12.2026: карты Main / Main 2 / Main 3 и старая крепость ──
+## Main — карта по умолчанию в «Сражении» («случайная» остаётся в списке)
+static var main_map_default: bool = true
+## Карта с полем gen_seed (Main) в партии строится генератором из этого зерна — бой идёт на прежней карте бит в бит; выкл — из клеток файла
+static var map_gen_seed: bool = true
+## Предметы крепости (стены, руины, ступени, огни) на своих картах; стены непроходимы
+static var fort_props: bool = true
+## Цитадель — точка захвата крепости (scripts/fort/Citadel.gd)
+static var citadel_on: bool = true
+## Рабочий строит колья и ежи (scripts/fort/FieldWork.gd)
+static var field_works: bool = true
+## ── ТЗ 22.12.2026, второе письмо: дилемма выбора и кооп против орды ──
+## Цена башни растёт плавно (unit_stats_config.TOWER_SOFT_*), а не ×2 за каждую после десятой
+static var tower_soft_price: bool = true
+## Ступени складов и загона: первая дешевле, поздние заметно дороже (unit_stats_config.ECO_LEVEL_MULT)
+static var eco_steep: bool = true
+## Верхние ряды кузницы дороже (forge_config.ROW_COST_MULT_STEEP)
+static var forge_steep: bool = true
+## Кооп (игрок и красный в союзе): орда сильнее и чаще, бьёт обе базы разом (spawn_config.COOP_*)
+static var coop_horde: bool = true
+## Кооп: союзник-красный вровень с игроком, а не вдвое сильнее — потолок рабочих coop_ally_workers (без ручки 100), лимит отрядов рода × coop_ally_army_k, без надбавки за излишки склада
+static var coop_ally_even: bool = true
+static var coop_ally_workers: int = 60
+static var coop_ally_army_k: float = 0.7
+## Редактор карт: правила размещения (CustomMap.rule_why) — природа не в воде и не на камне, постройки не в воде и не на скале, река не по вершине; кнопка «Починить»
+static var editor_rules: bool = true
+## Редактор карт: спрайты объектов пересобираются не на каждый мазок (не чаще 0.2 с и только если рельеф или объекты сменились)
+static var editor_lazy_rebuild: bool = true
 ## Превью выбранной карты в меню (ТЗ 09.12.2026): панель-схема справа от страниц «Сражение» и «Мультиплеер» —
 ## рисуется из слоёв и объектов *.ttsmap (scripts/map/MapPreview.gd), кэш по имени и времени правки файла. Выкл — панели нет
 static var map_preview: bool = true
@@ -1879,7 +1907,10 @@ static var bld_work_icon_train: bool = true
 ## Панель бараков без блока гарнизона и значка посадки/высадки (лучники на крыше — ступенями обороны)
 static var barracks_no_garrison: bool = true
 ## Башня-баллиста 3-й ступени — двойная баллиста (второй рисунок рядом)
-static var tower_twin_ballista: bool = true
+## РАЗВОРОТ 22.12.2026 (прямой заказ): ВЫКЛ — на 3-й ступени один арбалет (рисунок tower_l3_crossbow)
+static var tower_twin_ballista: bool = false
+## Арбалет башни 3-й ступени — рисунок из набора Stronhold (assets/environment/stronghold/crossbow_dirs.png, 16 направлений)
+static var tower_l3_crossbow: bool = true
 ## 3-я ступень башни крупнее 2-й (рисунок L3 ×tower_l3_scale): четыре ступени — четыре размера
 static var tower_stage3_big: bool = true
 static var tower_l3_scale: float = 1.2
@@ -2101,6 +2132,26 @@ static var form_button_apply_now: bool = true
 static var am_archer_dest_scan: bool = true
 ## ТЗ 22.11.2026, п. Б5: прорыв конницы гаснет у упёртого копья сбоку от пути (не протекает в щели между отрядами копейщиков)
 static var cav_gap_stop: bool = true
+## 21.12.2026 (скриншоты 20.12): щель между ДВУМЯ отрядами копейщиков держит конницу и когда копья идут ([A]/ПКМ, не упёрты): прорыв гаснет, всадник ИИ с дальней целью берёт ближнего копейщика щели (Unit._gap_between_spears); false — только упёртые копья (правило Б5)
+static var cav_gap_engage: bool = true
+## 21.12.2026: повторный перехват заслона на марше (Unit._process_move) — не чаще этого срока на бойца, мс; первый упор отвечает сразу; 0 — без срока. ВЫКЛ по замеру: повторов чаще 1 с — 3 % потока (88 из 3005), срок 400 мс число приказов не меняет
+static var march_intercept_cd_ms: int = 0
+## 21.12.2026: пока идёт раздача приказа (очередь SelectionManager не пуста), HUD не пересчитывает живые цифры панели выделения и подсветку кнопок режима — один раз по завершении
+static var hud_defer_while_orders: bool = true
+## 21.12.2026: смена живого ряда будит картинку копейщика, только если пересекает порог ряда, который читает лента (0-3)
+static var rank_wake_by_look: bool = true
+## 21.12.2026: визуальный тик идущего без срочного повода — через раз (пачки чередуются по строке); ВЫКЛ по замеру
+static var vis_march_stretch: bool = false
+## ── ТЗ 21.12.2026, три правки под +5 FPS ─────────────────────────────────
+## Масштаб 3D-отрисовки (1.0 — как есть; 0.75 — меньше пикселей, интерфейс не трогает)
+static var render_scale_3d: float = 1.0
+## F4 в партии переключает масштаб 3D между 100 % и render_scale_alt (для сравнения глазами)
+static var render_scale_hotkey: bool = true
+static var render_scale_alt: float = 0.75
+## Срок аренды марша, если прошлая аренда истекла сама (чужих рядом не было) и дорога прямая; 0 — выкл.
+static var march_cad_straight_sec: float = 5.0
+## Разворот взгляда будит картинку строки под ядром, только если меняет сторону зеркала (копейщик с направленными листами — как было)
+static var look_wake_by_sprite: bool = true
 ## ТЗ 22.11.2026, п. Б5: стоящий в телах всадник с целью за длиной оружия ищет врага рядом (pull_stuck_all — только для конницы)
 static var pull_stuck_cav: bool = true
 ## ТЗ 22.11.2026, п. Б3: «стоят в шаге от удара» — поиск врага в длине оружия у вставшего бойца для красного ИИ и орды (у игрока pull_stuck_all выключена — краснила qa_tz1120am/qa_target_lock)
@@ -2181,6 +2232,10 @@ static var march_pace: bool = true
 static var ease_engage_order_guard: bool = true
 ## ТЗ 30.11.2026: GameManager.free_squad_spot считает центр чужого отряда раз на вызов и пропускает заведомо далёкие отряды (по первому живому бойцу и его посту) — было 6.3 мс на приказ одному отряду при 100 отрядах; false — обход всех составов в каждом из трёх проходов
 static var spot_cheap: bool = true
+## Партия 22.12.2026: поиск места у флажка и блока (GameManager.free_squad_spot, Building._rally_block_spot) обходил составы всех отрядов на каждую из 18 клеток — кадр 40-65 мс при 170+ отрядах. Опись мест считается раз на операцию, ответ прежний; false — прежний обход
+static var spot_memo: bool = true
+## Партия 22.12.2026 (Main 2, старая крепость): конец маршрута у обрыва привязывается к клетке своего яруса, а прямая сквозь склон — занята (ArmyCore.NavCliffEnds); false — боец с верхнего яруса уходил под стену
+static var nav_cliff_ends: bool = true
 
 ## ── ПЕРЕНЕСЕНО РЕВИЗИЕЙ РАЗДЕЛОВ 09.12.2026 (ручки по смыслу отсюда; значения не менялись) ──
 ## (было в разделе «ЯДРО И ФИЗИКА»)
@@ -2538,6 +2593,10 @@ const VIS_NOQ_NAMES := ["нет core_dmg", "anim_core/mm_all/soa", "мёртв/�
 	"flip_dirty", "dmg_dirty", "нет слота", "уже тихий", "туман без ядра", "не виден и pose_dirty"]
 static var vis_why: PackedInt32Array = PackedInt32Array()
 static var vis_noq: PackedInt32Array = PackedInt32Array()
+## Те же причины по сторонам: [сторона * число причин + причина], стороны 0-2
+static var vis_why_f: PackedInt32Array = PackedInt32Array()
+## Замер «разворот взгляда»: [(сторона * 2 + направленные листы) * 2 + (0 разборов позы, 1 картинка не изменилась)]
+static var look16: PackedInt32Array = PackedInt32Array()
 ## Почему тик бойца в досягаемости цели не ушёл в дрёму (только при tick_meter)
 const ATK_WHY_NAMES := ["взвёл дрёму", "остаток ≤ запаса", "разгон", "нет строки", "ждёт залпа"]
 static var atk_why: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0])
@@ -2545,6 +2604,8 @@ static var atk_dbg: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0])
 
 static func vis_why_reset() -> void:
 	vis_why.resize(VIS_WHY_NAMES.size()); vis_why.fill(0)
+	vis_why_f.resize(VIS_WHY_NAMES.size() * 3); vis_why_f.fill(0)
+	look16.resize(12); look16.fill(0)
 	vis_noq.resize(VIS_NOQ_NAMES.size()); vis_noq.fill(0)
 	atk_why.fill(0)
 
@@ -2597,6 +2658,12 @@ static func tag_add(tag: int, usec: int) -> void:
 	_tag_n[tag & 63] += 1
 static func tag_reset() -> void:
 	_tag_us.fill(0); _tag_n.fill(0)
+	fac_us.fill(0); fac_n.fill(0); visf_us.fill(0); visf_n.fill(0)
+## Время тика бойцов и визуального тика по сторонам (при tag_meter): [сторона & 7]
+static var fac_us: PackedInt64Array = PackedInt64Array([0, 0, 0, 0, 0, 0, 0, 0])
+static var fac_n: PackedInt64Array = PackedInt64Array([0, 0, 0, 0, 0, 0, 0, 0])
+static var visf_us: PackedInt64Array = PackedInt64Array([0, 0, 0, 0, 0, 0, 0, 0])
+static var visf_n: PackedInt64Array = PackedInt64Array([0, 0, 0, 0, 0, 0, 0, 0])
 
 ## Сумма этапов кадра за замер (стендам: честная раскладка тика четырьмя парами часов на кадр, без профиля)
 static var _fw_tot: Dictionary = {}

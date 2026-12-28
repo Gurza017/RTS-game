@@ -154,6 +154,47 @@ func _window(title: String, sec: float) -> void:
 		if String(k).begins_with("тик:") or String(k).begins_with("картинка:"):
 			parts.append("%s %.2f" % [String(k).get_slice("(", 0), float(int(fw[k])) / 1000.0 / float(pf if String(k).begins_with("тик:") else maxi(fr, 1))])
 	print("    этапы (тик — мс/физкадр, картинка — мс/кадр; физкадров %d, кадров %d): " % [pf, fr] + "; ".join(parts))
+	if _Opt.vis_why.size() > 0:
+		var wl := "    картинка: бойцов в списке ядра %d, тихих %d; пробуждения за окно:" % [GameManager.army.vis_listed(), GameManager.army.vis_quiet_count()]
+		for wi in range(_Opt.vis_why.size()):
+			if _Opt.vis_why[wi] > 0:
+				wl += " %s %d;" % [_Opt.VIS_WHY_NAMES[wi], _Opt.vis_why[wi]]
+		wl += " | отказы тишины:"
+		for ni in range(_Opt.vis_noq.size()):
+			if _Opt.vis_noq[ni] > 0:
+				wl += " %s %d;" % [_Opt.VIS_NOQ_NAMES[ni], _Opt.vis_noq[ni]]
+		print(wl + " | пропущено чередованием %d" % GameManager.vis_stretch_skips)
+		var nw: int = _Opt.vis_why.size()
+		if _Opt.look16.size() >= 12:
+			var l16 := "    разворот взгляда — разборов позы / из них картинка не изменилась:"
+			for bi in range(6):
+				l16 += " %s%s %d/%d;" % [["игрок", "красный", "орда"][bi / 2], (" (копья)" if bi % 2 == 1 else ""), _Opt.look16[bi * 2], _Opt.look16[bi * 2 + 1]]
+			print(l16)
+		for fi in range(1, 3):
+			var fl := "    картинка, сторона %s:" % ["игрок", "красный", "орда"][fi]
+			var ftot := 0
+			for wi in range(nw):
+				var cf: int = _Opt.vis_why_f[fi * nw + wi]
+				ftot += cf
+				if cf > 0:
+					fl += " %s %d;" % [_Opt.VIS_WHY_NAMES[wi], cf]
+			var mvf := 0
+			var allf := 0
+			var sx := 0.0
+			var sz := 0.0
+			var dorm := 0
+			for u in GameManager._live_units:
+				if u != null and is_instance_valid(u) and (u as Unit).faction == fi and not (u as Unit).is_dead():
+					allf += 1
+					sx += (u as Unit).position.x
+					sz += (u as Unit).position.z
+					if not (u as Unit).tick_on:
+						dorm += 1
+					if (u as Unit).state == Unit.State.MOVING:
+						mvf += 1
+			print(fl + " | всего %d; живых %d, идут %d, без тика %d, центр масс (%.0f, %.0f)" % [ftot, allf, mvf, dorm, sx / float(maxi(allf, 1)), sz / float(maxi(allf, 1))])
+		GameManager.vis_stretch_skips = 0
+		_Opt.vis_why_reset()
 	var line := "    системы (мс/кадр):"
 	var k2 := 0
 	for r in _Opt.sys_report():
@@ -169,6 +210,17 @@ func _window(title: String, sec: float) -> void:
 			k2 += 1
 			if k2 >= 60: break
 		print(pl)
+		# Счётчики без времени: почему ядро вернуло идущего (mv_w), почему марш не взведён (mv_x/mv_r), взводы (mv_C)
+		var cl := "    марш в ядре (событий на физкадр):"
+		var rows_c: Array = []
+		for r in _Opt.prof_report():
+			var nm := String(r[0])
+			if nm.begins_with("mvF") or nm.begins_with("pmF") or nm.begins_with("mv_w") or nm.begins_with("mv_x") or nm.begins_with("mv_r") or nm.begins_with("mv_C") or nm.begins_with("mv_ "):
+				rows_c.append([nm, float(r[2]) / float(pf)])
+		rows_c.sort_custom(func(a, b): return float(a[1]) > float(b[1]))
+		for rc in rows_c:
+			cl += " %s=%.1f;" % [String(rc[0]), float(rc[1])]
+		print(cl)
 	if cls:
 		var rows2: Array = []
 		var tot := 0
@@ -202,6 +254,7 @@ func _run() -> void:
 		await get_tree().physics_frame
 	_Opt.tick_meter = true
 	_Opt.vis_meter = true
+	_Opt.vis_why_reset()
 	_Opt.sys_meter = true
 	_Opt.frame_watch = true
 	if prof:
@@ -222,7 +275,21 @@ func _run() -> void:
 	if cens != "":
 		_census(cens)
 	await _window("ДО", pre)
-	if mode != "none":
+	if mode == "foes":
+		# Орда и красный идут маршем к центру армии игрока (голый command_move, как у штаба орды)
+		var sent := 0
+		for u in GameManager._live_units:
+			if u == null or not is_instance_valid(u):
+				continue
+			var uf := u as Unit
+			if uf.is_dead() or uf.garrisoned or uf.squad_id <= 0 or uf is Worker or uf.faction == Constants.FACTION_PLAYER or uf.attack_damage <= 0.0:
+				continue
+			if uf.dormant:
+				uf.set_dormant(false)   # спящая площадка орды: будим тем же путём, что штаб (GoblinAI._wake_squad)
+			uf.command_move(Vector3(c.x, 0.0, c.z))
+			sent += 1
+		print("  ПРИКАЗ ЧУЖИМ: марш к центру армии игрока, бойцов %d" % sent)
+	elif mode != "none":
 		# Ближний к центру армии чужой отряд от 10 бойцов
 		var best := INF
 		var foe: Unit = null

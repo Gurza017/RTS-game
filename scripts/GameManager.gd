@@ -430,6 +430,7 @@ func _ready() -> void:
 	# остальных стендах сравнивал один и тот же код (qa_disengage, 17.09.2026).
 	# Теперь ручки ставит автозагрузка при старте — до _ready любого стенда
 	_apply_cmdline_knobs()
+	_apply_render_scale(_Opt.render_scale_3d)
 	_qa_wait_owner_game()
 	if _Opt.net_play:
 		# Состав лобби — сразу (хост может стартовать прямо в сцену партии, её
@@ -462,6 +463,8 @@ func _process(_delta: float) -> void:
 	_process_timed(_delta)
 	_Opt.sys_add("gm_process", Time.get_ticks_usec() - _sys_t0)
 
+## Сколько визуальных тиков идущих пропущено чередованием (vis_march_stretch)
+var vis_stretch_skips: int = 0
 func _process_timed(_delta: float) -> void:
 	# Часы исследования ранга рыцарей — те же секунды _process, что у кузницы;
 	# при пустом реестре это одна проверка размера словаря
@@ -549,6 +552,9 @@ func _process_timed(_delta: float) -> void:
 		# FVisQuiet): зеркало поля обязано совпасть, иначе ворота тишины в
 		# конце tick_visual закрыты навсегда (см. perf_config.vis_quiet_sync)
 		var vsync: bool = _Opt.vis_quiet_sync
+		var vstretch: bool = _Opt.vis_march_stretch
+		var vtag: bool = _Opt.tag_meter
+		var vturn: int = frame / vshards
 		for vr in vrows:
 			if vr >= vcap:
 				continue
@@ -556,6 +562,24 @@ func _process_timed(_delta: float) -> void:
 			if vu != null and is_instance_valid(vu) and vu.draw_on:
 				if vsync:
 					vu._vis_quiet = false
+				# Идущий без срочного повода (поза и зеркало чисты, не бит, не летит) —
+				# через раз, пачки чередуются по номеру строки (21.12.2026, vis_march_stretch)
+				if vstretch and vu.state == Unit.State.MOVING and not vu._pose_dirty \
+						and not vu._flip_dirty and vu._hit_flash <= 0.0 and vu._fling_left <= 0.0:
+					if ((vturn + vr) & 1) == 1:
+						vis_stretch_skips += 1
+						continue
+					vu.tick_visual(d * 2.0, frame, anim_every, vx0, vz0, vr2,
+						lerpk, mm_all, vprof, fog_on, cam_ep)
+					continue
+				if vtag:
+					var vt0: int = Time.get_ticks_usec()
+					var vfc: int = vu.faction & 7
+					vu.tick_visual(d, frame, anim_every, vx0, vz0, vr2,
+						lerpk, mm_all, vprof, fog_on, cam_ep)
+					_Opt.visf_us[vfc] += Time.get_ticks_usec() - vt0
+					_Opt.visf_n[vfc] += 1
+					continue
 				vu.tick_visual(d, frame, anim_every, vx0, vz0, vr2,
 					lerpk, mm_all, vprof, fog_on, cam_ep)
 	else:
@@ -746,6 +770,24 @@ func register_unit(u: Unit) -> void:
 	u._live_idx = _live_units.size()
 	_live_units.append(u)
 
+## Масштаб 3D-отрисовки окна (ТЗ 21.12.2026, ручка render_scale_3d); интерфейс рисуется в полном разрешении
+func _apply_render_scale(k: float) -> void:
+	var root: Window = get_tree().root
+	root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	root.scaling_3d_scale = clampf(k, 0.25, 1.0)
+
+## F4 — сравнить масштаб 3D на глаз (ручка render_scale_hotkey): 100 % ↔ render_scale_alt
+func _unhandled_key_input(e: InputEvent) -> void:
+	var k := e as InputEventKey
+	if k == null or not k.pressed or k.echo or k.keycode != KEY_F4 or not _Opt.render_scale_hotkey:
+		return
+	var cur: float = get_tree().root.scaling_3d_scale
+	var nxt: float = _Opt.render_scale_alt if cur > 0.99 else 1.0
+	_Opt.render_scale_3d = nxt
+	_apply_render_scale(nxt)
+	DisplayServer.window_set_title("Ten Thousand Spearmen — 3D %d %%" % int(round(nxt * 100.0)))
+	print("[масштаб 3D] %d %%" % int(round(nxt * 100.0)))
+
 ## Ручки perf_config из аргументов запуска: `knob=имя:значение` (bool — 1/0,
 ## int, float, иначе строка). Неизвестная ручка печатается и пропускается
 ## ── ОКНО СТЕНДА НЕ ЛЕЗЕТ НА ЭКРАН (требование владельца 28.09.2026) ─────────
@@ -886,7 +928,7 @@ func _build_unlock_have(f: int) -> int:
 static func build_unlock_need(id: String) -> int:
 	if id == "castle":
 		return 0
-	if id == "sheep_pen" or id == "storehouse" or _UCfg.is_house(id):
+	if id == "sheep_pen" or id == "storehouse" or _UCfg.is_house(id) or id == "stakes" or id == "hedgehog":
 		return 1
 	return BUILD_UNLOCK_ALL
 
@@ -1246,6 +1288,8 @@ func _physics_process_timed(delta: float) -> void:
 					tu0.tick_physics(lds if lr0 < 0 else ld, _prof, _bm_now, bonus_version)
 					tt = Time.get_ticks_usec() - tt
 					_Opt.tag_add(tu0._pa_tag if tu0.state == Unit.State.ATTACKING else 40 + int(tu0.state), tt)
+					_Opt.fac_us[tu0.faction & 7] += tt
+					_Opt.fac_n[tu0.faction & 7] += 1
 					if lr < front_bands_snap.size():
 						var fbd: int = front_bands_snap[lr]
 						_Opt._band_us[fbd] += tt
@@ -1376,6 +1420,14 @@ func _physics_process_timed(delta: float) -> void:
 			for mi in range(mwhy.size()):
 				_Opt._prof_calls[mn[mi]] = int(_Opt._prof_calls.get(mn[mi], 0)) + mwhy[mi]
 				_Opt._prof_usec[mn[mi]] = int(_Opt._prof_usec.get(mn[mi], 0))
+			var mwf: PackedInt32Array = army.march_why_f_take()
+			for fi in range(3):
+				for mi2 in range(6):
+					var cnt_f: int = mwf[fi * 6 + mi2]
+					if cnt_f > 0:
+						var kf: String = "mvF %s: %s" % [["игрок", "красный", "орда"][fi], mn[mi2].substr(5)]
+						_Opt._prof_calls[kf] = int(_Opt._prof_calls.get(kf, 0)) + cnt_f
+						_Opt._prof_usec[kf] = int(_Opt._prof_usec.get(kf, 0))
 			var quick := 0
 			for qi in range(1, pwoken.size(), 2):
 				if pwoken[qi] < 0.05:
@@ -2178,8 +2230,9 @@ func _recalc_corridor_core(sid: int, sq: Dictionary, members: Array, now: int,
 			var u3 = _row_units[r2]
 			if u3 == null:
 				continue
+			var rk_prev: int = u3._live_rank
 			u3._live_rank = int(box[o_chg + k * 2 + 1])
-			if u3._vis_quiet and (not _Opt.vis_wake_lite or u3._pose_depends_on_rank()):
+			if u3._vis_quiet and (not _Opt.vis_wake_lite or u3._rank_look_differs(rk_prev, u3._live_rank)):
 				u3.mark_pose_dirty(8)
 	if _cp: _Opt.prof_add("cor_ranks", Time.get_ticks_usec() - _ct)
 	if _cp: _ct = Time.get_ticks_usec()
@@ -2371,10 +2424,11 @@ func _push_squad_ranks(sid: int, live: Array, dead_st: int,
 	for i in range(subu.size()):
 		var u3: Unit = subu[i]
 		if u3._live_rank != ranks[i]:
+			var rk_prev2: int = u3._live_rank
 			u3._live_rank = ranks[i]
 			# Ряд меняет ленту только у копейщика (копьё в первом ряду) — см.
 			# perf_config.vis_wake_lite: замер VisAb 750-1130 пробуждений/с
-			if u3._vis_quiet and (not _Opt.vis_wake_lite or u3._pose_depends_on_rank()):
+			if u3._vis_quiet and (not _Opt.vis_wake_lite or u3._rank_look_differs(rk_prev2, u3._live_rank)):
 				u3.mark_pose_dirty(8)
 		u3._rank_fresh = true
 
@@ -4171,7 +4225,17 @@ func eco_next(faction: int, key: String) -> Dictionary:
 		return {}
 	var levels: Array = d["levels"]
 	var lvl: int = eco_level(faction, key)
-	return {} if lvl >= levels.size() else (levels[lvl] as Dictionary)
+	if lvl >= levels.size():
+		return {}
+	# Ступенчатая цена складов и загона (ТЗ 22.12.2026, eco_steep): ветки ресурсов
+	if _Opt.eco_steep and (d as Dictionary).has("res"):
+		var out: Dictionary = (levels[lvl] as Dictionary).duplicate()
+		var k: float = float(_UCfg.ECO_LEVEL_MULT[mini(lvl, _UCfg.ECO_LEVEL_MULT.size() - 1)])
+		for ck in ["cost_wood", "cost_stone", "cost_gold", "cost_food"]:
+			if out.has(ck):
+				out[ck] = roundf(float(out[ck]) * k / 50.0) * 50.0
+		return out
+	return levels[lvl] as Dictionary
 
 func eco_max(key: String) -> int:
 	var d: Variant = _UCfg.ECO_UPGRADES.get(key)
@@ -5658,6 +5722,71 @@ func squad_spot_radius(sid: int) -> float:
 ## точка сбора здания, а они живут в разных файлах
 const SQUAD_SPOT_SPACING := 0.62
 
+## ── ОПИСЬ МЕСТ НА ОДНУ ОПЕРАЦИЮ (партия 22.12.2026, ручка spot_memo) ────────
+## Строки по порядку реестра: [id, габарит, первый живой есть, x, z, пост есть,
+## x, z, центр или null]. Живёт от spot_memo_begin до spot_memo_end: внутри
+## операции посты не меняются, между приказами опись устаревает
+var _spot_rows: Array = []
+var _spot_rows_fac: int = -999
+var _spot_depth: int = 0
+
+func spot_memo_begin() -> void:
+	_spot_depth += 1
+
+func spot_memo_end() -> void:
+	_spot_depth -= 1
+	if _spot_depth <= 0:
+		_spot_depth = 0
+		_spot_rows = []
+		_spot_rows_fac = -999
+
+func _spot_list(fac: int) -> Array:
+	if _spot_rows_fac == fac:
+		return _spot_rows
+	_spot_rows = []
+	_spot_rows_fac = fac
+	for key in squads.keys():
+		var osq: Dictionary = squads[key]
+		if int(osq.get("faction", -1)) != fac:
+			continue
+		var orad: float = squad_spot_radius(int(key))
+		if orad <= 0.0:
+			continue
+		var row: Array = [int(key), orad, false, 0.0, 0.0, false, 0.0, 0.0, null]
+		for m in (osq["members"] as Array):
+			if not is_instance_valid(m):
+				continue
+			var u := m as Unit
+			if u == null or u.is_dead() or u.garrisoned:
+				continue
+			row[2] = true
+			row[3] = u.position.x
+			row[4] = u.position.z
+			if u._post_valid:
+				row[5] = true
+				row[6] = u.post_pos.x
+				row[7] = u.post_pos.z
+			break
+		_spot_rows.append(row)
+	return _spot_rows
+
+## Центр места из описи; INF — отряд заведомо дальше lim (правило _spot_far)
+func _spot_row_centre(row: Array, x: float, z: float, lim: float) -> Vector3:
+	if not row[2]:
+		return Vector3.INF
+	var ax: float = row[3] - x
+	var az: float = row[4] - z
+	if ax * ax + az * az > lim * lim:
+		if not row[5]:
+			return Vector3.INF
+		ax = row[6] - x
+		az = row[7] - z
+		if ax * ax + az * az > lim * lim:
+			return Vector3.INF
+	if row[8] == null:
+		row[8] = _squad_spot_centre(row[0])
+	return row[8]
+
 ## Свободное место рядом с `wanted` для отряда `sid`.
 ## `ignore` — номера отрядов, которых не считаем помехой (те, кому раздают
 ## приказ этим же кликом: их разводит между собой сетка блоков).
@@ -5667,6 +5796,14 @@ const SQUAD_SPOT_SPACING := 0.62
 ## первый встал бы в одном месте, десятый в другом
 func free_squad_spot(sid: int, wanted: Vector3, ignore: Dictionary = {},
 		radius: float = 0.0) -> Vector3:
+	if not _Opt.spot_memo:
+		return _free_squad_spot(sid, wanted, ignore, radius)
+	spot_memo_begin()
+	var r: Vector3 = _free_squad_spot(sid, wanted, ignore, radius)
+	spot_memo_end()
+	return r
+
+func _free_squad_spot(sid: int, wanted: Vector3, ignore: Dictionary, radius: float) -> Vector3:
 	var mine: float = radius if radius > 0.0 else squad_spot_radius(sid)
 	if mine <= 0.0:
 		return wanted
@@ -5683,9 +5820,34 @@ func free_squad_spot(sid: int, wanted: Vector3, ignore: Dictionary = {},
 	# боец, и его пост дальше зазора + габарита + предела сдвига) не считаются
 	var cheap: bool = _Opt.spot_cheap
 	var oc_memo: Dictionary = {}
+	var by_list: bool = _Opt.spot_memo and cheap
+	var near: Array = []
+	if by_list:
+		for row in _spot_list(my_fac):
+			if row[0] == sid or ignore.has(row[0]):
+				continue
+			var rc: Vector3 = _spot_row_centre(row, wanted.x, wanted.z, mine + 4.0 * float(row[1]) + SQUAD_SPOT_GAP + 10.0 + SQUAD_SPOT_MAX_SHIFT)
+			if rc != Vector3.INF:
+				near.append([rc.x, rc.z, mine + float(row[1]) + SQUAD_SPOT_GAP])
 	for _pass in range(SQUAD_SPOT_PASSES):
 		var moved := false
-		for key in squads.keys():
+		for e in near:
+			var ex: float = spot.x - e[0]
+			var ez: float = spot.z - e[1]
+			var en: float = e[2]
+			var e2: float = ex * ex + ez * ez
+			if e2 >= en * en:
+				continue
+			var ed: float = sqrt(e2)
+			if ed < 0.01:
+				var ea: float = TAU * fposmod(float(sid) * 0.61803398875, 1.0)
+				ex = cos(ea)
+				ez = sin(ea)
+				ed = 1.0
+			spot.x = e[0] + ex / ed * en
+			spot.z = e[1] + ez / ed * en
+			moved = true
+		for key in ([] if by_list else squads.keys()):
 			var other: int = int(key)
 			if other == sid or ignore.has(other):
 				continue
@@ -5779,6 +5941,15 @@ func _spot_ok(p: Vector3, mine: float, sid: int, my_fac: int, ignore: Dictionary
 		return false
 	if not is_passable(p.x, p.z):
 		return false
+	if _Opt.spot_memo:
+		for row in _spot_list(my_fac):
+			if row[0] == sid or ignore.has(row[0]):
+				continue
+			var rn: float = mine + float(row[1]) + SQUAD_SPOT_GAP * 0.5
+			var rc: Vector3 = _spot_row_centre(row, p.x, p.z, rn + 4.0 * float(row[1]) + 12.0)
+			if rc != Vector3.INF and (p.x - rc.x) * (p.x - rc.x) + (p.z - rc.z) * (p.z - rc.z) < rn * rn:
+				return false
+		return true
 	for key in squads.keys():
 		var other: int = int(key)
 		if other == sid or ignore.has(other):
@@ -17178,6 +17349,23 @@ func trunk_near(x: float, z: float, radius: float) -> bool:
 # Постройка сама регистрирует свои круги (Building._sync_obstacle) и снимает
 # их, уходя из дерева. Смена реестра рвёт кэши маршрутов: путь, посчитанный
 # сквозь пустое место, после закладки площадки ведёт в стену
+## На карте стоят непроходимые стены крепости (scripts/fort/FortProps.gd): их
+## круги судят и там, где для зданий ручка building_obstacles выключена
+var fort_solid: bool = false
+
+## ── ПЕЧАТИ КРЕПОСТИ (ТЗ 22.12.2026) ─ задел под уникальный ресурс ───────────
+## Цитадель даёт владельцу печать за каждую минуту удержания. Тратить их пока
+## не на что: будущие заказы читают fort_seal_count / сигнал, сейв — meta.fort_seals
+signal fort_seal_gained(faction, total)
+var fort_seals: Dictionary = {}
+
+func fort_seal_count(f: int) -> int:
+	return int(fort_seals.get(f, 0))
+
+func add_fort_seal(f: int, n: int = 1) -> void:
+	fort_seals[f] = fort_seal_count(f) + n
+	fort_seal_gained.emit(f, fort_seals[f])
+
 func register_building_obstacle(id: int, flat: PackedFloat32Array) -> void:
 	army.register_obstacle(id, flat)
 	_nav_caches_drop()
@@ -18109,6 +18297,7 @@ func refresh_map_bounds() -> void:
 			# всем её веткам был бы чистым расходом на каждом A*
 			army.set_nav_arc(_Opt.nav_cliff_arc and bool(main.HIGHLANDS_ENABLED))
 			army.set_nav_pinch(_Opt.nav_pinch)
+			army.set_nav_cliff_ends(_Opt.nav_cliff_ends)
 			NAV_WALL_MARGIN = army.nav_wall_margin()
 			_nav_cache.clear()
 			_squad_route_cache.clear()
@@ -18734,7 +18923,7 @@ func passable_mask() -> int:
 		m |= PASS_WATER
 		if bool(main.LAKE_ENABLED):
 			m |= PASS_LAKE
-	if _Opt.building_obstacles:
+	if _Opt.building_obstacles or fort_solid:
 		m |= PASS_BLD
 	if _Opt.nav_pocket_out:
 		m |= PASS_POCKET
@@ -18852,7 +19041,7 @@ func nav_pocket(x: float, z: float) -> bool:
 		return false
 	if army.nav_free(x, z):
 		return false
-	if _Opt.building_obstacles and army.obstacle_count() > 0 and army.bld_depth(x, z, NAV_POCKET_BLD_PAD) > 0.0:
+	if (_Opt.building_obstacles or fort_solid) and army.obstacle_count() > 0 and army.bld_depth(x, z, NAV_POCKET_BLD_PAD) > 0.0:
 		return false
 	return true
 
@@ -18865,7 +19054,7 @@ func nav_pocket(x: float, z: float) -> bool:
 const BLD_TARGET_CLEAR := 0.4
 
 func in_building(x: float, z: float) -> bool:
-	if not world_bounds_enabled or army == null or not _Opt.building_obstacles:
+	if not world_bounds_enabled or army == null or not (_Opt.building_obstacles or fort_solid):
 		return false
 	if army.obstacle_count() <= 0:
 		return false

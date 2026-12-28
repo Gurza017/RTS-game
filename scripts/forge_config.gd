@@ -37,6 +37,8 @@ const TAB_APPLIES := {
 ## ── ЦЕНА РЯДА ──
 ## Множитель ко всем ценам узла (дерево, золото, камень, еда) по номеру ряда; время исследования не трогает
 const ROW_COST_MULT := {1: 0.60, 2: 0.90, 3: 1.30, 4: 2.00, 5: 2.60}
+## Ряды 4-5 дороже прежних (ТЗ 22.12.2026, ручка perf_config.forge_steep): вершина ветки — выбор, а не галочка
+const ROW_COST_MULT_STEEP := {1: 0.60, 2: 0.90, 3: 1.40, 4: 2.60, 5: 3.90}
 const _COST_KEYS := ["cost_wood", "cost_gold", "cost_stone", "cost_food"]
 
 ## Множитель ко всем ценам каждого узла (поверх UNITS и ROW_COST_MULT) и доля еды в цене узла
@@ -55,7 +57,7 @@ const RESEARCH_TIME_MAX := 90.0
 const _Opt := preload("res://scripts/perf_config.gd")
 
 static func row_cost_mult(row: int) -> float:
-	return float(ROW_COST_MULT.get(row, 1.0))
+	return float((ROW_COST_MULT_STEEP if _Opt.forge_steep else ROW_COST_MULT).get(row, 1.0))
 
 ## Множитель стока ряда (1.0 — сток не действует: ряды 1-2 или ручка выключена)
 static func row_sink_mult(row: int) -> float:

@@ -569,6 +569,10 @@ func _make_target() -> Building:
 		"castle":   return Castle.new()
 		"market":   return load("res://scripts/Market.gd").new()
 		"storehouse": return load("res://scripts/Storehouse.gd").new()
+		"stakes", "hedgehog":
+			var fw: Building = load("res://scripts/fort/FieldWork.gd").new()
+			fw.set("work_id", target_id)
+			return fw
 	# Три дома — один скрипт с разной картинкой (House.variant_id)
 	if _UCfg.is_house(target_id):
 		var h: Building = _House.new()

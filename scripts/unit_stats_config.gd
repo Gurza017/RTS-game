@@ -803,6 +803,46 @@ const BUILDINGS := {
 		"worker_buildable": true,
 		"icon": "res://assets/factions/humans/icons/buildings/Storehouse.png",
 	},
+	# ── ПОЛЕВЫЕ УКРЕПЛЕНИЯ (ТЗ 22.12.2026): свои проходят, чужих ранят ──
+	"stakes": {
+		"name": "Колья",
+		"max_hp": 420.0,
+		"build_time": 5.0,
+		"size": Vector3(2.4, 1.2, 1.4),
+		"cost_wood": 40.0,
+		"cost_gold": 0.0,
+		"cost_stone": 0.0,
+		"worker_buildable": true,
+		"icon": "res://assets/environment/stronghold/stakes_b.png",
+		"spike_dmg": 12.0,                        # пешему за касание (раз в 1.5 с)
+		"spike_dmg_cav": 90.0,                    # всаднику; разгон снимается всегда
+		"spike_slow": 0.6,                        # множитель хода раненого на 1.5 с
+		"spike_wear": 14.0,                       # износ за каждое касание
+	},
+	"hedgehog": {
+		"name": "Ежи",
+		"max_hp": 700.0,
+		"build_time": 8.0,
+		"size": Vector3(2.8, 1.0, 1.4),
+		"cost_wood": 70.0,
+		"cost_gold": 0.0,
+		"cost_stone": 20.0,
+		"worker_buildable": true,
+		"icon": "res://assets/environment/stronghold/hedgehog_a.png",
+		"spike_dmg": 6.0,
+		"spike_dmg_cav": 60.0,
+		"spike_slow": 0.35,                       # ежи держат сильнее, ранят слабее
+		"spike_wear": 10.0,
+	},
+	# ── ЦИТАДЕЛЬ СТАРОЙ КРЕПОСТИ (ТЗ 22.12.2026): ставит только карта ──
+	"citadel": {
+		"name": "Цитадель",
+		"max_hp": 5000.0,
+		"build_time": 1.0,
+		"size": Vector3(7.5, 3.0, 5.0),
+		"worker_buildable": false,
+		"icon": "res://assets/environment/stronghold/citadel.png",
+	},
 	# ── ЗАГОН ДЛЯ ОВЕЦ — ставится сразу, без стройки ──
 	"sheep_pen": {
 		"name": "Овцеферма",
@@ -898,6 +938,11 @@ const TRAIN_UPG_LEVELS := [
 ## (ручка perf_config.eco_deposit, Worker.eco_deposit_mult): груз ходки = база × кузница,
 ## принесённое на склад × (1 + итог ступеней); у рудника тот же множитель к доходу, у загона —
 ## к сданному куску мяса. Пять ступеней: итог +250 % (×3.5); мясо — четыре, итог +300 % (×4)
+const _OptEco := preload("res://scripts/perf_config.gd")
+## ── СТУПЕНЧАТАЯ ЦЕНА СКЛАДОВ (ТЗ 22.12.2026, ручка perf_config.eco_steep) ──
+## Множитель ко всем ценам ступени 1..5 веток дерева, камня, золота и мяса поверх таблицы ниже:
+## ранние дешевле, поздние заметно дороже. Найм и улучшения замка не трогает
+const ECO_LEVEL_MULT := [0.6, 0.9, 1.4, 1.9, 2.4]
 const ECO_UPGRADES := {
 	"meat": {"name": "Мясо", "res": Constants.RESOURCE_FOOD, "icon": "icon_trader.png", "levels": [
 		{"name": "Сытые овцы",      "add": 0.50, "cost_gold": 1500.0, "time": 30.0},
@@ -1180,6 +1225,12 @@ const SHEEP_PEN_COST_STEP := 0.50
 const TOWER_FREE_COUNT := 10
 const TOWER_COST_GROWTH := 2.0    # 11-я = ×2, 12-я = ×4, 13-я = ×8 … (ТЗ 11.11.2026)
 const TOWER_COST_MAX   := 1024.0  # потолок множителя (20-я башня)
+## ── МЯГКИЙ ЗАКОН БАШЕН (ТЗ 22.12.2026, ручка perf_config.tower_soft_price) ──
+## Каждая следующая дороже базовой на STEP, после KNEE стоящих — на LATE за штуку:
+## 1-я ×1.00, 10-я ×1.36, 11-я ×1.66, 12-я ×1.96, 13-я ×2.26, 20-я ×4.36, 30-я ×7.36
+const TOWER_SOFT_STEP := 0.04
+const TOWER_SOFT_KNEE := 9
+const TOWER_SOFT_LATE := 0.30
 ## Дома: первые HOUSE_FREE_COUNT по базовой цене, дальше × HOUSE_COST_GROWTH за каждый
 ## (считаются все три картинки и заложенные площадки)
 ## ⚠ Менять только по явному ТЗ владельца (разворотов: 1)
@@ -1210,6 +1261,8 @@ static func building_cost_mult(building_id: String, existing: int) -> float:
 	if building_id == "castle":
 		return pow(CASTLE_COST_MULT, float(n))
 	if building_id == "tower":
+		if _OptEco.tower_soft_price:
+			return 1.0 + TOWER_SOFT_STEP * float(mini(n, TOWER_SOFT_KNEE)) + TOWER_SOFT_LATE * float(maxi(n - TOWER_SOFT_KNEE, 0))
 		var over: int = n - TOWER_FREE_COUNT + 1
 		if over <= 0:
 			return 1.0
@@ -2005,6 +2058,8 @@ static func worker_buildable_ids() -> Array:
 	for key in BUILDINGS:
 		var bid: String = String(key)
 		var d: Dictionary = BUILDINGS[bid]
+		if d.has("spike_dmg") and not preload("res://scripts/perf_config.gd").field_works:
+			continue
 		if bool(d.get("worker_buildable", false)):
 			out.append(bid)
 	return out

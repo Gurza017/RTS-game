@@ -199,6 +199,10 @@ static func image_of(m: Dictionary) -> Image:
 			_put(img, px, py, 0 if s < 3 else 1, C_TREE)
 		elif t == "bush" or t == "deco":
 			continue
+		elif t == "prop":
+			# Стены и башни крепости — точками кладки, прочее — мелочь
+			if String(d.get("id", "")).begins_with("wall") or String(d.get("id", "")).begins_with("tower") or String(d.get("id", "")).begins_with("ruin"):
+				_put(img, px, py, 1, Color(0.72, 0.71, 0.66))
 		else:
 			later.append([t, px, py, d])
 	var order := {"ore": 0, "mine": 1, "lair": 2, "entry": 2, "bld": 2, "squad": 2, "camp": 3, "sluice": 4, "start": 5}
@@ -211,6 +215,8 @@ static func image_of(m: Dictionary) -> Image:
 		match t2:
 			"ore":
 				_put(img, x, y, 2, Color(1.0, 0.85, 0.2) if String(d2.get("res", "gold")) == "gold" else Color(0.82, 0.82, 0.86), black)
+			"citadel":
+				_put(img, x, y, 5, Color(0.93, 0.90, 0.80), black)
 			"mine":
 				var horde: bool = int(d2.get("own", -1)) == Constants.FACTION_GOBLIN
 				_put(img, x, y, 4, Color(0.85, 0.2, 0.15) if horde else black)

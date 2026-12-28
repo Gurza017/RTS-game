@@ -276,6 +276,10 @@ func set_nav_enabled(on: bool) -> void:
 func set_nav_arc(on: bool) -> void:
 	_c.SetNavArc(on)
 
+## Концы маршрута у обрыва: клетка того же яруса, прямая сквозь склон занята (nav_cliff_ends)
+func set_nav_cliff_ends(on: bool) -> void:
+	_c.SetNavCliffEnds(on)
+
 ## Точки узкости и сжатие колонны по ширине прохода (ТЗ 05.11.2026, п. 1)
 func set_nav_pinch(on: bool) -> void:
 	_c.SetNavPinch(on)
@@ -524,6 +528,9 @@ func snooze_wake_report() -> PackedInt32Array:
 ## Пары [строка, остаток кулдауна] плоско (без Godot-обёртки — этап 4)
 func take_woken_f() -> PackedFloat32Array:
 	return _c.TakeWokenF()
+
+func march_why_f_take() -> PackedInt32Array:
+	return PackedInt32Array(_c.MarchWhyFTake())
 
 func ap_why_take() -> PackedInt32Array:
 	return _c.ApWhyTake()

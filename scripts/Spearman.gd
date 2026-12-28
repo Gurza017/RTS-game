@@ -647,6 +647,13 @@ func _pose_depends_on_target() -> bool:
 func _pose_depends_on_rank() -> bool:
 	return true
 
+## Лента читает живой ряд только порогами (PHALANX_FRONT_RANKS 2, SPEAR_DOWN_ROWS 3):
+## смена 5 → 7 в глубине колонны картинку не меняет и тихую строку не будит
+func _rank_look_differs(a: int, b: int) -> bool:
+	if not _Opt.rank_wake_by_look:
+		return true
+	return mini(a, SPEAR_DOWN_ROWS) != mini(b, SPEAR_DOWN_ROWS)
+
 ## Копьё опускается по личной задержке — картинку разбудить к её сроку (этап 5)
 func _vis_extra_wake_ms() -> int:
 	if _spear_ready_ms > 0 and not _spear_down:

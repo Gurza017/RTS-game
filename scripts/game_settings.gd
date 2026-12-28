@@ -61,6 +61,17 @@ const BUILDING_SPRITES := {
 	"siege_workshop": "SiegeWorkshop",
 }
 
+## Постройки с одной картинкой на все цвета (ТЗ 22.12.2026, набор Stronhold)
+const FIXED_SPRITES := {
+	"stakes":   "res://assets/environment/stronghold/stakes_b.png",
+	"hedgehog": "res://assets/environment/stronghold/hedgehog_a.png",
+	"citadel":  "res://assets/environment/stronghold/citadel.png",
+}
+const FIXED_SITE := {
+	"stakes":   "res://assets/environment/stronghold/spike_fence.png",
+	"hedgehog": "res://assets/environment/stronghold/spike_fence.png",
+}
+
 const _UNITS_ROOT     := "res://assets/factions/%s/units/%s Units/%s"
 const _BUILDINGS_ROOT := "res://assets/factions/%s/buildings/%s Buildings/%s.png"
 
@@ -95,6 +106,8 @@ const PROCESS_SPRITES := {
 
 ## Картинка стройки для здания building_id ("" — такой нет)
 static func construction_sprite(race: String, building_id: String) -> String:
+	if FIXED_SITE.has(building_id):
+		return String(FIXED_SITE[building_id])
 	return _process_sprite(race, building_id, "build")
 
 ## Картинка руин для здания building_id ("" — такой нет)
@@ -131,6 +144,8 @@ static func unit_folder(race: String, color: String, unit_id: String) -> String:
 
 ## Путь к спрайту здания данного типа и цвета ("" — типа нет в раскладке)
 static func building_sprite(race: String, color: String, building_id: String) -> String:
+	if FIXED_SPRITES.has(building_id):
+		return String(FIXED_SPRITES[building_id])
 	var name: String = String(BUILDING_SPRITES.get(building_id, ""))
 	if name.is_empty():
 		return ""

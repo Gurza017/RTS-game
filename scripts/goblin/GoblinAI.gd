@@ -638,9 +638,11 @@ func _economy_tick(dt: float) -> void:
 	# доход × LATE_FOOD_MULT — больше покупок, крупнее волны
 	if _Spawn.late_surge(clock):
 		income_min *= _Spawn.LATE_FOOD_MULT
+	if _Spawn.coop():
+		income_min *= _Spawn.COOP_FOOD_MULT
 	upkeep_min = float(field_units) * _Spawn.FOOD_UPKEEP_PER_UNIT_MIN
 	var f: float = ResourceManager.get_amount(Constants.FACTION_GOBLIN, Constants.RESOURCE_FOOD)
-	f = clampf(f + (income_min - upkeep_min) / 60.0 * dt, 0.0, _Spawn.FOOD_BANK_MAX)
+	f = clampf(f + (income_min - upkeep_min) / 60.0 * dt, 0.0, _Spawn.food_bank_max())
 	ResourceManager.set_amount(Constants.FACTION_GOBLIN, Constants.RESOURCE_FOOD, f)
 
 ## ПОСЛЕДНЯЯ ХИЖИНА СНЕСЕНА — орда разбита: производство встаёт навсегда.
@@ -694,7 +696,7 @@ func _new_plan() -> void:
 var _waves_carry: float = 0.0
 var waves_scaled: int = 0
 func _waves_scale(comp: Array) -> Array:
-	var k: float = _Diff.wave_size_mult(clock)
+	var k: float = _Diff.wave_size_mult(clock) * _Spawn.coop_k(clock, 1)
 	if is_equal_approx(k, 1.0) or comp.is_empty():
 		return comp
 	var exact: float = float(comp.size()) * k + _waves_carry
@@ -729,7 +731,8 @@ var wave_ranked: int = 0
 func wave_rank(sid: int, n: int, buy: bool) -> void:
 	if not _OptGA.horde_wave_vet or sid <= 0 or not GameManager.squads.has(sid):
 		return
-	var lvl: int = _GobCfg.wave_vet_floor(clock) + _Diff.wave_vet_bonus(clock)
+	var lvl: int = _GobCfg.wave_vet_floor(clock) + _Diff.wave_vet_bonus(clock) \
+		+ (1 if _Spawn.coop() and clock >= _Spawn.COOP_VET_SEC else 0)
 	if buy:
 		lvl = _gforge.buy_rank(self, lvl, n)
 	if lvl > 0 and GameManager.raise_squad_rank(sid, lvl):
@@ -824,7 +827,7 @@ func _maybe_launch() -> void:
 	if clock < _peace_sec():
 		return
 	phase = PHASE_WAR
-	if waves.size() >= _Spawn.WAVES_MAX_ACTIVE:
+	if waves.size() >= _Spawn.waves_max():
 		return
 	# ── ТЕМП: ВОЛНА КАЖДЫЕ 7-10 МИНУТ (ТЗ 12.10.2026, второе письмо) ──────
 	# Не чаще WAVE_GAP_MIN_SEC; дольше WAVE_GAP_MAX_SEC без выхода — план
@@ -832,7 +835,7 @@ func _maybe_launch() -> void:
 	var since: float = clock - _last_launch_clock if _last_launch_clock >= 0.0 else 1.0e9
 	# После 30-й минуты паузы × LATE_GAP_MULT (ТЗ 23.10.2026, второе письмо)
 	# После часа — ещё короче (spawn_config.late_gap_k, ТЗ 27.10.2026)
-	var gap_k: float = _Spawn.late_gap_k(clock) * _Diff.wave_gap_mult(clock)
+	var gap_k: float = _Spawn.late_gap_k(clock) * _Diff.wave_gap_mult(clock) * _Spawn.coop_k(clock, 2)
 	if since < _Spawn.WAVE_GAP_MIN_SEC * gap_k:
 		return
 	var overdue: bool = since >= _Spawn.WAVE_GAP_MAX_SEC * gap_k and _last_launch_clock >= 0.0
@@ -862,7 +865,10 @@ func _maybe_launch() -> void:
 		if not _plan.is_empty() and _plan_missing() == "":
 			merged.append_array(_plan["have"])
 			_plan = {}
-		_launch(tpl0, merged)
+		if _Spawn.coop() and merged.size() >= _Spawn.COOP_SPLIT_FROM:
+			_launch_split(tpl0, merged)
+		else:
+			_launch(tpl0, merged)
 		return
 	if _plan.is_empty():
 		return
@@ -888,7 +894,7 @@ func _pace_hold() -> bool:
 			continue
 		for sid in ((w as Dictionary)["sids"] as Array):
 			men += _alive_n(int(sid))
-	if men > _Spawn.PACE_BUSY_MEN:
+	if men > _Spawn.busy_men():
 		why = "в прежних волнах живых %d" % men
 	else:
 		var ev = main.get("assault_event") if main != null else null
@@ -908,6 +914,26 @@ func _pace_hold() -> bool:
 		_pace_hold_logged = clock
 		last_action = "волна придержана: %s" % why
 	return true
+
+## ── КООП: УДАР ПО ОБЕИМ БАЗАМ РАЗОМ (ТЗ 22.12.2026, ручка coop_horde) ────────
+## Красный в союзе с игроком выносил орду один: волны шли по очереди в одну
+## точку. Теперь большая волна делится по родам поровну — половина на хозяйство
+## игрока, половина на красного; каждая идёт своим сценарием
+var _side_goal: int = -1
+var coop_splits: int = 0
+
+func _launch_split(tpl: String, sids: Array) -> void:
+	var by: Array = sids.duplicate()
+	by.sort_custom(func(a, b): return _type(int(a)) < _type(int(b)))
+	var halves: Array = [[], []]
+	for i in range(by.size()):
+		(halves[i % 2] as Array).append(by[i])
+	coop_splits += 1
+	var first: int = coop_splits % 2
+	for k in range(2):
+		_side_goal = Constants.FACTION_PLAYER if (k + first) % 2 == 0 else Constants.FACTION_ENEMY
+		_launch(tpl, halves[k])
+	_side_goal = -1
 
 func _free_slots_n() -> int:
 	return (_Spawn.MUSTER_SLOTS as Array).size() - muster.size()
@@ -1038,6 +1064,11 @@ func _pick_scenario(tpl: String, sids: Array) -> Dictionary:
 			"w": 1.5 + (1.0 if clock > 1500.0 else 0.0)})
 	if red_base != null:
 		cand.append({"name": "red_base", "pos": red_base.global_position, "node": red_base, "w": 1.0})
+	# Половина раздвоенной волны идёт только на свою сторону: база или её рудник
+	if _side_goal >= 0:
+		var mine_side: Array = cand.filter(func(c0): return String(c0["name"]).begins_with("player_" if _side_goal == Constants.FACTION_PLAYER else "red_"))
+		if not mine_side.is_empty():
+			cand = mine_side
 	if cand.is_empty():
 		return {}
 	var total := 0.0
@@ -2443,7 +2474,7 @@ func boss_free_sid() -> int:
 ## ВЫЛАЗКА ПОЛКОВОДЦА (ТЗ 30.10.2026): босс без волны дольше
 ## BOSS_IDLE_SORTIE_SEC выводит отряд сам; готовые планы площадки — с ним
 func boss_sortie(sid: int) -> bool:
-	if sid <= 0 or phase == PHASE_DEFEATED or waves.size() >= _Spawn.WAVES_MAX_ACTIVE:
+	if sid <= 0 or phase == PHASE_DEFEATED or waves.size() >= _Spawn.waves_max():
 		return false
 	var sids: Array = [sid]
 	while not _ready_q.is_empty():

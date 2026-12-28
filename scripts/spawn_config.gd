@@ -223,6 +223,13 @@ const CAMP_MINE_GUARD := [
 	{"unit": "goblin_rider",    "count": 0, "vet": 3, "picks": 3},
 	{"unit": "goblin_rider",    "count": 0, "vet": 3, "picks": 3},
 ]
+## Охрана цитадели старой крепости (ТЗ 22.12.2026): at — смещение от неё, м
+const CITADEL_GUARD := [
+	{"unit": "big_goblin",      "count": 5,  "vet": 2, "at": Vector2(0.0, 7.0)},
+	{"unit": "goblin_spearman", "count": 30, "vet": 2, "at": Vector2(-9.0, 5.0)},
+	{"unit": "goblin_spearman", "count": 30, "vet": 1, "at": Vector2(9.0, 5.0)},
+	{"unit": "gnoll",           "count": 8,  "vet": 0, "at": Vector2(0.0, 11.0)},
+]
 const TERRITORY_MINE_GUARD := [
 	{"unit": "goblin_spearman", "count": 0, "vet": 2, "picks": 2},
 	{"unit": "goblin_spearman", "count": 0, "vet": 2, "picks": 2},
@@ -573,14 +580,63 @@ static func late_gap_k(clock_sec: float) -> float:
 		return PACE_LATE_GAP_MULT if _OptSp.horde_pacing else LATE_GAP_MULT
 	return 1.0
 
+# ── КООП: ДВОЕ ПРОТИВ ОРДЫ (ТЗ 22.12.2026, ручка perf_config.coop_horde) ──
+## Действует, только когда игрок и красный в союзе; партия против красного — прежняя.
+## Ступени по часам орды: [с, объём волны ×, пауза между волнами ×]; между ними линейно
+const COOP_RAMP := [[900.0, 1.2, 0.70], [1500.0, 1.5, 0.60], [2400.0, 1.9, 0.55], [3600.0, 2.3, 0.50]]
+## Доход и копилка еды орды ×; потолок бойцов в поле ×; прибавка к потолку орды
+const COOP_FOOD_MULT := 2.0
+const COOP_FIELD_CAP_MULT := 1.5
+const COOP_HORDE_CAP_EXTRA := 600
+## Волн в поле разом; «волна ещё в силе» — живых больше (вместо PACE_BUSY_MEN)
+const COOP_WAVES_MAX := 4
+const COOP_BUSY_MEN := 900
+## Волна от стольких отрядов делится надвое: половина на игрока, половина на красного
+const COOP_SPLIT_FROM := 4
+## Ранг волн +1 с этой секунды
+const COOP_VET_SEC := 1800.0
+## Запас главной хаты ×
+const COOP_CHIEF_HP_MULT := 2.0
+
+static func coop() -> bool:
+	return _OptSp.coop_horde and Constants.alliances_on and Constants.allied(Constants.FACTION_PLAYER, Constants.FACTION_ENEMY)
+
+## Множитель рампы коопа: col 1 — объём, 2 — пауза; вне коопа 1.0
+static func coop_k(clock_sec: float, col: int) -> float:
+	if not coop() or clock_sec < 0.0:
+		return 1.0
+	if clock_sec <= float(COOP_RAMP[0][0]):
+		return float(COOP_RAMP[0][col])
+	for i in range(COOP_RAMP.size() - 1):
+		var a: Array = COOP_RAMP[i]
+		var b: Array = COOP_RAMP[i + 1]
+		if clock_sec < float(b[0]):
+			return lerpf(float(a[col]), float(b[col]), (clock_sec - float(a[0])) / (float(b[0]) - float(a[0])))
+	return float(COOP_RAMP[COOP_RAMP.size() - 1][col])
+
+static func waves_max() -> int:
+	return COOP_WAVES_MAX if coop() else WAVES_MAX_ACTIVE
+
+static func busy_men() -> int:
+	return COOP_BUSY_MEN if coop() else PACE_BUSY_MEN
+
+static func food_bank_max() -> float:
+	return FOOD_BANK_MAX * (COOP_FOOD_MULT if coop() else 1.0)
+
 ## Потолок бойцов в поле по часам партии
 static func field_cap(clock_sec: float) -> int:
+	return int(float(_field_cap0(clock_sec)) * (COOP_FIELD_CAP_MULT if coop() else 1.0))
+
+static func _field_cap0(clock_sec: float) -> int:
 	if hour_surge(clock_sec):
 		return int(float(HORDE_FIELD_CAP) * HOUR_FIELD_CAP_MULT)
 	return int(float(HORDE_FIELD_CAP) * LATE_FIELD_CAP_MULT) if late_surge(clock_sec) else HORDE_FIELD_CAP
 
 ## Потолок орды на карту по часам партии
 static func horde_cap(clock_sec: float) -> int:
+	return _horde_cap0(clock_sec) + (COOP_HORDE_CAP_EXTRA if coop() else 0)
+
+static func _horde_cap0(clock_sec: float) -> int:
 	if hour_surge(clock_sec):
 		return HORDE_CAP + HOUR_HORDE_CAP_EXTRA
 	return HORDE_CAP + LATE_HORDE_CAP_EXTRA if late_surge(clock_sec) else HORDE_CAP

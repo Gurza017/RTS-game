@@ -1762,9 +1762,15 @@ func _process(delta: float) -> void:
 	var _s0: int = Time.get_ticks_usec() if _sy else 0
 	super._process(delta)
 	if not _gate_q.is_empty():
+		var _g0: int = Time.get_ticks_usec() if _sy else 0
 		_gate_drain()
+		if _sy:
+			_OptB.sys_add("bld:ход к воротам", Time.get_ticks_usec() - _g0)
 	if not _shelter_in.is_empty():
+		var _h0: int = Time.get_ticks_usec() if _sy else 0
 		_shelter_tick()
+		if _sy:
+			_OptB.sys_add("bld:укрытие рабочих", Time.get_ticks_usec() - _h0)
 	if _sy:
 		var _s1: int = Time.get_ticks_usec()
 		_OptB.sys_add("bld_base", _s1 - _s0)

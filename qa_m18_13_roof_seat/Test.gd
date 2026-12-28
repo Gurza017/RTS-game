@@ -108,6 +108,8 @@ func _settled(b: Building) -> Array:
 	return a
 
 func _cases() -> void:
+	# РАЗВОРОТ 22.12.2026: на 3-й ступени по умолчанию один арбалет; стенд судит механизм двух
+	_Opt.tower_twin_ballista = true
 	var at: Vector3 = flat_spot(120.0, 60.0)
 	if not at.is_finite():
 		at = Vector3(120, 0, 120)

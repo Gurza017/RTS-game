@@ -213,6 +213,9 @@ static func _capture_meta(main: Node) -> Dictionary:
 	var cm = preload("res://scripts/map/CustomMap.gd")
 	if _OptSave.map_editor and cm.on:
 		m["custom_map"] = cm.data
+	# Печати крепости (задел под уникальный ресурс цитадели, ТЗ 22.12.2026)
+	if not GameManager.fort_seals.is_empty():
+		m["fort_seals"] = GameManager.fort_seals.duplicate()
 	return m
 
 static func _capture_meta_base(main: Node) -> Dictionary:
@@ -1497,6 +1500,7 @@ static func _make_building(id: String) -> Building:
 		"barracks":   return Barracks.new()
 		"smithy":     return Smithy.new()
 		"mine":       return Mine.new()
+		"citadel":    return load("res://scripts/fort/Citadel.gd").new()
 		"archery":    return load("res://scripts/Archery.gd").new()
 		"stable":     return load("res://scripts/Stable.gd").new()
 		"siege_workshop": return load("res://scripts/SiegeWorkshop.gd").new()

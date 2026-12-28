@@ -58,6 +58,8 @@ func on() -> bool:
 
 ## Потолок рабочих
 func worker_limit() -> int:
+	if _Opt.coop_ally_even and Constants.alliances_on and Constants.allied(F, Constants.FACTION_PLAYER):
+		return _Opt.coop_ally_workers
 	if _Opt.red_hq_simple:
 		return preload("res://scripts/ai/RedHQ.gd").WORKER_LIMIT
 	return int(round(float(_Diff.ai_worker_limit()) * _AICfg.ECO_WORKER_LIMIT_MULT))

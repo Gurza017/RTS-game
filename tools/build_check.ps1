@@ -52,7 +52,7 @@ Invoke-Godot @("--headless", "--path", ".", "res://scenes/Main.tscn", "--quit-af
 if (-not (Test-Log "дым Main" $sm $false)) { $bad++ }
 
 Write-Host "== матрица"
-$stands = Get-ChildItem -Directory | Where-Object { $_.Name -like "qa_m18_*" -or $_.Name -like "qa_m19_*" } | Where-Object { Test-Path (Join-Path $_.FullName "Test.tscn") } | Sort-Object Name
+$stands = Get-ChildItem -Directory | Where-Object { $_.Name -like "qa_m18_*" -or $_.Name -like "qa_m19_*" -or $_.Name -like "qa_m20_*" -or $_.Name -like "qa_m21_*" -or $_.Name -like "qa_m22_*" -or $_.Name -like "qa_m23_*" } | Where-Object { Test-Path (Join-Path $_.FullName "Test.tscn") } | Sort-Object Name
 if ($Only -ne "") { $stands = $stands | Where-Object { $_.Name -eq $Only } }
 foreach ($s in $stands) {
     $log = Join-Path $logDir ($s.Name + ".log")

@@ -2304,7 +2304,10 @@ func _most_needed(types: Array, bld: Building) -> String:
 		var limit: int = _Diff.ai_squad_limit(uid)
 		if limit <= 0:
 			continue
-		limit += _surplus_squads(uid)
+		if _OptEA.coop_ally_even and Constants.alliances_on and Constants.allied(my_f, Constants.FACTION_PLAYER):
+			limit = maxi(int(roundf(float(limit) * _OptEA.coop_ally_army_k)), 1)
+		else:
+			limit += _surplus_squads(uid)
 		var have: int = squad_count(uid) + _queued_count(bld, uid)
 		var gap: int = limit - have
 		if gap > best_gap:

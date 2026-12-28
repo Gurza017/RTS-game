@@ -93,7 +93,7 @@ static var has_water: bool = false
 # ═════════════════════════════════════════════════════════════════════════════
 ## Имя своей карты, выбранной в меню ("" — карта генератора). Один выбор на
 ## «Сражение» и «Мультиплеер»; живёт до выхода из игры
-static var menu_pick: String = ""
+static var menu_pick: String = "Main" if _OptCM.main_map_default else ""
 ## Рабочая карта редактора на время «Теста» (возврат из партии в редактор)
 static var editor_map: Dictionary = {}
 static var editor_name: String = ""
@@ -140,7 +140,7 @@ static func valid(m: Dictionary) -> bool:
 ## читать o["x"], zone_flooded[z] и пр. без проверок.
 const CELLS_MAX := 80000
 const OBJECTS_MAX := 60000
-const OBJ_TYPES := ["tree", "bush", "deco", "ore", "mine", "start", "bld", "squad", "camp", "entry", "lair", "sluice"]
+const OBJ_TYPES := ["tree", "bush", "deco", "ore", "mine", "start", "bld", "squad", "camp", "entry", "lair", "sluice", "prop", "citadel"]
 ## Сколько значений поправлено/выброшено последней чисткой (стендам и логу)
 static var sanitize_fixes: int = 0
 
@@ -204,7 +204,7 @@ static func sanitize(m: Dictionary) -> bool:
 				or absf(float(d["x"])) > hx or absf(float(d["z"])) > hz:
 			sanitize_fixes += 1
 			continue
-		for ik in ["k", "f", "slot", "n", "vet", "zone", "own"]:
+		for ik in ["k", "f", "slot", "n", "vet", "zone", "own", "m", "r"]:
 			if d.has(ik):
 				if _num(d[ik]):
 					d[ik] = int(d[ik])
@@ -287,9 +287,9 @@ static func steep_at(m: Dictionary, x: float, z: float) -> bool:
 ## загрузке. main_camp — первый лагерь карты (главная хата + серп хижин)
 const _UCfgCM := preload("res://scripts/unit_stats_config.gd")
 const FOOT_EDGE_PAD := 1.0
-const NATURE := ["tree", "bush", "deco"]
+const NATURE := ["tree", "bush", "deco", "prop"]
 ## Объекты, которые не встают друг на друга (природа — не помеха и не занята)
-const SOLID := ["start", "bld", "camp", "lair", "mine", "ore", "sluice", "squad"]
+const SOLID := ["start", "bld", "camp", "lair", "mine", "ore", "sluice", "squad", "citadel"]
 
 static func foot_rect(o: Dictionary, main_camp: bool = false) -> Rect2:
 	var r: float = 0.0
@@ -299,6 +299,8 @@ static func foot_rect(o: Dictionary, main_camp: bool = false) -> Rect2:
 		"deco": r = 0.3
 		"ore": r = 3.5
 		"mine": r = 3.5
+		"citadel": r = 5.0
+		"prop": r = 0.4
 		"start": r = 7.0
 		"sluice": r = 2.0
 		"squad": r = 2.5
@@ -402,12 +404,19 @@ static func fit_objects(m: Dictionary, move_solid: bool = true) -> Array:
 		if t == "camp":
 			seen_camp = true
 		if NATURE.has(t):
-			if _OptCM.editor_no_cliff_objects and steep_at(m, x, z):
+			# Предмет крепости автор ставит где хочет (стена на кромке яруса)
+			if t != "prop" and _OptCM.editor_no_cliff_objects and steep_at(m, x, z):
 				fit_cliff += 1
 				continue
 			if _OptCM.map_bounds_strict and (absf(x) > hx - FOOT_EDGE_PAD or absf(z) > hz - FOOT_EDGE_PAD):
 				fit_dropped += 1
 				continue
+			# Ёлка посреди реки из старой карты в партию не едет (editor_rules)
+			if _OptCM.editor_rules and t != "prop":
+				var wi: int = cell_index(m, x, z)
+				if wi >= 0 and (m["water"] as PackedByteArray)[wi] == W_DEEP:
+					fit_dropped += 1
+					continue
 			out.append(d)
 			continue
 		var nx: float = x
@@ -480,6 +489,79 @@ static func tree_jitter(x: float, z: float, frac: float = 0.42) -> Vector2:
 static func tree_scale_jitter(x: float, z: float) -> float:
 	var h: int = hash(Vector2i(roundi(x * 10.0) + 7919, roundi(z * 10.0) - 104729))
 	return 0.88 + 0.26 * float(h & 0xFFFF) / 65535.0
+
+## ── ПРАВИЛА РАЗМЕЩЕНИЯ (ТЗ 22.12.2026, ручка perf_config.editor_rules) ──────
+## Одно место на редактор (призрак, запрет, «Проверить», «Починить») и стенды.
+## Пусто — можно; иначе причина. Загрузка партии по ним ничего не снимает, кроме
+## природы в глубокой воде (fit_objects)
+const WATER_ELEV_MAX := 1.5          # выше этого подъёма (м) реку не рисуют
+const IN_WATER_OK := ["rock_a", "rock_b", "rock_c", "rock_d", "rock_big", "stones"]
+
+static func cell_index(m: Dictionary, x: float, z: float) -> int:
+	var c: int = int(floor((x + float(m["half_x"])) / CELL))
+	var r: int = int(floor((z + float(m["half_z"])) / CELL))
+	if c < 0 or r < 0 or c >= int(m["cols"]) or r >= int(m["rows"]):
+		return -1
+	return r * int(m["cols"]) + c
+
+static func rule_why(m: Dictionary, o: Dictionary) -> String:
+	var t: String = String(o.get("t", ""))
+	if t == "entry":
+		return ""
+	var i: int = cell_index(m, float(o["x"]), float(o["z"]))
+	if i < 0:
+		return "за краем карты"
+	var w: int = (m["water"] as PackedByteArray)[i]
+	var nature: bool = t == "tree" or t == "bush" or t == "deco"
+	if w != W_LAND and not (t == "prop" and IN_WATER_OK.has(String(o.get("id", "")))):
+		return "в воде" if w == W_DEEP else "на броде"
+	if (m["block"] as PackedByteArray)[i] != 0 and t != "prop":
+		return "на скале"
+	if (t == "tree" or t == "bush") and (m["ground"] as PackedByteArray)[i] == G_STONE:
+		return "на камне не растёт"
+	if nature and (m["zone"] as PackedByteArray)[i] != 0 and t == "tree":
+		return "в пойме (зальёт)"
+	return ""
+
+## Клетку под воду: выше WATER_ELEV_MAX — вершина, река туда не течёт
+static func water_cell_ok(m: Dictionary, i: int) -> bool:
+	return float(int((m["elev"] as PackedByteArray)[i]) - 128) * ELEV_Q <= WATER_ELEV_MAX
+
+## Нарушения карты: {"причина": сколько}, и сами объекты; воду на вершине — клетками
+static func rule_report(m: Dictionary) -> Dictionary:
+	var why: Dictionary = {}
+	var bad: Array = []
+	for o in m.get("objects", []):
+		var s: String = rule_why(m, o)
+		if s != "":
+			var k: String = ("Природа " if NATURE.has(String((o as Dictionary)["t"])) else "Объект ") + s
+			why[k] = int(why.get(k, 0)) + 1
+			bad.append(o)
+	var peak := 0
+	var w: PackedByteArray = m["water"]
+	for i in range(w.size()):
+		if w[i] != W_LAND and not water_cell_ok(m, i):
+			peak += 1
+	return {"why": why, "bad": bad, "peak": peak}
+
+## Починить: природа и предметы с нарушением снимаются, вода с вершин убирается,
+## постройки, старты и лагеря не трогаются (их двигает автор). Сколько снято
+static func rule_fix(m: Dictionary) -> int:
+	var n := 0
+	var w: PackedByteArray = m["water"]
+	for i in range(w.size()):
+		if w[i] != W_LAND and not water_cell_ok(m, i):
+			w[i] = W_LAND
+			n += 1
+	m["water"] = w
+	var out: Array = []
+	for o in m.get("objects", []):
+		if NATURE.has(String((o as Dictionary)["t"])) and rule_why(m, o) != "":
+			n += 1
+		else:
+			out.append(o)
+	m["objects"] = out
+	return n
 
 static func zones_of(m: Dictionary) -> Array:
 	var zv: Variant = m.get("zones")
@@ -605,7 +687,11 @@ static func load_file(map_name: String) -> Dictionary:
 ## каталога (правило 8: в экспорте имена другие). Имя → подпись в списках меню
 const _OptCM := preload("res://scripts/perf_config.gd")
 const BUILTIN_DIR := "res://maps/"
-const BUILTIN := {"coop_bastion": "Оплот у ручья (кооп, 2 игрока)",
+const BUILTIN := {"Main": "Main (основная)",
+	"Main 2": "Main 2 — Горная крепость",
+	"Main 3": "Main 3 — Гиблый лес (кооп, 2 игрока)",
+	"Main 4": "Main 4 — Развалины (кооп, 2 игрока)",
+	"coop_bastion": "Оплот у ручья (кооп, 2 игрока)",
 	"sluice_valley": "Шлюзовая долина (переправы)",
 	"gold_hill": "Золотой холм (2-4 стороны)"}
 
@@ -616,7 +702,7 @@ static func title_of(map_name: String) -> String:
 ## Режим, под который карта сделана: "coop" — два союзника против орды; "" — любой.
 ## Читает только заголовок встроенных (таблица), у своих — поле mode файла
 static func mode_of(map_name: String) -> String:
-	if map_name == "coop_bastion":
+	if map_name in ["coop_bastion", "Main 3", "Main 4"]:
 		return "coop"
 	return ""
 

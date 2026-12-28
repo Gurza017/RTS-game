@@ -87,7 +87,8 @@ func _cases() -> void:
 		var cr: Rect2 = grect(cell)
 		verdict("P3 значок улучшения в очереди — квадрат во всю ячейку", ic != null and absf(r.size.x - r.size.y) < 0.5 and r.size.x >= cr.size.x - 3.0,
 			"значок %.0f×%.0f в ячейке %.0f" % [r.size.x, r.size.y, cr.size.x])
-	verdict("P4 индикатор времени размыт (radar_blur_px ≥ 2)", _Opt.radar_blur_px >= 2.0, "%.1f px" % _Opt.radar_blur_px)
+	# РАЗВОРОТ 19.12.2026 вечер (qa_m19_16_radar_contrast): размытие узкое, значок читается — было «≥ 2 px»
+	verdict("P4 индикатор времени размыт узко (0 < radar_blur_px ≤ 1.5)", _Opt.radar_blur_px > 0.0 and _Opt.radar_blur_px <= 1.5, "%.1f px" % _Opt.radar_blur_px)
 	# Отмена ждущего заказа возвращает цену
 	var bank0: float = _bank(P)
 	var ok_c: bool = GameManager.eco_cancel(P, "gold")
